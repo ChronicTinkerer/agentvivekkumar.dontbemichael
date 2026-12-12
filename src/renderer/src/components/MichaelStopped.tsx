@@ -24,10 +24,12 @@ export function MichaelStopped({ show }: { show: boolean }) {
   const starting = useStore((s) => s.godStatus === 'booting');
   if (!show || (!stopped && !failed) || starting) return null;
   const title = t('office.stopped.title', { name: godName });
+  // An engine crash ends on a crash report link, never a reason (#814).
+  const crashed = stopped?.cause === 'engine-crash';
   const line = stopped?.line ?? (failed ? startError ?? undefined : undefined);
   return (
     <OpeningCard tone="amber" title={title} say={title}
-      line={line
+      line={crashed ? t('office.stopped.engineCrash', { name: godName }) : line
         ? <span dir="ltr" style={{ fontFamily: 'var(--cth-font-mono)', unicodeBidi: 'isolate' }}>{line}</span>
         : t(stopped ? 'office.stopped.noLine' : 'office.stopped.notStarted', { name: godName })}
       actions={<>

@@ -806,7 +806,8 @@
       "noLine": "{{name}}'s terminal closed without saying why.",
       "startAgain": "Start again",
       "seeWork": "Open Work tab",
-      "notStarted": "{{name}}'s engine did not start."
+      "notStarted": "{{name}}'s engine did not start.",
+      "engineCrash": "{{name}}'s engine crashed. Start again usually fixes it."
     },
     "firstDay": {
       "title": "Setting up your office",

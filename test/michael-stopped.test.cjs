@@ -70,7 +70,7 @@ test('an exit says why on screen, and the failure report carries the closed caus
   assert.equal(exitLine(''), null);
   assert.equal(exitCause(TAIL), 'unknown-option');
   assert.equal(exitCause('Not logged in · Please run /login'), 'signed-out');
-  assert.equal(exitCause('zsh: command not found: claude'), 'not-found');
+  assert.equal(exitCause('zsh: command not found: claude'), 'command-not-found');
   assert.equal(exitCause('Segmentation fault'), 'other');
 
   const c = classifyLogEvent({ kind: 'agent-exit', exitCode: 1, cause: 'unknown-option' });
@@ -130,11 +130,46 @@ test('#791: the engine crashing is reported as engine-crash, never as other', ()
   assert.equal(hiddenErrorClass('ended without an answer: engine-crash'), 'session-ended-engine-crash', 'a background check whose engine crashed is still reported');
 });
 
+test('#815: a missing command and a missing file are told apart, and older logs still report', () => {
+  // Value: protects=a not found exit says what was missing; fails_when=cmd.exe's not recognized line or a shell's command not found reads as a file, ENOENT reads as a command, the report or a background check rejects either cause, or an older log's not-found loses its cause; why_new=#815 (code-1:not-found from Windows could not say which); seam=none; no_claim=which command or file (never paths)
+  assert.equal(exitCause("'claude' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n"), 'command-not-found', 'cmd.exe and the Claude command');
+  assert.equal(exitCause("'node' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n"), 'command-not-found', 'the node behind npm\'s claude.cmd');
+  assert.equal(exitCause('bash: claude: command not found\r\n'), 'command-not-found');
+  assert.equal(exitCause("Error: ENOENT: no such file or directory, open 'C:\\x\\settings.json'\r\n"), 'file-not-found');
+  assert.equal(exitCause('cat: x: No such file or directory\r\n'), 'file-not-found');
+
+  for (const cause of ['command-not-found', 'file-not-found', 'not-found']) {
+    const c = classifyLogEvent({ kind: 'agent-exit', exitCode: 1, cause });
+    assert.deepEqual(c, { kind: 'agent-exit', detail: `code-1:${cause}` }, cause);
+    const report = { kind: 'agent-exit', detail: c.detail, errorName: 'Error', frames: [], fingerprint: 'abcdef012345', appVersion: '0.6.1', os: 'win32', osVersion: '10.0.26300', arch: 'x64', engine: 'claude', engineVersion: '2.1.345', count: 1 };
+    assert.equal(validateReport(report), null, cause);
+  }
+  const { hiddenErrorClass } = loadTs('src/shared/failureReport.ts');
+  assert.equal(hiddenErrorClass('ended without an answer: command-not-found'), 'session-ended-command-not-found');
+  assert.equal(hiddenErrorClass('ended without an answer: file-not-found'), 'session-ended-file-not-found');
+  assert.equal(hiddenErrorClass('ended without an answer: not-found'), 'session-ended-not-found', 'an older log line still reports');
+  const hidden = { kind: 'hidden-call-failed', errorName: 'Error', frames: [], fingerprint: 'abcdef012345', appVersion: '0.6.1', os: 'win32', osVersion: '10.0.26300', arch: 'x64', engine: 'claude', engineVersion: '2.1.345', count: 1 };
+  for (const cls of ['session-ended-command-not-found', 'session-ended-file-not-found']) assert.equal(validateReport({ ...hidden, detail: `work-style-revise-failed:${cls}` }), null, cls);
+});
+
+test('#814: a stopped Michael whose engine crashed is told in plain words, never a crash report link', () => {
+  // Value: protects=the owner reads why Michael stopped; fails_when=a Bun panic's bun.report link is the card's line, main stops passing the cause, or the words are missing or carry a dash; why_new=#814 (code-3:engine-crash, Michael, Windows); seam=source pins (no render harness for the card); no_claim=layout
+  const bun = '============================================================\r\nBun v1.3.1 (89fa0f34) Windows x64\r\npanic(main thread): Segmentation fault at address 0x18\r\noh no: Bun has crashed. This indicates a bug in Bun, not your code.\r\n\r\nTo send a redacted crash report to Bun\'s team,\r\nplease file a GitHub issue using the link below:\r\n\r\n https://bun.report/1.3.1/wa189fa0f3AggggE+7X\r\n';
+  assert.equal(exitCause(bun), 'engine-crash');
+  assert.match(exitLine(bun), /^https:\/\/bun\.report\//, 'the raw last line is only the link, which is why the card must not show it');
+  const card = read('src/renderer/src/components/MichaelStopped.tsx');
+  assert.match(card, /const crashed = stopped\?\.cause === 'engine-crash';/);
+  assert.match(card, /line=\{crashed \? t\('office\.stopped\.engineCrash', \{ name: godName \}\) : line/);
+  const en = JSON.parse(read('src/renderer/src/i18n/locales/en.json'));
+  assert.equal(en.office.stopped.engineCrash, "{{name}}'s engine crashed. Start again usually fixes it.");
+  assert.doesNotMatch(en.office.stopped.engineCrash, /[–—]| - /);
+});
+
 test('main keeps who stopped by itself, and forgets them on their next start or report', () => {
   // Value: protects=the window learns Michael stopped; fails_when=an exit is not recorded, a clean exit of a member is shown as stopped, Michael's clean exit is not, or a member who started again stays stopped; why_new=the floor never learned Michael died; seam=source pins (the exit handler lives in index.ts); no_claim=explicit kills (they never reach the exit handler)
   const main = read('src/main/index.ts');
   assert.match(main, /if \(abnormal \|\| isMichael\) \{\s*stoppedMembers\.set\(dyingAgent, \{/);
-  assert.match(main, /line: exitLine\(info\?\.tail\), at: Date\.now\(\)/);
+  assert.match(main, /line: exitLine\(info\?\.tail\), cause: exitCause\(info\?\.tail\), at: Date\.now\(\)/);
   assert.match(main, /silentWatch\?\.noteHook\(agentId, event\);\s*clearStopped\(agentId\);/);
   assert.match(main, /ptyToAgent\.set\(opts\.id, opts\.hive\.id\);\s*pausedPty\.delete\(opts\.id\);\s*clearStopped\(opts\.hive\.id\);/);
   assert.match(main, /ipcMain\.handle\('agents:stopped', \(\) => \[\.\.\.stoppedMembers\.values\(\)\]\);/);

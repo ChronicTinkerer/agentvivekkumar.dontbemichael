@@ -478,7 +478,6 @@ tools/failure-reports/       the reports repo's promotion Action and the release
 docs/designs/                design docs, including business-mode-office-packs.md (the business mode design and its decisions)
                              (the old project's website files still here are tracked for removal in TODOS.md)
 branding/reference/studio/   the app's reference screens, also the README's images (npm run shoot)
-landing-remotion/            Remotion project that renders the landing page's "how it works" clips
 HIVE.md · SPEC.md · DESIGN.md   multi-agent · terminal/event · visual design
 docs/message-queue.md        who may type into an agent's terminal, and when
 ```
