@@ -70,7 +70,7 @@ test('an exit says why on screen, and the failure report carries the closed caus
   assert.equal(exitLine(''), null);
   assert.equal(exitCause(TAIL), 'unknown-option');
   assert.equal(exitCause('Not logged in · Please run /login'), 'signed-out');
-  assert.equal(exitCause('zsh: command not found: claude'), 'not-found');
+  assert.equal(exitCause('zsh: command not found: claude'), 'command-not-found');
   assert.equal(exitCause('Segmentation fault'), 'other');
 
   const c = classifyLogEvent({ kind: 'agent-exit', exitCode: 1, cause: 'unknown-option' });
@@ -128,6 +128,28 @@ test('#791: the engine crashing is reported as engine-crash, never as other', ()
   assert.equal(validateReport({ ...report, detail: 'ntstatus-C0000409:engine-crash' }), null, 'with a Windows crash code too (#790)');
   const { hiddenErrorClass } = loadTs('src/shared/failureReport.ts');
   assert.equal(hiddenErrorClass('ended without an answer: engine-crash'), 'session-ended-engine-crash', 'a background check whose engine crashed is still reported');
+});
+
+test('#815: a missing command and a missing file are told apart, and older logs still report', () => {
+  // Value: protects=a not found exit says what was missing; fails_when=cmd.exe's not recognized line or a shell's command not found reads as a file, ENOENT reads as a command, the report or a background check rejects either cause, or an older log's not-found loses its cause; why_new=#815 (code-1:not-found from Windows could not say which); seam=none; no_claim=which command or file (never paths)
+  assert.equal(exitCause("'claude' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n"), 'command-not-found', 'cmd.exe and the Claude command');
+  assert.equal(exitCause("'node' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n"), 'command-not-found', 'the node behind npm\'s claude.cmd');
+  assert.equal(exitCause('bash: claude: command not found\r\n'), 'command-not-found');
+  assert.equal(exitCause("Error: ENOENT: no such file or directory, open 'C:\\x\\settings.json'\r\n"), 'file-not-found');
+  assert.equal(exitCause('cat: x: No such file or directory\r\n'), 'file-not-found');
+
+  for (const cause of ['command-not-found', 'file-not-found', 'not-found']) {
+    const c = classifyLogEvent({ kind: 'agent-exit', exitCode: 1, cause });
+    assert.deepEqual(c, { kind: 'agent-exit', detail: `code-1:${cause}` }, cause);
+    const report = { kind: 'agent-exit', detail: c.detail, errorName: 'Error', frames: [], fingerprint: 'abcdef012345', appVersion: '0.6.1', os: 'win32', osVersion: '10.0.26300', arch: 'x64', engine: 'claude', engineVersion: '2.1.345', count: 1 };
+    assert.equal(validateReport(report), null, cause);
+  }
+  const { hiddenErrorClass } = loadTs('src/shared/failureReport.ts');
+  assert.equal(hiddenErrorClass('ended without an answer: command-not-found'), 'session-ended-command-not-found');
+  assert.equal(hiddenErrorClass('ended without an answer: file-not-found'), 'session-ended-file-not-found');
+  assert.equal(hiddenErrorClass('ended without an answer: not-found'), 'session-ended-not-found', 'an older log line still reports');
+  const hidden = { kind: 'hidden-call-failed', errorName: 'Error', frames: [], fingerprint: 'abcdef012345', appVersion: '0.6.1', os: 'win32', osVersion: '10.0.26300', arch: 'x64', engine: 'claude', engineVersion: '2.1.345', count: 1 };
+  for (const cls of ['session-ended-command-not-found', 'session-ended-file-not-found']) assert.equal(validateReport({ ...hidden, detail: `work-style-revise-failed:${cls}` }), null, cls);
 });
 
 test('#814: a stopped Michael whose engine crashed is told in plain words, never a crash report link', () => {

@@ -10,7 +10,9 @@
 import { clipUnits } from './cutText';
 
 /** Why an engine exited, as far as its last output tells. */
-export const EXIT_CAUSES = ['unknown-option', 'signed-out', 'not-found', 'engine-crash', 'stopped', 'other'] as const;
+/** `not-found` is only read from older office logs: new exits say which
+ *  thing was missing (#815), a command or a file. */
+export const EXIT_CAUSES = ['unknown-option', 'signed-out', 'command-not-found', 'file-not-found', 'not-found', 'engine-crash', 'stopped', 'other'] as const;
 export type ExitCause = (typeof EXIT_CAUSES)[number];
 
 /** A member whose terminal ended by itself, until it starts again. */
@@ -65,10 +67,15 @@ export function exitLine(tail: string | undefined): string | null {
 const GOODBYE = new RegExp([...'resumethissessionwith'].join('\\s*'), 'g');
 
 /** The cause the words themselves name, else null. */
-function namedCause(text: string): Exclude<ExitCause, 'stopped' | 'other'> | null {
+function namedCause(text: string): Exclude<ExitCause, 'stopped' | 'other' | 'not-found'> | null {
   if (/unknown option|unknown argument|unrecognized option|unexpected argument/.test(text)) return 'unknown-option';
   if (/not logged in|please run \/login|invalid api key|authentication_error|oauth token has expired/.test(text)) return 'signed-out';
-  if (/command not found|no such file or directory|enoent|is not recognized as an internal or external command/.test(text)) return 'not-found';
+  // A missing command and a missing file need different fixes (#815: one
+  // "not found" from Windows could not tell them apart). A shell or cmd.exe
+  // naming a command it cannot find is the command: Claude itself, or the
+  // node that npm's claude.cmd calls. Anything else not found is a file.
+  if (/command not found|is not recognized as an internal or external command/.test(text)) return 'command-not-found';
+  if (/no such file or directory|enoent/.test(text)) return 'file-not-found';
   // The engine itself crashed (#791): Bun, which builds the native Claude
   // binary, prints its panic banner and then ends with code 3 on Windows, so
   // the bare code could not tell a crash from a plain exit. Node's out of
