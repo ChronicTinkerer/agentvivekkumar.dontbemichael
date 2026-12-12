@@ -215,7 +215,7 @@ Go with it: keep only the owner's own words (the answer, the edit, the note) in 
 
 ### Owner tasks for Google verification
 
-**What:** Submit the app's data access for Google verification: the Calendar scope reason and an unlisted YouTube demo video, both laid out in docs/google-verification.md. Done so far (2026-12-10): dontbemichael.com proven in Search Console on the hello@dontbemichael.com account; branding verified and published after the website fixes.
+**What:** Answer Google's data access review: it was submitted on 2026-12-12 (Calendar scope reason, demo video https://youtu.be/f_HMUhliE58) and is under review. Watch hello@dontbemichael.com for Google's questions; the submitted text is in docs/google-verification.md. Done so far: dontbemichael.com proven in Search Console (2026-12-10); branding verified and published (2026-12-10).
 
 **Why:** Until then owners see the unverified app screen and at most 100 Google accounts can ever sign in.
 

@@ -58,6 +58,22 @@ instead of full `calendar`. That set would likely cover every tool the app has t
 reviewer pushes back, narrowing is an app change (new release, and owners sign in again), not a form
 edit.
 
+## What was submitted (2026-12-12)
+
+Google's justification box takes at most 1000 characters, so this shorter version (970) went in,
+with the demo video https://youtu.be/f_HMUhliE58 and No on all four questionnaire answers:
+
+> Don't Be Michael is a free, open source desktop app (Mac and Windows) that runs a small business's
+> team of AI assistants on the owner's own computer. The owner chooses, per assistant, no calendar,
+> read only, or can change. With this scope the app lists the owner's calendars, reads events and
+> free/busy times to answer questions and find meeting slots, creates, moves and deletes events (with
+> a Meet link) when the owner allows it, and records the owner's yes, no or maybe on invitations they
+> received. Narrower scopes are not enough: calendar.events cannot list calendars or read free/busy,
+> and calendar.readonly cannot create or change events. Calendar data is used only for the owner's
+> request, stays on the owner's computer, and is sent only to the AI model service the owner uses
+> (Claude by Anthropic). It is never sold, used for ads or used to train AI models. There is no Don't
+> Be Michael server. The owner can remove access in the app or in their Google account.
+
 ## The other scopes, if the reviewer asks
 
 - **`openid` and `email`:** "To show the owner which Google account is connected, and to tell several
