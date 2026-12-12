@@ -484,6 +484,28 @@ def build_social_whatsapp():
                 "box-shadow:0 0 0 1px rgba(30,27,46,.08),0 24px 60px -24px rgba(30,27,46,.35)")
 
 
+def build_social_email():
+    """The /email link preview (DESIGN.md 9.7, 9.24): Dwight's email to 32
+    people open on the real Needs you board, its people each with their line."""
+    print("social/ email")
+    social_card("og-card-email.png", "email.png", (1040, 64, 1430, 580),
+                "One approval, every customer their own email.",
+                "Up to 50 people, each with their name and line. You approve once.",
+                "right:64px;top:50%;width:440px;transform:translateY(-50%);border-radius:18px;"
+                "box-shadow:0 0 0 1px rgba(30,27,46,.08),0 24px 60px -24px rgba(30,27,46,.35)")
+
+
+def build_social_calendar():
+    """The /calendar link preview (DESIGN.md 9.7, 9.24): Kelly's held calendar
+    change open on the real Needs you board."""
+    print("social/ calendar")
+    social_card("og-card-calendar.png", "calendar.png", (1040, 64, 1430, 340),
+                "Meetings at the earliest free time.",
+                "Your team plans with your Google Calendar, and changes guests see can wait for your OK.",
+                "right:56px;top:50%;width:540px;transform:translateY(-50%);border-radius:18px;"
+                "box-shadow:0 0 0 1px rgba(30,27,46,.08),0 24px 60px -24px rgba(30,27,46,.35)")
+
+
 def build_guide_pdf():
     print("brand-guide.pdf")
     guide = out("brand-guide.html")
@@ -493,6 +515,7 @@ def build_guide_pdf():
 if __name__ == "__main__":
     steps = {"logos": build_logos, "app-icon": build_app_icon, "web": build_web,
              "colors": build_colors, "social": build_social, "social-whatsapp": build_social_whatsapp,
+             "social-email": build_social_email, "social-calendar": build_social_calendar,
              "guide": build_guide_pdf}
     for name in (sys.argv[1:] or steps):
         steps[name]()
