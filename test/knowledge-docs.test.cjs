@@ -19,7 +19,8 @@ const read = (p) => fs.readFileSync(path.resolve(__dirname, '..', p), 'utf8');
 
 function tmp(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-kg-docs-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // Windows can hold a file in the folder for a moment after the test (ENOTEMPTY on CI): retry.
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   return dir;
 }
 
