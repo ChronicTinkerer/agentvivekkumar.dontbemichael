@@ -130,11 +130,24 @@ test('#791: the engine crashing is reported as engine-crash, never as other', ()
   assert.equal(hiddenErrorClass('ended without an answer: engine-crash'), 'session-ended-engine-crash', 'a background check whose engine crashed is still reported');
 });
 
+test('#814: a stopped Michael whose engine crashed is told in plain words, never a crash report link', () => {
+  // Value: protects=the owner reads why Michael stopped; fails_when=a Bun panic's bun.report link is the card's line, main stops passing the cause, or the words are missing or carry a dash; why_new=#814 (code-3:engine-crash, Michael, Windows); seam=source pins (no render harness for the card); no_claim=layout
+  const bun = '============================================================\r\nBun v1.3.1 (89fa0f34) Windows x64\r\npanic(main thread): Segmentation fault at address 0x18\r\noh no: Bun has crashed. This indicates a bug in Bun, not your code.\r\n\r\nTo send a redacted crash report to Bun\'s team,\r\nplease file a GitHub issue using the link below:\r\n\r\n https://bun.report/1.3.1/wa189fa0f3AggggE+7X\r\n';
+  assert.equal(exitCause(bun), 'engine-crash');
+  assert.match(exitLine(bun), /^https:\/\/bun\.report\//, 'the raw last line is only the link, which is why the card must not show it');
+  const card = read('src/renderer/src/components/MichaelStopped.tsx');
+  assert.match(card, /const crashed = stopped\?\.cause === 'engine-crash';/);
+  assert.match(card, /line=\{crashed \? t\('office\.stopped\.engineCrash', \{ name: godName \}\) : line/);
+  const en = JSON.parse(read('src/renderer/src/i18n/locales/en.json'));
+  assert.equal(en.office.stopped.engineCrash, "{{name}}'s engine crashed. Start again usually fixes it.");
+  assert.doesNotMatch(en.office.stopped.engineCrash, /[–—]| - /);
+});
+
 test('main keeps who stopped by itself, and forgets them on their next start or report', () => {
   // Value: protects=the window learns Michael stopped; fails_when=an exit is not recorded, a clean exit of a member is shown as stopped, Michael's clean exit is not, or a member who started again stays stopped; why_new=the floor never learned Michael died; seam=source pins (the exit handler lives in index.ts); no_claim=explicit kills (they never reach the exit handler)
   const main = read('src/main/index.ts');
   assert.match(main, /if \(abnormal \|\| isMichael\) \{\s*stoppedMembers\.set\(dyingAgent, \{/);
-  assert.match(main, /line: exitLine\(info\?\.tail\), at: Date\.now\(\)/);
+  assert.match(main, /line: exitLine\(info\?\.tail\), cause: exitCause\(info\?\.tail\), at: Date\.now\(\)/);
   assert.match(main, /silentWatch\?\.noteHook\(agentId, event\);\s*clearStopped\(agentId\);/);
   assert.match(main, /ptyToAgent\.set\(opts\.id, opts\.hive\.id\);\s*pausedPty\.delete\(opts\.id\);\s*clearStopped\(opts\.hive\.id\);/);
   assert.match(main, /ipcMain\.handle\('agents:stopped', \(\) => \[\.\.\.stoppedMembers\.values\(\)\]\);/);

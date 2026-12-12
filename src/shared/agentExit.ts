@@ -21,6 +21,9 @@ export interface StoppedMember {
   signal: number | null;
   /** The line that says why, from its output; null when it printed nothing useful. */
   line: string | null;
+  /** The closed cause (exitCause). An engine crash is said in the app's own
+   *  words: its last line is a crash report link the owner cannot act on (#814). */
+  cause?: ExitCause;
   at: number;
 }
 

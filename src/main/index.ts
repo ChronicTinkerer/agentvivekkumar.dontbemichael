@@ -187,7 +187,7 @@ import { detectNodeVersion, nodeIsUsable, resolveNodeInstaller } from './nodeIns
 import { toolCatalog, type ToolStatus } from '../shared/toolCatalog';
 import { loadHero } from './hero';
 import { loadModelCatalog } from './modelCatalog';
-import { exitLine, type StoppedMember } from '../shared/agentExit';
+import { exitCause, exitLine, type StoppedMember } from '../shared/agentExit';
 import { claudeCliFlags, claudeCliVersion, lastClaudeCliVersion } from './claudeCliVersion';
 import { AUTO_FAILURE_REPORTS } from '../shared/buildFeatures';
 import { APP_NAME, APP_DATA_DIR, APP_URL_SCHEME } from '../shared/appName';
@@ -2100,7 +2100,7 @@ ptyManager.setExitHandler((id, exitCode, info) => {
       if (abnormal || isMichael) {
         stoppedMembers.set(dyingAgent, {
           agentId: dyingAgent, isMichael, exitCode: exitCode ?? null, signal: info?.signal ?? null,
-          line: exitLine(info?.tail), at: Date.now()
+          line: exitLine(info?.tail), cause: exitCause(info?.tail), at: Date.now()
         });
         publishStopped();
       }
