@@ -18,11 +18,15 @@
  *   ?shot=settings-autonomy       Settings, Agents
  *   ?shot=whatsapp                The Office view with Kelly's WhatsApp suggestion
  *                                 open on Needs you (the /whatsapp social card)
+ *   ?shot=email                   Dwight's email to 32 people open on Needs you
+ *                                 (the /email social card)
+ *   ?shot=calendar                Kelly's held calendar change open on Needs you
+ *                                 (the /calendar social card)
  *   #dark                         dark theme
  *   ?at=10:42                     the time of day the clock shows
  */
 import './clock';
-import { officeConfig, roster, WA_PROPOSAL } from './mock';
+import { officeConfig, roster, WA_PROPOSAL, GROUP_PROPOSAL, HELD_CHANGE } from './mock';
 import '@/design/global.css';
 import '@/i18n';
 import { Component, type ReactNode } from 'react';
@@ -159,12 +163,17 @@ const SHOTS: Record<string, Record<string, unknown>> = {
   'kelly-memory': { selectedId: 'kelly', needsYouOpen: false, sidebarTab: 'memory' },
   hire: {},
   'settings-autonomy': {},
-  whatsapp: {}
+  whatsapp: {},
+  email: {},
+  calendar: {}
 };
 const ONBOARDING: Record<string, 'business' | 'team' | 'ready'> = { 'onboarding-team': 'team', 'onboarding-business': 'business', 'onboarding-ready': 'ready' };
 // Kelly's WhatsApp suggestion on Needs you (branding/DESIGN.md 9.7, 9.24).
 // It comes first, so it is the card that shows open.
 if (shot === 'whatsapp') Object.assign(w.cth, { listScheduleRequests: async () => [] }), w.__proposals = [WA_PROPOSAL];
+// Dwight's email to many people, and Kelly's held calendar change (branding/DESIGN.md 9.7, 9.24).
+if (shot === 'email') Object.assign(w.cth, { listScheduleRequests: async () => [] }), w.__proposals = [GROUP_PROPOSAL];
+if (shot === 'calendar') Object.assign(w.cth, { listScheduleRequests: async () => [], listCalendarHeld: async () => [HELD_CHANGE] }), w.__proposals = [];
 // The Ready step on a computer where Claude is installed but not signed in yet.
 if (shot === 'onboarding-ready') (window as unknown as Record<string, unknown>).__engine = { applies: true, installed: true, signedIn: false, needed: true };
 

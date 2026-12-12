@@ -66,6 +66,39 @@ export const WA_PROPOSAL = {
   state: 'waiting', createdAt: Date.now(), lastInboundAt: Date.now() - 3 * 60e3
 };
 
+/** One email Dwight writes for many customers (docs/designs/one-approval-many-recipients.md),
+ *  in the words of the site's /email picture (branding/DESIGN.md 9.24). The
+ *  `email` reference screen puts it on Needs you, for og-card-email.png. */
+const GROUP_NAMES: [string, string, string][] = [
+  ['Ana', 'Northwind Cafe', 'Your Friday delivery moves to Thursday that week.'],
+  ['Raj', 'Hillside Dental', 'Your monthly order ships on 18 December, two days early.'],
+  ['Mei', 'Lotus Yoga', 'Your class mats arrive with the Thursday delivery.'],
+  ['Tom', 'Pine Hardware', 'Your standing order is unchanged.'],
+  ['Lena', 'Harbor Books', 'Your Friday delivery moves to Thursday that week.']
+];
+export const GROUP_PROPOSAL = {
+  id: 'group-holiday', agentId: 'dwight', mailbox: 'sales', to: '',
+  subject: 'Holiday hours from 20 December',
+  body: 'Hi {name},\n\nOur holiday hours start on 20 December. {line}\n\nReply here if another day suits you better.\n\nDwight, Harbor & Pine',
+  people: Array.from({ length: 32 }, (_, i) => {
+    const [first, biz, line] = GROUP_NAMES[i % GROUP_NAMES.length];
+    const n = Math.floor(i / GROUP_NAMES.length);
+    return { name: n ? `${first} ${n + 1}, ${biz}` : `${first}, ${biz}`, email: `${first.toLowerCase()}${n || ''}@${biz.toLowerCase().replace(/ /g, '')}.example`, line };
+  }),
+  promises: ['Confirm the Thursday delivery time with each customer who replies'],
+  state: 'waiting', createdAt: Date.now()
+};
+
+/** A calendar change Kelly holds for the owner (docs/designs/google-workspace.md,
+ *  0.5.9): it moves a meeting with an outside guest, so under Send on
+ *  approval it waits on Needs you. The `calendar` screen, for og-card-calendar.png. */
+export const HELD_CHANGE = {
+  id: 'held-northwind', agentId: 'kelly', accountId: 'g1', account: 'office@harborandpine.example',
+  calendarId: 'primary', eventId: 'ev1', title: 'Northwind Cafe catering tasting',
+  kind: 'change', what: { start: '2026-12-17T10:00:00-05:00', end: '2026-12-17T10:30:00-05:00', timeZone: 'America/New_York' },
+  notify: true, state: 'waiting', created: Date.now()
+};
+
 w.cth = new Proxy({
   hiveTasks: async () => (w.__extraDone ? { tasks: [...tasks.tasks, ...w.__extraDone] } : tasks),
   hiveLog: async () => log,
