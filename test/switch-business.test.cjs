@@ -77,8 +77,10 @@ test('Switch now stops waiting quietly: nobody is told to go back to work, and t
 
 test('main: once settings are per office, the switch waits for closing time and writes nothing before', () => {
   const main = read('src/main/index.ts');
-  const start = main.indexOf("ipcMain.handle('config:changeHome'");
-  const handler = main.slice(start, main.indexOf('\n});', start));
+  // The handler hands its payload to changeHome, which a reminder's Open it uses too.
+  assert.match(main, /ipcMain\.handle\('config:changeHome', \(_evt, payload: unknown\) => changeHome\(payload\)\);/);
+  const start = main.indexOf('async function changeHome(');
+  const handler = main.slice(start, main.indexOf('\n}\n', start));
   const close = handler.indexOf('closingTime.start({');
   assert.ok(close > 0, 'the switch starts closing time');
   assert.match(handler, /if \(readStoredConfig\(\)\.officesMigrated && hive\.enabled\(\)\) \{/);

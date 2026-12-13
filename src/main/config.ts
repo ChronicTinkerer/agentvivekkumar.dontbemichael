@@ -601,6 +601,16 @@ export function officeDataPath(name: string): string {
   return join(userData, 'offices', openOfficeId(stored) ?? 'none', name);
 }
 
+/** One of a given business's own files in the app's data folder, open or
+ *  closed (`userData/offices/<id>/<name>`): the closed business reminder reads
+ *  what it saved there for a closed business, never that business's folder.
+ *  Null for an id that is not a plain office id. */
+export function businessDataPath(id: string, name: string): string | null {
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) return null;
+  const userData = app.getPath('userData');
+  return join(userData, 'offices', id, name);
+}
+
 /** A business's own files in the app's data folder from before the move. */
 export const BUSINESS_DATA_FILES = [
   'mail-send-journal.json', 'broker-write-journal.json', 'mail-proposals.json', 'owner-dock-keys.json', 'pastes', 'knowledge'

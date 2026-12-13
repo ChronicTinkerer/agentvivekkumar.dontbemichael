@@ -1,7 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PixelButton } from './PixelButton';
-import { closedTime, openAddBusiness, rowAction, type BusinessRow } from '@/shell/businessMenuRows';
+import { closedTime, openAddBusiness, remindersPaused, rowAction, snoozeUntil, waitParts, type BusinessRow } from '@/shell/businessMenuRows';
 
 /**
  * Settings, General, Your businesses (docs/designs/separate-businesses.md, DT2,
@@ -50,6 +50,16 @@ export function YourBusinesses({ businesses, onOpen, onChanged }: {
     else setError(t('settings.business.couldNotRemove'));
   };
 
+  // Remind me again (idle-business-reminder.md, D5): null turns reminders back on.
+  const setSnooze = async (row: BusinessRow, until: number | 'off' | null): Promise<void> => {
+    setError('');
+    setBusy(row.id);
+    const ok = await window.cth.snoozeBusinessReminder(row.id, until).catch(() => false);
+    setBusy(null);
+    if (ok) onChanged();
+    else setError(t('settings.business.couldNotSave'));
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 10 }} role="list" aria-label={t('settings.business.title')}>
       {businesses.map((row) => {
@@ -66,6 +76,8 @@ export function YourBusinesses({ businesses, onOpen, onChanged }: {
                     {row.state === 'open' ? t('businessMenu.open')
                       : row.state === 'setup' ? t('businessMenu.setupNotFinished')
                         : row.state === 'missing' ? t('businessMenu.folderNotFound')
+                          : waitParts(row).length ? <span style={{ color: 'var(--cth-coral-text)' }}>{waitParts(row).map((p) => t(p.key, { count: p.count })).join(' · ')}</span>
+                            : remindersPaused(row) ? (row.snooze === 'off' ? t('settings.business.remindersOff') : t('settings.business.remindersOffUntil', { date: new Date(row.snooze as number).toLocaleDateString([], { month: 'short', day: 'numeric' }) }))
                           : row.closedAt ? <>{t('businessMenu.closedSince')} <span style={{ fontFamily: 'var(--cth-font-mono)' }}>{closedTime(row.closedAt)}</span></> : t('businessMenu.closed')}
                   </span>
                 </div>
@@ -74,6 +86,28 @@ export function YourBusinesses({ businesses, onOpen, onChanged }: {
               <div style={{ display: 'flex', gap: 6, flex: 'none' }}>
                 {action === 'switch' && (
                   <PixelButton variant="secondary" size="sm" disabled={busy === row.id} onClick={() => onOpen(row.home)}>{t('settings.business.open')}</PixelButton>
+                )}
+                {row.state === 'closed' && remindersPaused(row) && (
+                  <PixelButton variant="ghost" size="sm" disabled={busy === row.id} onClick={() => { void setSnooze(row, null); }}>{t('settings.business.turnBackOn')}</PixelButton>
+                )}
+                {row.state === 'closed' && !remindersPaused(row) && (
+                  <select
+                    value=""
+                    disabled={busy === row.id}
+                    aria-label={t('settings.business.remindAgain')}
+                    className="cth-input"
+                    style={selectStyle}
+                    onChange={(e) => {
+                      const v = e.target.value as 'day' | 'week' | 'month' | 'off' | '';
+                      if (v) void setSnooze(row, snoozeUntil(v));
+                    }}
+                  >
+                    <option value="" disabled>{t('settings.business.remindAgain')}</option>
+                    <option value="day">{t('settings.business.remindDay')}</option>
+                    <option value="week">{t('settings.business.remindWeek')}</option>
+                    <option value="month">{t('settings.business.remindMonth')}</option>
+                    <option value="off">{t('settings.business.remindOff')}</option>
+                  </select>
                 )}
                 {action === 'resume' && (
                   <PixelButton variant="secondary" size="sm" disabled={busy === row.id} onClick={() => openAddBusiness(row.id)}>{t('settings.business.goOn')}</PixelButton>
@@ -103,6 +137,8 @@ export function YourBusinesses({ businesses, onOpen, onChanged }: {
     </div>
   );
 }
+
+const selectStyle: CSSProperties = { width: 'auto', height: 28, padding: '0 8px', fontSize: 12 };
 
 const rowStyle: CSSProperties = {
   minHeight: 48, padding: '6px 10px', justifyContent: 'center',

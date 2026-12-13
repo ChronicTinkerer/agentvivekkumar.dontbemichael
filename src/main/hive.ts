@@ -4746,6 +4746,20 @@ export class HiveManager {
     } catch { /* tried again on the next tick */ }
   }
 
+  /** The open board, read strictly (null when it does not parse, never taken
+   *  as empty), and the Waiting cards' check back clocks: what the closed
+   *  business reminder needs to say when this office's follow ups come due
+   *  (idle-business-reminder.md). Reads only; saves nothing. */
+  followUpSnapshot(): { tasks: unknown[]; clocks: GuardState['waiting'] } | null {
+    const root = this.root();
+    if (!root) return null;
+    try {
+      const raw = parseJsonText(readFileSync(join(root, 'tasks.json'), 'utf8')) as { tasks?: unknown };
+      if (!Array.isArray(raw?.tasks)) return null;
+      return { tasks: raw.tasks, clocks: this.guardState().waiting };
+    } catch { return null; }
+  }
+
   private guardState(): GuardState {
     return (this.guard ??= this.loadGuard());
   }

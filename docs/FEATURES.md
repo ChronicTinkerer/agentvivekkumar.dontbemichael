@@ -377,6 +377,11 @@ moving, and brings you only the decisions that need you.
   Claude account. The business name in the top bar switches between them: the open office closes
   properly first, everyone finishing or handing off their step, then the other opens. The business
   you are not in waits: its mail and schedules run again when you open it.
+- A business left closed 4 hours or more reminds you, every 4 hours, with what waits in it: items
+  on Needs you, follow ups due, and jobs to catch up. The business button shows the number, the
+  menu row says it in words, and clicking the reminder opens that business. Remind me again in
+  Settings pauses it for one business for a day, a week, a month or until you turn it back on.
+  Only the app keeps count: no team member ever hears about another business.
 - Add a business from the top bar or Settings while the open one keeps working. Setup opens over
   the office, the new business's folder is named after it, and Back to the office keeps what you
   typed for later. Settings, General lists every business with Open, Find it for a folder that
