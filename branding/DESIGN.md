@@ -2050,6 +2050,22 @@ right (`w-small` 500, `ink-2`, active `ink`): What it does, Trust, Keeping watch
 nav works on every page; a primary button (ink) that reads "Download for Mac" or "Download for Windows" from the visitor's OS, "Download" otherwise.
 Phone: lockup plus a menu button; the sheet lists the links and the button.
 
+Since 0.6.0 (owner, 2026-12-12, site CEO review D11, design review DR1 and DR7, eng review D13): the nav reads
+Features, Trust, How it works, Blog. Features replaces What it does: a `details` with a `summary` ("Features" and a
+14 px chevron, turned up while open) that opens a panel on click, 340 px wide, 12 px under the summary and starting
+14 px left of it, `card`, `r-lg`, `shadow-lg`, a 1 px `line` ring, padding 6, never past the window at 1024 px and up.
+The panel lists three rows, each a link padded 10 × 12 with `r-md`, a 32 px `neutral-soft` square holding a 16 px
+outline icon, a title (14/20 600 `ink`) and a line (13/18 `ink-3`): WhatsApp, "Customer chats read, replies wait for you" (`/whatsapp`); Calendar, "Meetings at
+the earliest free time" (`/calendar`); Email, "One approval, up to 50 people" (`/email`). The row for the page you
+are on carries `aria-current="page"` and a `neutral-soft` ground, as a hovered row does. The panel closes on Esc (focus back on the
+summary), on a click outside it, and when focus leaves it; moving focus inside it or clicking inside it keeps it
+open. Without JS it opens and closes as a plain `details`. The phone sheet heads the three with a mono "Features"
+label (`menu-group`, 600 12/16 uppercase `ink-3`), the three as links indented 24 px (`sub`), the current one on
+`neutral-soft`, then Trust, How it works and Blog, then
+the Download button; it closes when a link in it is tapped. One script, `/assets/nav.js` (defer, after os.js), runs
+the scroll rule (the `line` rule past 8 px), the phone sheet and the panel on every page and every blog post, in
+place of the copy inline on each page; /404 has the full nav too.
+
 ### 9.2 Buttons
 
 Primary `ink` fill, white `w-small` 600 text, 44 px tall, `r-md`, padding 0 × 20.
@@ -2064,6 +2080,9 @@ Since 0.5.1 (owner, 2026-12-06, site CEO review E1 and D14, design review D22): 
 " · New: WhatsApp", the two words a link to `/whatsapp`, after the version and outside the `.opt` span so
 phones show it. A plain text link: `ink`, 500, underlined with a 3 px offset, a 44 px tall hit area; at
 320 px it wraps to its own line. No logo, no pill, never coral. It stays with no end date (D14).
+
+Since 0.6.0 (owner, 2026-12-12, site design review DR2): the hero's New: WhatsApp link is gone, with its rules;
+the Features menu (§9.1) links `/whatsapp`. The meta line ends at the version again.
 
 ### 9.4 Feature rows
 
@@ -2098,9 +2117,15 @@ you name, Read only or Can change (§7.12; owner, 2026-11-04).
 `chrome` ground, lockup, link columns (`w-small`), Discord, GitHub, FAQ, legal line. The legal
 line names the program the app is part of, as the office floor does since 0.2.6 (`PROGRAM_MARK`
 and `PROGRAM_URL` in src/shared/appName.ts): "MIT
-licensed, pre 1.0, part of GAACC AI Labs. Mac and Windows 11 now, Linux to follow.", with "GAACC AI
+licensed, pre 1.0, part of GAACC AI Labs. Mac and Windows 11 now, Linux to follow." (until 0.6.0, below), with "GAACC AI
 Labs" linked to `PROGRAM_URL` (austinasianchamber.org), the same on every page (owner,
 2026-10-24). The Product column lists Download, Releases, How it works, Security and FAQ.
+
+Since 0.6.0 (owner, 2026-12-12, site CEO review D6): the legal line ends "Mac and Windows 11 now. A Linux beta for
+Ubuntu and Debian is in testing: join the testers.", the last three words a link to issue 35 (https://github.com/agentvivekkumar/dontbemichael/issues/35),
+in place of "Linux to follow". The Linux build is in testing, so nothing on the site offers a Linux download, and
+"Linux beta" is the one place the site says beta (§9.9 bans it for Windows). The dated blog posts keep the words
+they had on their day.
 
 ### 9.7 Social card
 
@@ -2114,6 +2139,17 @@ reads new chats and suggests replies. You send them.", and on the right a crop o
 `whatsapp` reference screen (§20), with Kelly's WhatsApp card open. No WhatsApp logo or green on the card. The
 site serves it as `/assets/og-card-whatsapp.png`, a name never reused, so link previews never show an
 older picture.
+
+Since 0.6.0 (owner, 2026-12-12, site eng review): `/email` and `/calendar` each have a card built the same way, from a
+reference screen of the real component (§20, a studio-lab mock fixture each), never a hand drawn card:
+`social/og-card-email.png` (`build.py social-email`), headline "One approval, every customer their own email.",
+line "Up to 50 people, each with their name and line. You approve once.", the `email` reference screen's Needs
+you column with Dwight's group email card open (`GROUP_PROPOSAL`, 32 people); and `social/og-card-calendar.png`
+(`build.py social-calendar`), headline "Meetings at the earliest free time.", line "Your team plans with your
+Google Calendar, and changes guests see can wait for your OK.", the `calendar` reference screen's held calendar
+change card (`HELD_CHANGE`, Kelly, Northwind Cafe catering tasting, 10:00 AM EST). The site serves them as
+`/assets/og-card-email.png` and `/assets/og-card-calendar.png`; each page's `og:image:alt` reads its headline and
+line.
 
 ### 9.8 Platform switch (download page)
 
@@ -2132,6 +2168,18 @@ It belongs to neither platform panel, so it shows whichever is chosen and with s
 another computer? Back up on the old one in Settings, General, then choose Restore on the first setup
 screen of the new one and sign in to Claude again." It says "a new computer" and "the new one", never
 "any computer": a restore onto another kind of computer is not covered (docs/designs/backup-restore.md).
+
+Since 0.6.0 (owner, 2026-12-12, site CEO review D6 and B12): the Linux line under the switch reads "On Linux? A
+Linux beta for Ubuntu and Debian is in testing: join the testers. On a phone? Join the Discord to hear when it's
+ready.", "join the testers" linking issue 35 (§9.6). After the install steps and before the help line, a "Your
+first launch" section (a 22/30 heading and a list, `ink-2` with `ink` 600 lead ins) says what a new office shows
+on its first start (since 0.5.4): "Watch it set up. A new office shows a checklist as it opens: Michael clocks in,
+then the team, then schedules and first tasks, until All set." "A short tour. Three small bubbles point at your
+team, Talk to Michael and Needs you, once per office." "Your first minute. Michael's report on Needs you says who
+started and the first task each was given." The fallback version is v0.6.0 (12 DEC; Mac 184 MB, Windows 94 MB, as
+latest.js rounds them), and the static Recently added list is exactly 0.6.0's three lead ins: "Email links hold up
+with a very long From line.", "To do reminders stay right." and "A Linux build for Ubuntu and Debian is in
+testing."
 
 ### 9.9 Beta tag (web)
 
@@ -2385,6 +2433,19 @@ messages it has seen. A file or picture a customer sends goes to the member's fo
 files, only when the member saves it. Your Bird key is kept encrypted beside your mailbox passwords."
 Each sentence links nothing and states no limit (§9.16's rule).
 
+Since 0.6.0 (owner, 2026-12-12, site CEO review S4): the trust layer paragraph names the Allowed list in the app's
+words (`research.publicTitle`): "Put your business's own public names and sites on the Allowed list, and the check
+keeps them as written in questions to Pete. Allowing a site covers its pages, subdomains and email addresses, and
+Company profile's public details count as allowed. When the check keeps words back, a card on Needs you lets you
+Allow or Keep private each one, then Done, and the question goes to Pete again. Passwords and keys are always
+private, whatever the list says." (since 0.4.4; "Always allowed" is gone from the site). Who is given what adds,
+after the safe setup sentence: "A file you attach reaches the team member who needs it as a copy, but key and login
+files never do: files in .ssh, .aws and similar folders, login files (also when they are links) and any file with a
+second name (a hard link) are refused, and the answer says which." (since 0.5.4). Where your data lives adds, before
+the backup paragraph: "Keep mail in the inbox is a switch for each mailbox, off by default. With it on, the team
+still deals with every email, but marks it read, and labels it on Gmail, instead of moving it out of your inbox.
+Junk still goes to junk, and nothing is deleted." (since 0.4.7).
+
 ### 9.17 Pulse (web)
 
 The full Pulse is a How it works section (§9.22) after the file tabs and before the "Everything
@@ -2537,6 +2598,16 @@ are counted after these edits, the hero link (§9.3), the inbox card (§9.21) an
 that count is the new cap, at most 1000 (D11; it was 983 in the site test from 2026-11-22); above 1000 goes
 back to the owner.
 
+Since 0.6.0 (owner, 2026-12-12, site CEO review D3 and D6, design review DR5 and DR8, eng review D8): the FAQ adds
+"Can the team email many customers at once?" after the mailboxes question: "Yes, up to 50 people with one approval.
+Each person gets their own email with their name and line filled in, and nobody sees the others' addresses. See how
+email works.", the last four words a link to `/email`. "What do I need?" ends "A Linux beta for Ubuntu and Debian is
+in testing: join the testers.", the last three words a link to issue 35. The JSON-LD copy matches both word for word
+(the link's words, without the link). The Google section's link line holds two links: "See how Calendar works"
+(`/calendar`) and then the privacy policy's Google section, as before. The static version is v0.6.0 in the hero meta
+line, the closing meta line and `softwareVersion`. The words a visitor sees when the page loads, counted after these
+edits and the job cards (§9.21) and with the hero link gone (§9.3), are the new cap: 1281 (it was 1246).
+
 ### 9.20 Trust cards (web)
 
 The home page's third question: one `card` panel (`r-2xl`, `shadow-md`, padding 40, 28 under 980 px)
@@ -2574,6 +2645,11 @@ Since 0.5.1 (owner, 2026-12-06, site CEO review B1): the inbox card reads "Custo
 answered. Each reply waits for your OK unless you let it send on its own." Only an email can be let to
 send on its own; a WhatsApp reply always waits, which the spend FAQ says (§9.19).
 
+Since 0.6.0 (owner, 2026-12-12, site design review DR8): the inbox card reads "Customer emails and WhatsApp chats get
+answered, one by one or to 50 people at once. Each reply waits for your OK unless you let it send on its own." (since
+0.5.9), and the follow ups card reads "Leads and suppliers chased, and every promise an email makes followed up, so
+nothing slips." (since 0.4.5).
+
 ### 9.22 How it works page (web)
 
 `/how-it-works`, a page with the detail behind the home page (owner, 2026-10-24): the site nav and
@@ -2609,6 +2685,31 @@ and "Guided setup.". llms.txt adds a WhatsApp line under Key facts linking `/wha
 the 30 second Bird check, text staying in Bird, the seen record, saved files and the encrypted key (since
 v0.5.1), and Status says "Latest version v0.5.1".
 
+Since 0.6.0 (owner, 2026-12-12, site CEO review S1 to S3, design review DR3 and DR4): Everything else has eight tiles,
+a "Calendar and Drive" tile right after "WhatsApp too" ("Connect Google and give each team member Calendar and Drive
+per account: Off, Read only or Can change. Offered meeting times are the earliest free ones, and a change that
+reaches outside guests follows the email Sending choice." and a link "How Calendar works" to `/calendar`). At three
+across the tiles sit on a six column track, two columns each, so the last row is never left with a gap: a tile alone
+spans it, and two share it three columns each. The mailbox tile adds the app password steps (0.4.4), promises
+becoming cards (0.4.5) and the floor's mailbox posts with Fix (0.5.2), with a link "How email works" to `/email`;
+Your tools, connected adds GitHub repos (Pull only, Push on approval, or push to its own agent/ branches; a change
+under .github always waits; 0.4.4); Work on a schedule adds the Change to their job card for recurring work (0.5.9)
+and answers that come before a card's check back time (0.5.6); Limits in writing adds the business dictionary
+(0.5.2); Talk 1:1 and Ask Michael add the newest Claude models (0.5.5), a stop only you can fix showing alone and
+Close office (0.4.8). Two labels follow the app: reply buttons name who gets them ("Send to Kelly", "Send to Oscar",
+and Ask Michael's "Send option 2 to Michael", `askMe.respond` and `askMe.replyOption`; the word Reply is gone), and
+the privacy section names the Allowed list (§9.16). The Sending block lists, after its three choices, "One email,
+many people." ("One card for up to 50 people: edit it once, take anyone off, preview anyone's, approve once. Each
+person gets their own, with their name and line.", linking `/email`) and "Keep mail in the inbox." ("A switch per
+mailbox, off by default. The team still deals with each email, then marks it read and labels it on Gmail instead of
+moving it. Junk still goes to junk; nothing is deleted."), and Ask for changes "starts from your edited wording".
+The board lead adds how a card's description reads (0.5.9); the file tab notes add "Changes land in place." (0.4.6,
+0.4.8) and sit two by two at 980 px and up. Setup's lead adds the first launch sentence (0.5.4). Open source adds
+"Mac and Windows 11 now. A Linux build for Ubuntu and Debian is in testing: join the testers." (`oss-linux`). The
+fallback version is v0.6.0 (§9.8). llms.txt says each owner facing line from 0.4.4 to 0.6.0 in the page's own words,
+each ending with its release in brackets, links `/email` and `/calendar`, says the Linux beta with issue 35 in place
+of "Linux will follow", and Status says "Latest version v0.6.0".
+
 ### 9.23 Customer band (web)
 
 Businesses already running the app, on the home page between the hero and "1 · What is it?" (owner,
@@ -2636,12 +2737,12 @@ then the list.
 - `llms.txt` names each business in its own "In use at" line, and the home JSON-LD lists them as
   `mentions` on the WebSite node, in the band's order.
 
-### 9.24 WhatsApp page (web)
+### 9.24 Feature pages (web)
 
-`/whatsapp`, a channel page (owner, 2026-12-06, site CEO review D2, eng review, design review D19 to
+`/whatsapp`, a channel page and the first feature page (owner, 2026-12-06, site CEO review D2, eng review, design review D19 to
 D23, picked from three HTML prototypes: A, side by side, round 2). Written so the next channel page is a copy
-of it. Not in the top menu; linked from the hero link (§9.3), the mailboxes FAQ (§9.19), the How it works
-tile (§9.22), llms.txt and the sitemap. The site nav and footer of How it works; Download is the only ink
+of it. Linked from the Features menu (§9.1; until 0.6.0 it stayed out of the top menu, linked from the hero link,
+§9.3), the mailboxes FAQ (§9.19), the How it works tile (§9.22), llms.txt and the sitemap. The site nav and footer of How it works; Download is the only ink
 button.
 
 - Head: title "WhatsApp Business: your team reads it too | Don't Be Michael"; description, also
@@ -2711,6 +2812,47 @@ the app reaches WhatsApp through Bird, not Meta, and the site claims no tie to M
 
 When the app changes a Bird step, a link or a cost, the same app PR updates this section, and the site
 follows in its next release.
+
+Since 0.6.0 (owner, 2026-12-12, site CEO review D2 and D4, design review DR3, DR6 and DR9): `/email` and `/calendar`
+are copies of `/whatsapp`'s layout, sharing its `wa-` classes in one block of site.css ("Feature pages"), with the
+same nav, footer, closing band and widths (one column under 900 px, never sideways at 320 px). Each hero's meta line
+reads "New in v0.5.9 · Mac and Windows 11 · Free and open source". Coral appears only on each page's Needs you pill.
+Neither page states a limit or a Google warning (owner: no warning line on `/calendar`).
+
+`/email`: title "Email: one approval, every customer their own email | Don't Be Michael"; description "Your AI team
+writes one email for up to 50 people. You edit it once, take anyone off and approve once; each person gets their own,
+with their name and line."; `og-card-email.png` (§9.7). Hero: eyebrow "Email", h1 "One approval, every customer
+their own email.", lead "A team member writes one email for up to 50 people. You edit it once, take anyone off, and
+approve once. Each person gets their own, with their name and line filled in.", Download and "What else it does"
+(`#promises`). The card picture is the app's group email card in its own words (`askMe.mailGroupTitle`
+and the rest): "Dwight wants to send an email to 32 people", "To: 32 people, each their own email", "People: 32"
+with chips (Ana, Northwind Cafe; Raj, Hillside Dental; Mei, Lotus Yoga marked "on another waiting email" with an
+`amber` inset ring; "+29 more"; Tom, Pine Hardware struck through in `ink-4`, taken off), "Preview for Ana, Northwind
+Cafe" with the filled in name and line highlighted, "Promised for later" with one promise, and Don't send, Ask for
+changes and "Approve (32)". Then a pair: "What an email promises gets done." and "Your inbox keeps every email." (Keep
+mail in the inbox). FAQ: "Can the team email many customers at once?", "Does anything go out without me?" (linking
+`/how-it-works#sending`), "What if someone is already on another email?", "What happens when I ask for changes?",
+"Will the team move mail out of my inbox?". Closing: "Let the team write the emails." and "Free and open source.
+Connect a mailbox in Settings, Connections, Mailboxes."
+
+`/calendar`: title "Google Calendar: meetings at the earliest free time | Don't Be Michael"; description "Your AI
+team plans with your Google Calendar and Drive. It offers the earliest free times, and changes that reach outside
+guests follow your Sending choice."; `og-card-calendar.png` (§9.7). Hero: eyebrow "Google Calendar and Drive", h1
+"Meetings at the earliest free time.", lead "Connect Google, and the team members you choose read your calendar,
+offer the first free times and keep events up to date. Changes that reach outside guests follow your Sending
+choice.", Download and "How to connect" (`#connect`). The card picture is Kelly's email to Ana, Northwind Cafe,
+offering "Thursday 17 December at 10:00 AM or 2:30 PM", with "Find earlier times" (`askMe.mailEarlierTimes`) and
+the three buttons. Then "The earliest free times, every time." and "Outside guests follow your Sending choice.";
+Connect (`#connect`): "Connect in three steps." with "Download the app first. Each step happens in the app.", Sign
+in with Google, Choose each team member's access, Approve what reaches guests. FAQ: "Does Don't Be Michael need my
+Google account?", "Which Google accounts work?", "Can the team change my calendar on its own?", "What can the team do
+in Google Drive?", "Where does my Google data go?" (linking `/privacy#google`). Closing: "Let the team keep the
+calendar." and "Free and open source. Connect Google in Settings, Connections, Google."
+
+New parts on the feature pages: people chips (`wa-chips`, `wa-chip`; 12/16, `neutral-soft`, `r-pill`; `.wait` on `card`
+with an `amber` inset ring, `.off` on no ground with a `line-2` inset ring, struck through in `ink-4`), the filled in
+highlight (`wa-fill`, 600 on `neutral-soft`, 0 × 2 padding), the promise row (`wa-promise`) and the earlier times
+link (`wa-earlier`, 600 12/16 `indigo-text`).
 
 ---
 
@@ -2982,6 +3124,7 @@ Needs you rework on `design/studio-v2`, through 2026-10-01). Each row is **Fix**
 | 2026-12-06 | Web: WhatsApp Business (app 0.5.1) on the site, for owners. A new `/whatsapp` page (§9.24): side by side hero with the card picture in the app's own words, every reply waits, where messages live, four Bird steps (step 4 "in the app"), cost, a "What is Bird?" FAQ, and Meta's brand rules for the logo and a `wa-green` tint once the owner confirms Meta's terms. Its own social card from a new `whatsapp` reference screen (§9.7, §20). Home: "New: WhatsApp" hero link (§9.3), the inbox card, the trust card, three FAQ answers and a word cap of at most 1000 (§9.19 to §9.21). /security (§9.16), How it works tile, fallback v0.5.1, /download and llms.txt (§9.22). Site CEO, eng and design reviews, owner D2 to D23. |
 | 2026-12-06 | Web: WhatsApp in words only (§9.24, §9.22). D21 closed after the owner read Meta's WhatsApp brand resources: no WhatsApp logo, no `wa-green`, the bubble on `card`, and no Meta trademark or not-endorsed line, since the app reaches WhatsApp through Bird. The site already shipped this way. |
 | 2026-12-07 | First launch (`docs/designs/first-launch-setup.md`): the opening card's setup mode, a checklist of what a new office really does, ending on "All set" (§7.24); the clock pill reads "Setting up" until it ends (§7.3); the first day tour bubble (§7.23); the opening card is opaque in both themes; Needs you keeps one waiting line during the launch lock; a Michael whose engine never started gets his own card, not "Your office is empty"; the view tabs give way first in a short top bar. |
+| 2026-12-12 | Web: app 0.4.4 to 0.6.0 on the site, for owners. Nav: Features (WhatsApp, Calendar, Email) replaces What it does, one shared `nav.js`, the full nav on /404 (§9.1); the hero link goes (§9.3). New `/email` and `/calendar` feature pages from the `/whatsapp` layout, §9.24 renamed Feature pages; their social cards from two new reference screens (§9.7, §20). Linux beta in testing with a testers link in place of Linux to follow (§9.6, §9.8). Home FAQ, job cards and Google link, cap 1281 (§9.19, §9.21); /security the Allowed list, Keep mail in the inbox and key files (§9.16); How it works eight tiles on a six column track, new lines and the app's current labels, /download Your first launch, fallback v0.6.0, llms.txt (§9.8, §9.22). Site CEO, design and eng reviews, owner D1 to D16 and DR1 to DR9. |
 
 ---
 
@@ -3015,6 +3158,8 @@ guide PDF, which use them. Re-shoot after any visible change to these screens.
 | `kelly-access.png` | A person selected, Access tab (Email, Claude connectors, On a schedule) |
 | `kelly-work.png` | A person selected, Work tab (her session, Talk 1:1) |
 | `whatsapp.png` | Office view, Needs you board with Kelly's WhatsApp suggestion open (source of the `/whatsapp` social card, §9.7) |
+| `email.png` | Office view, Needs you with Dwight's group email to 32 people open (`GROUP_PROPOSAL`; source of the `/email` social card, §9.7) |
+| `calendar.png` | Office view, Needs you with Kelly's held calendar change open (`HELD_CHANGE`; source of the `/calendar` social card, §9.7) |
 | `michael-office-schedule.png` | Michael selected, Office schedule tab |
 | `tasks-detail.png` | Tasks view with a task detail open |
 | `who-talks-to-whom.png` | Who talks to whom |
