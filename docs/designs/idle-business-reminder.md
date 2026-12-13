@@ -1,6 +1,6 @@
 # A reminder when another business has been closed too long
 
-Status: CEO review in progress (2026-12-13), implementation-ready depth.
+Status: CEO and eng reviewed 2026-12-13, built the same day (see Build notes) and shipped in 0.6.1. T6 (Open it on a signed build) stays open.
 
 Ask (owner, 2026-12-13): "when a user have multiple businesses, it would be great to get a reminder when other offices are not opened for too long".
 
@@ -748,6 +748,7 @@ Built on the running branch after the engineering review. Differences from the p
 - **macOS Open it** is offered on the notice (Electron `actions`); macOS shows it only when the owner sets the app's notifications to alerts. The Info.plist alert style was not changed, since it would turn every app notice into an alert. T6 (check on a signed build) stays open.
 - **The window reports** on every Needs you change and board change (cards' status and next step times), and main saves at most every 5 s; a settings save (schedules included) starts a check 2 s later, which also saves the open business.
 - The reminder module takes the settings, its files, the board and the switch as functions from index.ts and imports neither electron nor the hive, so its tests run in plain node and the isolation scan covers it.
+- **The windows hear of a changed row** through a `businesses:changed` event, not `config:changed`, and the check over closed businesses lists them without looking at their folders (`listBusinesses({ folders: false })`).
 
 ## GSTACK REVIEW REPORT
 

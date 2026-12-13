@@ -70,6 +70,13 @@ src/
                              at launch (migrateToOfficeSettings, config.before-offices.json kept for a downgrade),
                              adoptOpenOffice, and the business list, Add a business and Find it behind the top bar's
                              business menu and Settings, Your businesses (listBusinesses, addBusiness, relocateBusiness)
+    closedBusinessReminder.ts   the closed business reminder (docs/designs/idle-business-reminder.md): while a business
+                             is open it saves what waits in it (the Needs you number the window reports, follow up and
+                             catch up due times) to closed-waits.json in that business's place in the app's data folder
+                             (businessDataPath); at launch, every 15 minutes and on waking it reads that file for each
+                             closed business, marks the business menu rows and sends a notice every 4 hours unless
+                             Remind me again paused it; it never reads a closed business's folder or tells any agent
+                             about another business (the rules are in shared/closedBusiness.ts)
     engineSetup.ts           Get Michael ready: finds Claude without a shell, Claude's standalone install script,
                              sign in state (`claude auth status`), the Anthropic API key check
                              (docs/designs/get-michael-ready.md; status types in shared/engineSetup.ts)
@@ -280,6 +287,9 @@ src/
                              books roles like Oscar default to Read only)
     officeOpen.ts            the Office open message each agent gets after closing time
     officeHome.ts            where an added business's office folder goes (~/HarnessAgents_<business name>)
+    closedBusiness.ts        the closed business reminder's rules: what waits in a closed business from its saved
+                             closed-waits.json, when one is due (closed 4 hours, again every 4 hours, not snoozed),
+                             the business button's number and the notice's words
     businessHours.ts / currencies.ts / languages.ts / socialSite.ts / photon.ts   the company profile's pickers:
                              hours by day, written as one line agents read; the currency and language lists; a social
                              link's site; address suggestions from Photon (OpenStreetMap), called from main
@@ -434,7 +444,8 @@ src/
     OwnerViaMichaelBar,      replaces a team member's message box outside 1:1 (Message Michael / Talk 1:1)
     OfficeFolderMissing,     launch screen shown only when the office folder is missing
     YourBusinesses,          Settings, General, Your businesses: the same rows as the top bar's business menu
-                             (shell/BusinessMenu.tsx, shell/businessMenuRows.ts), with Open, Find it and Remove
+                             (shell/BusinessMenu.tsx, shell/businessMenuRows.ts), with Open, Find it and Remove, and
+                             Remind me again on a closed business
     BackupRestore,           Settings, General, Backup: back up with a backup password, or restore (also on the first
                              setup screen of a new computer)
     CliUpdateNotice,         "team upgrade ready" title-bar chip and corner note; its click runs closing time
