@@ -1402,6 +1402,27 @@ function closeWhatsAppCard(result: string): void {
   } catch (e) { console.error('[whatsapp] ask me card:', e); }
 }
 
+/** A week with no WhatsApp message at all: one Ask me card per quiet stretch,
+ *  and a line in Settings, both gone when the next message comes in. */
+function markWhatsAppQuiet(since: number | null): void {
+  const acct = readConfig().whatsapp;
+  if (!acct || acct.quietSince === (since ?? undefined)) return;
+  writeConfig({ whatsapp: { ...acct, quietSince: since ?? undefined, updatedAt: Date.now() } });
+  if (since === null) { closeWhatsAppQuietCard('Messages are coming in again.'); return; }
+  try {
+    const day = new Date(since).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+    const q = { q: `**WhatsApp has been quiet since ${day}**\n\nBird has passed on no WhatsApp messages for a week, not even your replies from the phone. If people wrote in that time, your number's link to Bird may have dropped. Check that WhatsApp still shows as connected in Bird, and that Bird is still under Linked devices in WhatsApp Business.\n\nIf it was just a quiet week, nothing needs doing. This closes when the next message comes in.`, askedAt: new Date().toISOString(), raisedBy: 'god' };
+    if (!hive.addTask({ id: 'whatsapp-quiet', title: 'Check the WhatsApp link', status: 'blocked', dependsOn: [], priority: 2, createdAt: new Date().toISOString(), humanQA: [q] })) hive.patchTask('whatsapp-quiet', { status: 'blocked', humanQA: [q] });
+  } catch (e) { console.error('[whatsapp] quiet card:', e); }
+}
+
+function closeWhatsAppQuietCard(result: string): void {
+  try {
+    const ledger = hive.tasks() as { tasks?: HiveTask[] };
+    if ((Array.isArray(ledger?.tasks) ? ledger.tasks : []).some((t) => t?.id === 'whatsapp-quiet' && t.status !== 'done')) hive.patchTask('whatsapp-quiet', { status: 'done', result });
+  } catch (e) { console.error('[whatsapp] quiet card:', e); }
+}
+
 /** Customers wrote and nobody holds WhatsApp: one card for the owner until someone does. */
 function raiseNoWhatsAppHolderCard(count: number): void {
   try {
@@ -1420,6 +1441,7 @@ const whatsappService = new WhatsAppService({
   echo: (contact, at) => { mailApprovals.whatsappEcho(contact, at); },
   learnNumber: (e164) => { const acct = readConfig().whatsapp; if (acct && !acct.businessNumber) writeConfig({ whatsapp: { ...acct, businessNumber: e164, updatedAt: Date.now() } }); },
   markStatus: markWhatsAppStatus,
+  quiet: markWhatsAppQuiet,
   log: (line) => console.log(line)
 });
 
@@ -5448,6 +5470,7 @@ ipcMain.handle('whatsapp:remove', (evt) => {
   if (!fromAppPage(evt)) return { ok: false, affected: [] };
   const res = removeWhatsApp(whatsappAdmin);
   closeWhatsAppCard('WhatsApp was removed in Settings.');
+  closeWhatsAppQuietCard('WhatsApp was removed in Settings.');
   try { const ledger = hive.tasks() as { tasks?: HiveTask[] }; if ((ledger?.tasks ?? []).some((t) => t?.id === 'whatsapp-no-holder' && t.status !== 'done')) hive.patchTask('whatsapp-no-holder', { status: 'done', result: 'WhatsApp was removed in Settings.' }); } catch { /* best-effort */ }
   return res;
 });

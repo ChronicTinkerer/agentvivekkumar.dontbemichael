@@ -174,7 +174,9 @@ moving, and brings you only the decisions that need you.
   phone. The team member you choose reads new chats when a customer writes and suggests replies on
   Needs you, each with Send from the office or Copy to WhatsApp to send it from your phone; the card
   closes when your reply shows up from either place. Message text stays in Bird. Connect WhatsApp in
-  Settings unfolds the steps, each with a button to the right Bird page.
+  Settings unfolds the steps, each with a button to the right Bird page. A number that passes on no
+  message for a week, not even your replies from the phone, gets one Check the WhatsApp link card
+  and a line in Settings, in case its link to Bird dropped; both clear when the next message comes in.
 - The office floor shows who handles each channel. Mailboxes stand as posts at the front edge and
   WhatsApp as a phone stand, in the colours of the member who checks it. One member's channels
   stand side by side with one tag (support@, WhatsApp, Kelly). Reading a chat or suggesting a

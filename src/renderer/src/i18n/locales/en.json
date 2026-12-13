@@ -1655,7 +1655,10 @@
     "canCheck": "{{name}} can check WhatsApp",
     "accessNone": "Connect WhatsApp in Settings, Connections first.",
     "heldBy": "{{holder}} checks WhatsApp now. One member checks it.",
-    "moveIt": "Give it to {{name}} instead"
+    "moveIt": "Give it to {{name}} instead",
+    "quiet": "No messages since {{date}}",
+    "quietLabel": "Why WhatsApp may be quiet",
+    "quietTip": "Bird has passed on no messages for a week, not even your replies from the phone. If people wrote, check in Bird that your number is still linked, and in WhatsApp Business, Linked devices. Messages in your own Message yourself chat never reach Bird."
   },
   "mailboxes": {
     "google": {
