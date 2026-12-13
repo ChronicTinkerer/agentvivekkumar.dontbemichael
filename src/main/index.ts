@@ -1407,13 +1407,21 @@ function closeWhatsAppCard(result: string): void {
 function markWhatsAppQuiet(since: number | null): void {
   const acct = readConfig().whatsapp;
   if (!acct || acct.quietSince === (since ?? undefined)) return;
-  writeConfig({ whatsapp: { ...acct, quietSince: since ?? undefined, updatedAt: Date.now() } });
-  if (since === null) { closeWhatsAppQuietCard('Messages are coming in again.'); return; }
+  if (since === null) {
+    writeConfig({ whatsapp: { ...acct, quietSince: undefined, updatedAt: Date.now() } });
+    closeWhatsAppQuietCard('Messages are coming in again.');
+    return;
+  }
+  // The card first: saved only once it is up, so a failed card is tried again
+  // on the next check instead of being lost for the whole quiet stretch.
   try {
     const day = new Date(since).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
     const q = { q: `**WhatsApp has been quiet since ${day}**\n\nBird has passed on no WhatsApp messages for a week, not even your replies from the phone. If people wrote in that time, your number's link to Bird may have dropped. Check that WhatsApp still shows as connected in Bird, and that Bird is still under Linked devices in WhatsApp Business.\n\nIf it was just a quiet week, nothing needs doing. This closes when the next message comes in.`, askedAt: new Date().toISOString(), raisedBy: 'god' };
-    if (!hive.addTask({ id: 'whatsapp-quiet', title: 'Check the WhatsApp link', status: 'blocked', dependsOn: [], priority: 2, createdAt: new Date().toISOString(), humanQA: [q] })) hive.patchTask('whatsapp-quiet', { status: 'blocked', humanQA: [q] });
-  } catch (e) { console.error('[whatsapp] quiet card:', e); }
+    const up = hive.addTask({ id: 'whatsapp-quiet', title: 'Check the WhatsApp link', status: 'blocked', dependsOn: [], priority: 2, createdAt: new Date().toISOString(), humanQA: [q] })
+      || hive.patchTask('whatsapp-quiet', { status: 'blocked', humanQA: [q] });
+    if (!up) return;
+  } catch (e) { console.error('[whatsapp] quiet card:', e); return; }
+  writeConfig({ whatsapp: { ...acct, quietSince: since, updatedAt: Date.now() } });
 }
 
 function closeWhatsAppQuietCard(result: string): void {
@@ -2768,7 +2776,8 @@ function openBusinessMenu(): void {
 const closedReminder = createClosedBusinessReminder({
   store: {
     openId: currentOfficeId,
-    list: listBusinesses,
+    // The check runs every 15 minutes: it never looks at a closed business's folder.
+    list: () => listBusinesses({ folders: false }),
     offices: () => readStoredConfig().offices ?? {},
     saveOffices: (offices) => { writeConfig({ offices }); },
     waitsPath: (id) => businessDataPath(id, CLOSED_WAITS_FILE)
@@ -4964,9 +4973,9 @@ ipcMain.handle('address:suggest', async (_evt, typed: unknown, lang: unknown) =>
 /** The business menu and Settings' Your businesses (DT1, DT2). */
 ipcMain.handle('office:list', () => closedReminder.decorate(listBusinesses()));
 // Remind me again for a closed business (idle-business-reminder.md, D5).
-ipcMain.handle('office:snoozeReminder', (_evt, id: unknown, until: unknown) => closedReminder.snooze(id, until));
+ipcMain.handle('office:snoozeReminder', (evt, id: unknown, until: unknown) => (fromAppPage(evt) ? closedReminder.snooze(id, until) : false));
 // Needs you in the open window: saved for the reminder shown once it closes.
-ipcMain.handle('needsYou:report', (_evt, r: unknown) => { closedReminder.report(r); });
+ipcMain.handle('needsYou:report', (evt, r: unknown) => { if (fromAppPage(evt)) closedReminder.report(r); });
 ipcMain.handle('office:relocate', (_evt, id: unknown, path: unknown) =>
   typeof id === 'string' && typeof path === 'string' && path ? relocateBusiness(id, resolve(expandTilde(path))) : { ok: false, error: 'notFound' });
 // Add a business over the open one (DT3): its answers go to its own entry.

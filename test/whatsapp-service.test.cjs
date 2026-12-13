@@ -376,8 +376,12 @@ test('main: the quiet card is raised once per quiet stretch and closed by a mess
   const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'index.ts'), 'utf8');
   const fn = main.slice(main.indexOf('function markWhatsAppQuiet('), main.indexOf('function closeWhatsAppQuietCard('));
   assert.match(fn, /if \(!acct \|\| acct\.quietSince === \(since \?\? undefined\)\) return;/, 'nothing again while the stretch is the same');
-  assert.match(fn, /if \(since === null\) \{ closeWhatsAppQuietCard\('Messages are coming in again\.'\); return; \}/);
+  assert.match(fn, /if \(since === null\) \{\n\s*writeConfig\(\{ whatsapp: \{ \.\.\.acct, quietSince: undefined[\s\S]*?closeWhatsAppQuietCard\('Messages are coming in again\.'\);\n\s*return;/);
   assert.match(fn, /id: 'whatsapp-quiet', title: 'Check the WhatsApp link', status: 'blocked'/);
+  const card = fn.indexOf("id: 'whatsapp-quiet'");
+  assert.ok(card > 0 && card < fn.lastIndexOf('writeConfig({ whatsapp: { ...acct, quietSince: since,'), 'saved only after the card is up, so a failed card is tried again');
+  assert.match(fn, /console\.error\('\[whatsapp\] quiet card:', e\); return; \}/);
+  assert.match(fn, /\|\| hive\.patchTask\('whatsapp-quiet', \{ status: 'blocked', humanQA: \[q\] \}\);\n\s*if \(!up\) return;/, 'a card that could not be written is not counted as up');
   assert.doesNotMatch(fn, /[–—]| - /, 'no dashes in the card');
   assert.match(main, /markStatus: markWhatsAppStatus,\n\s*quiet: markWhatsAppQuiet,/);
   const remove = main.slice(main.indexOf("ipcMain.handle('whatsapp:remove'"), main.indexOf("ipcMain.handle('whatsapp:setCapability'"));

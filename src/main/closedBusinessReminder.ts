@@ -105,6 +105,8 @@ export function createClosedBusinessReminder(deps: ReminderDeps) {
   const writeWaits = (id: string, w: ClosedWaits): boolean => writeWaitsAt(store.waitsPath(id), w);
   /** The office this process opened; its saves stop once it is noted closed (E4). */
   let closed = false;
+  /** The window's last number, with the times its hidden items return as of
+   *  that report: one that passes later, before a save, is still owed. */
   let lastReport: { needsYou: number; returns: number[] } | null = null;
   let lastSaveAt = 0;
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -133,22 +135,26 @@ export function createClosedBusinessReminder(deps: ReminderDeps) {
     const catchUpDue = missions ? catchUpTimes(missions, now, deps.standupId) : prev?.catchUpDue;
     if (!followUpDue || !catchUpDue) return;
     lastSaveAt = now;
-    writeWaits(id, { v: 1, savedAt: now, needsYou: needs.needsYou, needsYouReturns: needs.returns.filter((t) => t > now), followUpDue, catchUpDue });
+    writeWaits(id, { v: 1, savedAt: now, needsYou: needs.needsYou, needsYouReturns: needs.returns, followUpDue, catchUpDue });
   }
 
   /** Save soon: at most every 5 s, the last change always landing. */
   function saveSoon(): void {
     if (closed || saveTimer) return;
     const wait = Math.max(0, lastSaveAt + SAVE_EVERY_MS - Date.now());
-    saveTimer = setTimeout(() => { saveTimer = null; saveOpen(); }, wait);
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      try { saveOpen(); } catch (e) { console.error('[closed reminder] save:', e); }
+    }, wait);
   }
 
   /** Needs you in the open window changed (needsYou:report). */
-  function report(raw: unknown): void {
+  function report(raw: unknown, now = Date.now()): void {
     if (closed) return;
     const r = parseReport(raw);
     if (!r) return;
-    lastReport = r;
+    // A time already passed when the window counted is in its number.
+    lastReport = { needsYou: r.needsYou, returns: r.returns.filter((t) => t > now) };
     saveSoon();
   }
 

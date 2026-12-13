@@ -204,11 +204,16 @@ test('the open business saves the window\'s number and fresh due times; nothing 
     const r = makeReminder(dir, { board: { tasks: [{ id: 'a', status: 'todo', nextAt: iso(T0 + HOUR) }], clocks: {} } });
     r.reminder.saveOpen(T0);
     assert.equal(fs.existsSync(path.join(dir, 'open1', R.CLOSED_WAITS_FILE)), false, 'no number heard yet');
-    r.reminder.report({ needsYou: 2, returns: [T0 + DAY, T0 - DAY] });
+    r.reminder.report({ needsYou: 2, returns: [T0 + DAY, T0 - DAY] }, T0);
     r.reminder.saveOpen(T0);
     const w = r.saved('open1');
     assert.equal(w.needsYou, 2);
     assert.deepEqual(w.needsYouReturns, [T0 + DAY], 'a passed return is already in the number');
+    // One that passes after the report but before a save (the window hidden,
+    // so no new report) is still owed: whatWaits counts it.
+    r.reminder.saveOpen(T0 + DAY + HOUR);
+    assert.deepEqual(r.saved('open1').needsYouReturns, [T0 + DAY], 'kept past its time');
+    assert.equal(C.whatWaits(r.saved('open1'), T0 + DAY + HOUR).needsYou, 3);
     assert.deepEqual(w.followUpDue, [T0 + HOUR]);
     r.reminder.report({ needsYou: 'many' });
     r.reminder.saveOpen(T0 + 1);
@@ -383,6 +388,14 @@ test('no agent, hive message or prompt hears about another business; no business
   const wiring = idx.slice(start, idx.indexOf('\n});', start));
   assert.match(wiring, /followUps: \(\) => \(hive\.enabled\(\) \? hive\.followUpSnapshot\(\) : null\)/, 'only the open office\'s board');
   assert.doesNotMatch(wiring, /sendMessage|routeMessage|post\(|inbox/);
+});
+
+test('the background check never looks at a closed business\'s folder', () => {
+  // Value: protects=a business on a drive that is gone never blocks the main process every 15 minutes; fails_when=the reminder's list stats each closed folder again; why_new=ship adversarial review 2026-12-13; seam=none; no_claim=office:list, which still marks a missing folder for the menu
+  const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'index.ts'), 'utf8');
+  assert.match(main, /list: \(\) => listBusinesses\(\{ folders: false \}\),/);
+  const os_ = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'officeSettings.ts'), 'utf8');
+  assert.match(os_, /: opts\.folders !== false && !homeFolderStatus\(entry\.home\)\.hasOffice \? 'missing'/);
 });
 
 test('a switch saves what waits before noting the office closed; Open it goes through the same switch', () => {
