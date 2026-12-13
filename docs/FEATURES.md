@@ -1,6 +1,6 @@
 # Don't Be Michael: features and changes
 
-Everything the app does today, and every release that got it here (0.0.1 to 0.6.0). Part 1 is
+Everything the app does today, and every release that got it here (0.0.1 to 0.6.1). Part 1 is
 written to be lifted onto the GitHub page and the website as it is; Part 2 is the full list, release
 by release.
 
@@ -421,6 +421,17 @@ moving, and brings you only the decisions that need you.
   as a picture, and a part you select pastes as clean as the whole, in light or dark mode.
 
 ## Part 2: Every change, release by release
+
+### 0.6.1 (2026-12-13)
+- With more than one business, one left closed 4 hours shows what waits in it on the business
+  button and its menu row (Needs you items, follow ups that came due, jobs to catch up), and a
+  notification every 4 hours opens it. Remind me again in Settings, Your businesses pauses it per
+  business. The counts come from what was saved while it was open; nothing in it is read or run.
+- A WhatsApp number that passes on no message for a week, not even your replies from the phone,
+  raises one Check the WhatsApp link card and a line in Settings; both clear with the next message.
+- Needs you counts again when the window comes back from being minimized.
+- A stopped Michael whose engine crashed says so, and that Start again usually fixes it (#814).
+- A failure report says whether a command or a file was missing (#815).
 
 ### 0.6.0 (2026-12-12)
 - An email with a very long From line no longer stalls its link: the sender's name is read in one

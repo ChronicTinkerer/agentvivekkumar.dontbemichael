@@ -43,8 +43,9 @@ runs on your computer.
 > brings you only the calls that need you.
 
 > [!TIP]
-> **New in 0.6.0: email links and To do reminders hold up.** A very long From line no longer
-> stalls an email's link, and a Linux build for Ubuntu and Debian is in testing.
+> **New in 0.6.1: a business left closed reminds you what waits in it.** With more than one
+> business, a closed one shows its waiting items on the business button and sends a notice every
+> 4 hours, and a WhatsApp number quiet for a week asks you to check its link.
 
 ## Contents
 
