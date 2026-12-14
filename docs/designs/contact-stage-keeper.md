@@ -1,6 +1,6 @@
 # A person's stage decides who keeps them
 
-Plan, 2026-12-14. Status: CEO review done 2026-12-14 (HOLD SCOPE; D3, D5, D6 answered; D1 and D2 superseded by the owner's reframe). Not built.
+Plan, 2026-12-14. Status: CEO review done 2026-12-14 (HOLD SCOPE; D3, D5, D6 answered; D1 and D2 superseded by the owner's reframe). Built 2026-12-14: `CONTACT_STAGE_RULE` and the prospect rule's end (Michael), `stageChangeMemberRule` and `missingRoleRule` (every member), the memory note find in `JOB_CHANGE_RULE` (all src/main/hive.ts); tests in test/contact-stage-rule.test.cjs and test/job-change-ask-rule.test.cjs; model replay in test/contact-stage-eval.test.cjs (`CONTACT_STAGE_EVAL=1`).
 Related: `docs/designs/job-change-after-assignment.md` (Ryan got leads by message, not job text), `PROSPECT_ROUTING_RULE` (src/main/hive.ts:430, 11 Dec, commit 07f92743), the outside feedback rule (hive.ts:443 for Michael, hive.ts:534 for members), records follow roles (hive.ts:536, R7b).
 
 ## The problem (owner, 2026-12-14)
