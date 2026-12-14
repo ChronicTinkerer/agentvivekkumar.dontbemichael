@@ -211,7 +211,7 @@ export function AskMeTab() {
   // Reports (michael-replies.md, 14A) follow the questions: something to read,
   // never something blocking.
   const rowsOf = (pick: typeof openAskIndexes): AskRow[] => tasks
-    .flatMap((t) => pick(t.humanQA).map((index) => ({ key: `${t.id}#${index}`, task: t, index, ask: t.humanQA![index] })))
+    .flatMap((t) => pick(t.humanQA).map((index) => ({ key: `${t.key ?? t.id}#${index}`, task: t, index, ask: t.humanQA![index] })))
     .sort((a, b) => compareByNewestAsk(a.ask, b.ask));
   // Company foundations cards come after the decisions (design D10); one the
   // owner put off with Not now stays out for its week.

@@ -192,6 +192,41 @@ test('the put back is status only: an ask added on the reopened card stays, and 
   assert.doesNotMatch(inboxOf(hive, 'god').find((m) => m.subject === 'DONE CARD PUT BACK: card d2').body, /question open/);
 });
 
+test('a new card under a Done card\'s id is left as written, and Michael is told once to give it its own id', async (t) => {
+  // Value: protects=one id is one card on the board and on Needs you; fails_when=the guard reads a new card that reuses a Done card's id as a reopen and folds it into the Done card, or Michael is told every tick, or never; why_new=2026-12-14, Michael added "Nick is stuck" under the November card's id and the panel kept a stale copy; seam=the fleet tick (refreshOwnerRequests) and duplicateIdNote; no_claim=the panel's keys (askme-card.test.cjs)
+  const { hive } = await officeWith(t, 'md-dup-id-');
+  hive.writeTasks([card('nick-stuck', { title: 'Nick is stuck', status: 'done', result: 'Left for now', humanQA: [{ q: 'Old?', a: 'Leave Nick for now' }] })]);
+  hive.refreshOwnerRequests();
+  setOnDisk(hive, (tasks) => {
+    tasks.push(card('nick-stuck', { title: 'Nick is stuck', status: 'blocked', humanQA: [{ q: 'New?', askedAt: '2026-12-14T23:38:00Z', raisedBy: 'nick' }] }));
+  });
+  hive.refreshOwnerRequests();
+  const [old, fresh] = hive.tasks().tasks;
+  assert.deepEqual([old.status, fresh.status], ['done', 'blocked'], 'neither copy is moved');
+  assert.deepEqual(fresh.humanQA.map((e) => e.q), ['New?'], 'the new question stays on its own card');
+  const notes = () => inboxOf(hive, 'god');
+  assert.equal(notes().filter((m) => /^DONE CARD PUT BACK/.test(m.subject)).length, 0, 'not read as a reopen');
+  const dup = notes().filter((m) => m.subject === 'CARDS SHARE AN ID: nick-stuck');
+  assert.equal(dup.length, 1);
+  assert.match(dup[0].body, /2 cards in tasks\.json have the id nick-stuck:\n- "Nick is stuck" \(Done\)\n- "Nick is stuck" \(Blocked\)/);
+  assert.match(dup[0].body, /Keep the older card as it was, give the newer one a new id, and move its question there if it has one\. Never reuse an old card's id for new work/);
+  hive.refreshOwnerRequests();
+  assert.equal(notes().filter((m) => m.subject === 'CARDS SHARE AN ID: nick-stuck').length, 1, 'told once while the id is shared');
+  // Michael splits them: the Done card is guarded again, and a later clash is told again.
+  setOnDisk(hive, (tasks) => { tasks[1].id = 'nick-stuck-1214'; });
+  hive.refreshOwnerRequests();
+  setOnDisk(hive, (tasks) => { tasks[0].status = 'todo'; });
+  hive.refreshOwnerRequests();
+  assert.equal(hive.tasks().tasks[0].status, 'done', 'the Done card is put back once the ids are split');
+  setOnDisk(hive, (tasks) => { tasks[1].id = 'nick-stuck'; });
+  hive.refreshOwnerRequests();
+  assert.equal(notes().filter((m) => m.subject === 'CARDS SHARE AN ID: nick-stuck').length, 2, 'a new clash is told again');
+  // Value (extension): protects=Michael starts a new card with its own id; fails_when=the stuck notice asks for "a card for" the member again, or the Done rule stops saying a Done card's id is never reused; why_new=the notice's wording pulled Michael to the November card; seam=source pin and Michael's prompt
+  assert.match(read('src/main/hooks.ts'), /\(a new card for \$\{agentId\} with an id no other card has, never an older card about \$\{name\} being stuck, status "blocked"/);
+  const { michaelInstructions } = loadTs('src/main/hive.ts');
+  assert.match(michaelInstructions('Michael', { name: 'Acme' }, { inbox: 'i', inboxDone: 'd', outbox: 'o', protocol: 'P', hiveRoot: 'h' }), /New work on a matter whose card is Done goes on a new card, with an id no other card has: never reuse a Done card's id\./);
+});
+
 test('Triage is only a way in: a card on the board moved back into Triage returns to where it was', async (t) => {
   // Value: protects=the owner never loses sight of a card by it being moved back into Triage; fails_when=the guard lets a seen card turn triage, or moves a new filing; why_new=review D4; seam=the fleet tick
   const { hive } = await officeWith(t, 'md-untriage-');

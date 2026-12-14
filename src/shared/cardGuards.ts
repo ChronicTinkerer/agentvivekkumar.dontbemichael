@@ -7,6 +7,10 @@
  *     only, so its questions and history are untouched (ship review, D3).
  *   - A Done card is never lost. One that vanishes from the board is put back
  *     from the copy the app kept when it last saw it Done (D5).
+ *   - One id, one card. Cards that share an id are left as written, never read
+ *     as a reopen of the Done one, and Michael is told once to give the newer
+ *     one an id of its own (2026-12-14: a new card under an old Done card's id
+ *     was put back to Done, and the panel lost track of the copy).
  *   - Triage is a way in, never a way back. A card seen in another status that
  *     turns up in Triage goes back to where it was (D4).
  *   - A parked step wakes on time. At a To do card's nextAt its person gets one
@@ -68,6 +72,9 @@ export interface GuardState {
   /** Job change asks Michael was told are shown as questions, by card and
    *  ask index, so he is told once. Absent in older saves. */
   jobChangeTold?: string[];
+  /** Ids Michael was told two cards share, so he is told once while they do.
+   *  Absent in older saves. */
+  duplicateTold?: string[];
 }
 
 /** The state as it is saved, so a tick that changed nothing writes nothing.
@@ -90,6 +97,8 @@ export interface GuardResult {
   restored: GuardCard[];
   /** Cards moved back into Triage, returned to their last status. */
   untriaged: Array<{ card: GuardCard; to: string }>;
+  /** Ids two or more cards share, with those cards in board order. */
+  duplicates: Array<{ id: string; cards: GuardCard[] }>;
   state: GuardState;
 }
 
@@ -128,10 +137,17 @@ const placedOf = (id: string, p: Placed | string | undefined): Placed | undefine
 /** Check the board against what the app saw before, and record what it sees now. */
 export function guardCards(raw: unknown[], before: GuardState, at = new Date().toISOString()): GuardResult {
   const tasks = raw.filter(isCard);
+  const byId = new Map<string, GuardCard[]>();
+  for (const t of tasks) byId.set(t.id, [...(byId.get(t.id) ?? []), t]);
+  const duplicates = [...byId].filter(([, cards]) => cards.length > 1).map(([id, cards]) => ({ id, cards }));
+  const shared = new Set(duplicates.map((d) => d.id));
   const reopened: GuardResult['reopened'] = [];
   const untriaged: GuardResult['untriaged'] = [];
   const fixes: GuardResult['fixes'] = {};
   const now: GuardCard[] = tasks.map((t) => {
+    // Which of two cards with one id is the Done one is unknown: neither is
+    // fixed, and Michael gives the newer one its own id.
+    if (shared.has(t.id)) return t;
     const was = before.done[t.id];
     if (was && t.status !== 'done') {
       fixes[t.id] = restoreDone(was, t);
@@ -151,7 +167,13 @@ export function guardCards(raw: unknown[], before: GuardState, at = new Date().t
   now.push(...restored);
 
   const state: GuardState = { hive: before.hive, done: {}, doneAt: {}, placed: {}, reminders: {} };
+  // A shared id keeps what the app last knew of it until Michael splits them.
+  for (const id of shared) {
+    if (before.done[id]) { state.done[id] = before.done[id]; state.doneAt![id] = before.doneAt?.[id] ?? at; }
+    if (before.placed[id]) state.placed[id] = before.placed[id];
+  }
   for (const t of now) {
+    if (shared.has(t.id)) continue;
     if (t.status === 'done') { state.done[t.id] = t; state.doneAt![t.id] = before.doneAt?.[t.id] ?? at; }
     else if (t.status && t.status !== 'triage') state.placed[t.id] = { ...t, status: t.status };
     // A reminder is kept only while its card is parked in To do on that time,
@@ -159,7 +181,7 @@ export function guardCards(raw: unknown[], before: GuardState, at = new Date().t
     const r = before.reminders[t.id];
     if (r && t.status === 'todo' && sameNextAt(t.nextAt, r.nextAt)) state.reminders[t.id] = r;
   }
-  return { changed: Object.keys(fixes).length > 0 || restored.length > 0, fixes, reopened, restored, untriaged, state };
+  return { changed: Object.keys(fixes).length > 0 || restored.length > 0, fixes, reopened, restored, untriaged, duplicates, state };
 }
 
 /** The board as read just now with the fixes applied: only the fixed cards'

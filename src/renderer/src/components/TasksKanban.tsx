@@ -268,7 +268,7 @@ export function TasksKanban() {
                     ? <GroupHeading key={`g-${group}`} group={group} first={i === 0} /> : null;
                   return [heading, (
                   <TaskCard
-                    key={x.id}
+                    key={x.key ?? x.id}
                     task={x}
                     accent={col.accent}
                     done={col.key === 'done'}
