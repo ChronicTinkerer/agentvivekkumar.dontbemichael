@@ -1,6 +1,6 @@
 # A person's stage decides who keeps them
 
-Plan, 2026-12-14. Status: CEO review done 2026-12-14 (HOLD SCOPE; D3, D5 answered; D1 and D2 superseded by the owner's reframe). Not built.
+Plan, 2026-12-14. Status: CEO review done 2026-12-14 (HOLD SCOPE; D3, D5, D6 answered; D1 and D2 superseded by the owner's reframe). Not built.
 Related: `docs/designs/job-change-after-assignment.md` (Ryan got leads by message, not job text), `PROSPECT_ROUTING_RULE` (src/main/hive.ts:430, 11 Dec, commit 07f92743), the outside feedback rule (hive.ts:443 for Michael, hive.ts:534 for members), records follow roles (hive.ts:536, R7b).
 
 ## The problem (owner, 2026-12-14)
@@ -24,6 +24,7 @@ So the signal was seen (Pam and Michael both called Sam a user). The failure was
 - **R1. Routing has no idea of stage.** Michael routes each message by the roster and, in practice, by the open card. Nothing says that a person's relationship to the business (prospect, customer, partner, supplier, candidate) decides who keeps them, or that a message can change it.
 - **R2. The prospect rule has no end.** It says who takes a prospect, not when someone stops being one.
 - **R3. No member knows where their keeping ends.** The outside feedback rule makes members report "a new item for a record another role keeps (a new customer ...)", but a member keeping a person never asks "is this person still mine?". Ryan's job text does not even mention leads (he got them by message and by the prospect fallback), so his job text cannot tell him.
+- **R5. A remembered routing decision hides the job mismatch.** On 21 Nov (card `email-leads`) the owner answered "let ryan do sales and marketing both". Michael carried it out by message and kept it as his memory note m6 ("Ryan handles both sales and marketing ... Owner decision on email-leads, 2026-11-21"); nobody's job changed. The job change card (0.5.9, `JOB_CHANGE_RULE`, hive.ts:6628) catches offices where this already happened only "when you find a member doing work its job says is not theirs, or pointing work at a role nobody holds" (owner D3, 2026-12-10, no sweep). Both happened on 14 Dec (Ryan following leads against "Not for following up on open deals"; Pam's "belongs to Sales Director"), yet no job change card exists in tasks.json: Michael routes leads from m6, so the work never looks like a mismatch to him. A remembered exception is what the owner's 10 Dec rule forbids for standing work.
 - **R4. Job texts name roles the office never hired.** Pack texts say "leads to Sales Director" and "deals go to Sales Director". Members read them literally and report to a role that does not exist, which Michael must then reinterpret.
 
 ## Decisions
@@ -35,6 +36,7 @@ So the signal was seen (Pam and Michael both called Sam a user). The failure was
 | D3 | The three part design below, for every office | **All three parts** |
 | D4 | Review mode | **HOLD SCOPE** |
 | D5 | When a prospect counts as a customer | **Uses or bought, office can redefine**: bought, booked, signed, or says they use what the business offers; the office's business dictionary wins when it defines "customer"; unclear wording: the member in contact judges, else asks Michael |
+| D6 | Add part 4: a memory note naming a member for standing work their job lacks raises the job change ask | **Yes, add part 4** (owner, 2026-12-14, after asking "wasn't Ryan or Michael told that Ryan is for both leads and marketing, and why didn't that become part of Ryan's job?") |
 
 Owner's own model, checked (D2 answer): "Michael does not read emails ... Pam ... route[s] to Ryan as Ryan had an open card. At this point, Ryan or the assigned agent should be aware of his responsibility and change indicators like this. They should then go to Michael as they are not allowed to directly redelegate ... Michael then should make the decision."
 Findings given back to the owner: Pam reported to Michael, who routed to Ryan's card (members never route to each other, so the rule held); the signal already reached Michael, so a member side check alone would not have fixed Sam; Ryan's job text names no leads, so the boundary has to be a house rule. Everything else in the owner's model matches the principles (Michael orchestrates; outside feedback and record changes go via Michael; routing follows job text).
@@ -61,9 +63,20 @@ Rule text (draft, added to the member routing guidance):
 
 > When your job names a role the team does not have (like "leads to Sales Director" with no one in Sales), the work goes to Michael as usual: name the work, not the missing role, and Michael routes it by the roster.
 
+### Part 4. A remembered routing decision becomes a job change (Michael)
+
+Rule text (draft): the last sentence of `JOB_CHANGE_RULE` (hive.ts:6628) grows from "When you find a member doing work its job says is not theirs, or pointing work at a role nobody holds, raise the job change ask then." to:
+
+> When you find a member doing work its job says is not theirs, or pointing work at a role nobody holds, raise the job change ask then. A note in your memory that a member handles standing work (like "<role> handles sales and marketing"), when that member's job does not cover the work, is such a find: raise the job change ask the next time you route that work, and keep routing it to them while the ask is open. Raise it once per note: after Use it or Not now, the job decides, whatever an older note says. Word a duty about prospects with its end: until they buy, book, sign or start using what the business offers.
+
+Why here and not a sweep: the owner rejected sweeping old cards (D3, 2026-12-10) because a closed card's free text is easy to misread. A memory note is Michael's own explicit routing line, read at the moment he routes that work, so the ask comes up when the work does, one card per member, as D3 intended.
+
+For the owner's office this raises, on the next lead Michael routes: Ryan, "follows up leads ... until they buy, book, sign or start using" (from m6 and m15); Pam, "leads to Sales Director" becomes the Marketing role (D2 of the job change plan already raises the second card for a member whose job points at a role nobody holds).
+
 ## What the owner sees
 
 - No new card. Each affected card's timeline gets one line, newest first: `- **14 Dec:** Sam Lee is a customer now: Kelly keeps him. Ryan answers his partnering idea.`
+- One job change card per member when Michael routes work that only his memory gives them (Part 4), with Use it and Not now, once per note.
 - Needs you only when a stage is unclear and the member in contact cannot judge it (the D5 fallback), or When no one fits for work with no keeper.
 - Old keeper's record row: stage set to the new one, with "kept by <role> from <date>"; new keeper's record: a new row with where it came from.
 
@@ -75,6 +88,7 @@ Rule text (draft, added to the member routing guidance):
 | Michael | Routes by the open card; prospect rule says Sales, then Marketing, even for product questions | Routes by each ask and the person's stage; a stage change moves the person with no hold, closes the old row, stops old follow ups, splits mixed asks |
 | Prospect rule | No end | Ends when they buy, book, sign or start using |
 | Any member whose job names a missing role | Reports to the missing role by name | Names the work; Michael routes |
+| Michael, routing from a memory note | Routes standing work by a remembered owner decision; the job never changes | Raises the job change ask the next time he routes that work, once per note; a prospect duty is worded with its end; after Use it or Not now the job decides |
 
 ## Review (HOLD SCOPE)
 
@@ -108,7 +122,7 @@ No new store, no app logic (owner rules: Michael orchestrates, app is interface;
 
 ### 0I. Temporal interrogation
 
-- Hour 1: the three rule texts, where each goes in hive.ts, and that every rule text stays free of dashes (house check at test/house-rules.test.cjs:230).
+- Hour 1: the four rule texts, where each goes in hive.ts, and that every rule text stays free of dashes (house check at test/house-rules.test.cjs:230).
 - Hours 2 to 3: the prospect rule's "even when the question is about the product" must now read as prospects only; check that Michael's and members' prompts still build (`michaelInstructions`, `teamMemberInstructions`) and that the prompt cache prefix stays stable (rules are constants, no dates).
 - Hours 4 to 5: the opt in eval: the real model, given Michael's prompt, a roster (Marketing holding an open card, Customer Support) and Pam's Sam report, must hand Sam to Support with no hold, keep the partnering ask with Marketing, and tell Marketing to close the row.
 - Hour 6+: release notes Behavior changes section; FEATURES.md line.
@@ -145,6 +159,9 @@ Scale: no added calls in the common case; a stage change adds two or three messa
 | Michael decision | No member covers the new stage | Closed row stays; When no one fits only for live work | A no fit card | Eval case 4 |
 | Old keeper | Keeps sending nurture emails | Rule: stop standing follow ups for that relationship | Nothing | Rule text assert |
 | Part 3 | Member names a missing role | Name the work; Michael routes | Nothing | Rule text assert |
+| Part 4 | Michael routes from memory and never raises the ask (today's failure) | The rule names memory notes as a find | No job change card | Eval case 5 |
+| Part 4 | The same note raises the ask again after Not now | "Raise it once per note: after Use it or Not now, the job decides" | Repeat cards | Eval case 6, rule text assert |
+| Part 4 | A note's duty names a person | Existing `duty` check: role words, no member names (askMeRouting.ts) | Ask drawn as a plain question, app note to Michael | Existing tests |
 
 No silent failure is new: each miss falls back to today's behavior, and the timeline line is how the owner spots a stage change that happened.
 
@@ -166,11 +183,12 @@ Three constants beside `PROSPECT_ROUTING_RULE`, exported for tests; no logic. Wo
 ### Section 6. Tests
 
 - `test/house-rules.test.cjs`: the three texts are in the right prompts (Michael gets `CONTACT_STAGE_RULE` right after the prospect rule; every member gets Parts 1 and 3); the prospect rule has its end; no dashes.
-- New opt in eval `test/contact-stage-eval.test.cjs` (`CONTACT_STAGE_EVAL=1`, `claude -p`, like overlap-split-eval): (1) the Sam case: Support keeps him, no hold, Marketing keeps only the partnering ask and closes the row; (2) a prospect asking a product question before buying still goes to Marketing; (3) "we're trying it" with a dictionary that says "customer = paid": stays a prospect; (4) a customer leaving with no role for former customers: row closed, no no fit card.
+- New opt in eval `test/contact-stage-eval.test.cjs` (`CONTACT_STAGE_EVAL=1`, `claude -p`, like overlap-split-eval): (1) the Sam case: Support keeps him, no hold, Marketing keeps only the partnering ask and closes the row; (2) a prospect asking a product question before buying still goes to Marketing; (3) "we're trying it" with a dictionary that says "customer = paid": stays a prospect; (4) a customer leaving with no role for former customers: row closed, no no fit card; (5) Michael with a memory note "Ryan handles sales and marketing" and a Ryan job that says deals go to Sales Director, routing a new lead: raises one job change ask for Ryan whose duty ends "until they buy, book, sign or start using", and routes the lead to Ryan; (6) the same with that ask already answered Not now: no new ask, the lead routes by the jobs.
+- `test/house-rules.test.cjs` (or the job change rule test): `JOB_CHANGE_RULE` names memory notes, "once per note" and the prospect duty's end; no dashes.
 
 ### Section 7. Performance
 
-Prompt size grows by about 250 words for Michael and 120 for members, inside the cached prefix. No runtime cost.
+Prompt size grows by about 330 words for Michael and 120 for members, inside the cached prefix. No runtime cost.
 
 ### Section 8. Observability
 
@@ -182,7 +200,7 @@ Ships in the next release; prompts rebuild on the next session. No migration: op
 
 ### Section 10. Long term
 
-The job change card (job-change-after-assignment.md) should, when an owner hands someone prospects, word the duty with its end ("until they buy or start using"), so job text and rule agree. Recorded below as not in scope.
+Part 4 (D6) words a prospect duty with its end, so job text and the stage rule agree. A memory note that keeps a decision the job already has is harmless; one that contradicts the job after Not now is ignored by rule. Later, the memory sorter could flag "<member> handles <work>" notes as job material, not memory; not in scope.
 
 ### Section 11. Design
 
@@ -193,16 +211,17 @@ SKIPPED (no UI scope): the timeline line uses the existing card description layo
 - A company wide contacts list or "who keeps whom" view (D2 option B, superseded).
 - The app moving people or cards itself (D2 option C; against Michael orchestrates).
 - Rewording pack job texts that name Sales Director (Part 3 handles the reading; a pack update would reach every office as a job update card).
+- The memory sorter flagging routing notes as job material (Section 10).
 - Sam in the owner's office today: the owner can tell Michael on the card ("Sam is a customer now, Kelly keeps him; Ryan answers the partnering idea"); no data patch.
 
 ## Reality check
 
 | Row | Result | Receipt |
 |---|---|---|
-| premise-table | pass, unverified=0 | hive log 14 Dec ids 2026-12-14T15-34-20-246Z-f4f71b, 15-36-58-016Z-6017e3, 16-01-29-232Z-74c06b; Leads.csv row; Support/customers.md:34 |
+| premise-table | pass, unverified=0 | card `email-leads` answer and Michael's memory m6, m15 (21 and 28 Nov); no `job-change` humanQA in tasks.json; office on 0.6.1 (last-run-version); `JOB_CHANGE_RULE` since 7b64a75e (v0.5.9); hive log 14 Dec ids 2026-12-14T15-34-20-246Z-f4f71b, 15-36-58-016Z-6017e3, 16-01-29-232Z-74c06b; Leads.csv row; Support/customers.md:34 |
 | already-done | pass: no change to hive.ts since 13 Dec on origin/main | `git log origin/main --since=2026-12-13 -- src/main/hive.ts` |
-| surface-check | pass: rules live in `michaelInstructions` and `teamMemberInstructions` | src/main/hive.ts:430, 442, 534 |
+| surface-check | pass: rules live in `michaelInstructions` and `teamMemberInstructions`; `JOB_CHANGE_RULE` at hive.ts:6628 | src/main/hive.ts:430, 442, 534, 6628 |
 | binding-decisions | pass: routing follows job text (2026-12-10), Michael orchestrates, records follow roles | hive.ts:536 |
-| numbers | estimated: prompt growth about 370 words | [estimated] |
+| numbers | estimated: prompt growth about 450 words | [estimated] |
 | deferred-asks | pass: no linked issue | n/a |
 | pr-count | one change on the running branch | memory: one running branch |
