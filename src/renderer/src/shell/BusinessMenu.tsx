@@ -130,17 +130,30 @@ export function BusinessMenu() {
     if (row.state === 'missing') {
       return <span style={stateStyle}>{t('businessMenu.folderNotFound')} · <span style={{ textDecoration: 'underline' }}>{t('businessMenu.findIt')}</span></span>;
     }
-    const parts = waitParts(row);
-    if (parts.length) {
-      return (
-        <span style={{ ...stateStyle, color: 'var(--cth-coral-text)' }}>
-          {parts.map((p) => t(p.key, { count: p.count })).join(' · ')}
-        </span>
-      );
-    }
     return row.closedAt
       ? <span style={stateStyle}>{t('businessMenu.closedSince')} <span style={{ fontFamily: 'var(--cth-font-mono)' }}>{closedTime(row.closedAt)}</span></span>
       : <span style={stateStyle}>{t('businessMenu.closed')}</span>;
+  };
+
+  // The name, and what the row says about the business. What waits in a closed
+  // one is too long to sit beside the name, so it goes under it and wraps
+  // between its parts, never past the menu's edge.
+  const rowBody = (row: BusinessRow): JSX.Element => {
+    const name = (
+      <span style={{ minWidth: 0, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: row.state === 'missing' ? 'var(--cth-ink-3)' : 'var(--cth-ink)' }}>
+        {row.name ?? t('businessMenu.newBusiness')}
+      </span>
+    );
+    const parts = row.state === 'closed' ? waitParts(row) : [];
+    if (!parts.length) return <><span style={{ flex: 1, minWidth: 0, display: 'flex' }}>{name}</span>{stateText(row)}</>;
+    return (
+      <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+        {name}
+        <span style={waitsStyle}>
+          {parts.map((p, j) => <span key={p.key} style={{ whiteSpace: 'nowrap' }}>{t(p.key, { count: p.count })}{j < parts.length - 1 && '\u00a0·\u00a0'}</span>)}
+        </span>
+      </span>
+    );
   };
 
   return (
@@ -177,10 +190,7 @@ export function BusinessMenu() {
               className="cth-business-row"
             >
               <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', flex: 'none', background: row.state === 'open' ? 'var(--cth-green)' : 'var(--cth-ink-4)' }} />
-              <span style={{ flex: 1, minWidth: 0, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: row.state === 'missing' ? 'var(--cth-ink-3)' : 'var(--cth-ink)' }}>
-                {row.name ?? t('businessMenu.newBusiness')}
-              </span>
-              {stateText(row)}
+              {rowBody(row)}
             </button>
           ))}
           {many && <div role="separator" style={{ height: 1, margin: '4px 6px', background: 'var(--cth-line)' }} />}
@@ -232,3 +242,4 @@ const countStyle: CSSProperties = {
 const dotStyle: CSSProperties = { flex: 'none', width: 8, height: 8, borderRadius: '50%', background: 'var(--cth-coral)' };
 
 const stateStyle: CSSProperties = { fontSize: 11, color: 'var(--cth-ink-3)', flex: 'none', whiteSpace: 'nowrap' };
+const waitsStyle: CSSProperties = { fontSize: 11, lineHeight: '15px', color: 'var(--cth-coral-text)', display: 'flex', flexWrap: 'wrap' };

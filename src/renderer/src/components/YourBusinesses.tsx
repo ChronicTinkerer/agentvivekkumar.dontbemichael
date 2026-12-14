@@ -65,6 +65,8 @@ export function YourBusinesses({ businesses, onOpen, onChanged }: {
       {businesses.map((row) => {
         const action = rowAction(row);
         const name = row.name ?? t('businessMenu.newBusiness');
+        // What waits is too long to sit beside the name: it gets its own line.
+        const waits = row.state === 'closed' ? waitParts(row) : [];
         return (
           <div key={row.id} role="listitem" style={{ display: 'flex', flexDirection: 'column', gap: 8, ...rowStyle }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -76,11 +78,16 @@ export function YourBusinesses({ businesses, onOpen, onChanged }: {
                     {row.state === 'open' ? t('businessMenu.open')
                       : row.state === 'setup' ? t('businessMenu.setupNotFinished')
                         : row.state === 'missing' ? t('businessMenu.folderNotFound')
-                          : waitParts(row).length ? <span style={{ color: 'var(--cth-coral-text)' }}>{waitParts(row).map((p) => t(p.key, { count: p.count })).join(' · ')}</span>
+                          : waits.length ? null
                             : remindersPaused(row) ? (row.snooze === 'off' ? t('settings.business.remindersOff') : t('settings.business.remindersOffUntil', { date: new Date(row.snooze as number).toLocaleDateString([], { month: 'short', day: 'numeric' }) }))
                           : row.closedAt ? <>{t('businessMenu.closedSince')} <span style={{ fontFamily: 'var(--cth-font-mono)' }}>{closedTime(row.closedAt)}</span></> : t('businessMenu.closed')}
                   </span>
                 </div>
+                {waits.length > 0 && (
+                  <span style={{ display: 'flex', flexWrap: 'wrap', fontSize: 11.5, lineHeight: '16px', color: 'var(--cth-coral-text)' }}>
+                    {waits.map((p, j) => <span key={p.key} style={{ whiteSpace: 'nowrap' }}>{t(p.key, { count: p.count })}{j < waits.length - 1 && '\u00a0·\u00a0'}</span>)}
+                  </span>
+                )}
                 <span title={row.home} style={{ fontFamily: 'var(--cth-font-mono, monospace)', fontSize: 12, color: 'var(--cth-ink-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.home}</span>
               </div>
               <div style={{ display: 'flex', gap: 6, flex: 'none' }}>
