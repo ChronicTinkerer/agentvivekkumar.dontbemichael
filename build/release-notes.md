@@ -1,3 +1,3 @@
-- **Email links hold up with a very long From line.**
-- To do reminders stay right when a next step time is broken.
-- A Linux build for Ubuntu and Debian is in testing.
+- **A business left closed reminds you what waits in it.**
+- A WhatsApp number quiet for a week asks you to check its link.
+- A stopped Michael whose engine crashed says so.

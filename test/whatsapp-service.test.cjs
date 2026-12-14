@@ -63,6 +63,7 @@ function fakeSeen() {
     cursor: () => cursor,
     setCursor: (c) => { cursor = c; },
     record: (list) => list.filter((r) => !rows.has(r.id) && rows.set(r.id, { ...r, handled: 0 })),
+    lastAt: () => (rows.size ? Math.max(...[...rows.values()].map((r) => r.createdAt)) : null),
     chats(limit) {
       const by = new Map();
       for (const r of rows.values()) {
@@ -327,6 +328,68 @@ test('network failures back off, up to five minutes, and rate limits are honored
   assert.equal(waits[7], 5 * 60_000);
   assert.equal(waits[8], 12_000);
   assert.equal(await svc.tick(), POLL_MS);
+});
+
+test('a week with no message at all says when the number went quiet; the next message clears it', async () => {
+  // Value: protects=a dropped Bird link is noticed instead of looking like a quiet week forever; fails_when=the check skips the quiet hook, counts only inbound, or keeps reporting quiet after a message; why_new=owner 2026-12-13, a message never arrived and nothing said so; seam=none; no_claim=the Ask me card and Settings line (wiring test)
+  const DAY = 24 * 60 * 60_000;
+  const { QUIET_AFTER_MS } = shared;
+  assert.equal(QUIET_AFTER_MS, 7 * DAY);
+  const seen = fakeSeen();
+  seen.setCursor('r1');
+  seen.record([rowFor(msg('e1', 'outbound', DANA, 1000, { origin: 'business_app_echo' }))]);
+  let now = 1000 + 6 * DAY;
+  const quiet = [];
+  const f = fakeFetch([
+    json(200, { data: [], refresh_cursor: 'r1' }),
+    json(200, { data: [], refresh_cursor: 'r1' }),
+    json(200, { data: [msg('e2', 'outbound', LEE, now + DAY + 5, { origin: 'business_app_echo' })], refresh_cursor: 'r2' }),
+    json(503, {})
+  ]);
+  const client = new BirdClient({ key: KEY, region: 'us1', fetchImpl: f });
+  const acct = { id: 'w1', provider: 'bird', region: 'us1', status: 'connected', createdAt: 500, updatedAt: 500 };
+  const svc = new WhatsAppService({
+    account: () => acct, client: () => client, seen, holder: () => 'ana',
+    nudge() {}, noHolder() {}, echo() {}, learnNumber() {}, markStatus() {},
+    quiet: (since) => quiet.push(since), now: () => now, setTimer: () => null, clearTimer: () => {}
+  });
+  await svc.tick();
+  assert.deepEqual(quiet, [null], 'six days is not a week');
+  now = 1000 + 7 * DAY;
+  await svc.tick();
+  assert.deepEqual(quiet, [null, 1000], 'quiet since the last message, the owner\'s own reply counting as one');
+  now += 10;
+  await svc.tick();
+  assert.deepEqual(quiet, [null, 1000, null], 'a reply from the phone clears it');
+  await svc.tick();
+  assert.equal(quiet.length, 3, 'a failed check says nothing either way');
+});
+
+test('a number that never had a message counts from setup', () => {
+  const DAY = 24 * 60 * 60_000;
+  assert.equal(shared.quietSince(null, 500, 500 + 7 * DAY), 500);
+  assert.equal(shared.quietSince(null, 500, 500 + 7 * DAY - 1), null);
+  assert.equal(shared.quietSince(2000, 500, 2000 + 7 * DAY), 2000);
+});
+
+test('main: the quiet card is raised once per quiet stretch and closed by a message or Remove', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'index.ts'), 'utf8');
+  const fn = main.slice(main.indexOf('function markWhatsAppQuiet('), main.indexOf('function closeWhatsAppQuietCard('));
+  assert.match(fn, /if \(!acct \|\| acct\.quietSince === \(since \?\? undefined\)\) return;/, 'nothing again while the stretch is the same');
+  assert.match(fn, /if \(since === null\) \{\n\s*writeConfig\(\{ whatsapp: \{ \.\.\.acct, quietSince: undefined[\s\S]*?closeWhatsAppQuietCard\('Messages are coming in again\.'\);\n\s*return;/);
+  assert.match(fn, /id: 'whatsapp-quiet', title: 'Check the WhatsApp link', status: 'blocked'/);
+  const card = fn.indexOf("id: 'whatsapp-quiet'");
+  assert.ok(card > 0 && card < fn.lastIndexOf('writeConfig({ whatsapp: { ...acct, quietSince: since,'), 'saved only after the card is up, so a failed card is tried again');
+  assert.match(fn, /console\.error\('\[whatsapp\] quiet card:', e\); return; \}/);
+  assert.match(fn, /\|\| hive\.patchTask\('whatsapp-quiet', \{ status: 'blocked', humanQA: \[q\] \}\);\n\s*if \(!up\) return;/, 'a card that could not be written is not counted as up');
+  assert.doesNotMatch(fn, /[–—]| - /, 'no dashes in the card');
+  assert.match(main, /markStatus: markWhatsAppStatus,\n\s*quiet: markWhatsAppQuiet,/);
+  const remove = main.slice(main.indexOf("ipcMain.handle('whatsapp:remove'"), main.indexOf("ipcMain.handle('whatsapp:setCapability'"));
+  assert.match(remove, /closeWhatsAppQuietCard\('WhatsApp was removed in Settings\.'\);/);
+  const settings = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'src', 'components', 'WhatsAppSettings.tsx'), 'utf8');
+  assert.match(settings, /!needsYou && typeof acct\?\.quietSince === 'number'[\s\S]*t\('whatsapp\.quiet'[\s\S]*<InfoTip label=\{t\('whatsapp\.quietLabel'\)\} text=\{t\('whatsapp\.quietTip'\)\} \/>/);
+  const en = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'src', 'i18n', 'locales', 'en.json'), 'utf8')).whatsapp;
+  for (const k of ['quiet', 'quietLabel', 'quietTip']) assert.doesNotMatch(en[k], /[–—]| - /, `${k} has no dashes`);
 });
 
 test('without an account or key nothing is called', async () => {

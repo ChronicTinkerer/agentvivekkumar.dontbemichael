@@ -278,7 +278,16 @@
     },
     "business": {
       "title": "Your businesses",
-      "tip": "A closed business waits: its mail and schedules run again when you open it. Opening one closes the open business first, so its team finishes what it is doing.",
+      "tip": "A closed business waits: its mail and schedules run again when you open it. Opening one closes the open business first, so its team finishes what it is doing. A business closed 4 hours or more shows what waits in it here and on the business button, and you get a reminder every 4 hours. Remind me again pauses that for one business.",
+      "remindAgain": "Remind me again",
+      "remindDay": "For a day",
+      "remindWeek": "For a week",
+      "remindMonth": "For a month",
+      "remindOff": "Not until I turn it back on",
+      "remindersOffUntil": "Reminders off until {{date}}",
+      "remindersOff": "Reminders off",
+      "turnBackOn": "Turn back on",
+      "couldNotSave": "Couldn't save that. Try again.",
       "open": "Open",
       "remove": "Remove",
       "goOn": "Go on with setup",
@@ -1646,7 +1655,10 @@
     "canCheck": "{{name}} can check WhatsApp",
     "accessNone": "Connect WhatsApp in Settings, Connections first.",
     "heldBy": "{{holder}} checks WhatsApp now. One member checks it.",
-    "moveIt": "Give it to {{name}} instead"
+    "moveIt": "Give it to {{name}} instead",
+    "quiet": "No messages since {{date}}",
+    "quietLabel": "Why WhatsApp may be quiet",
+    "quietTip": "Bird has passed on no messages for a week, not even your replies from the phone. If people wrote, check in Bird that your number is still linked, and in WhatsApp Business, Linked devices. Messages in your own Message yourself chat never reach Bird."
   },
   "mailboxes": {
     "google": {
@@ -3045,7 +3057,21 @@
     "findIt": "Find it",
     "setupNotFinished": "Setup not finished",
     "add": "Add a business",
-    "couldNotSwitch": "Couldn't switch to that business. Try again."
+    "couldNotSwitch": "Couldn't switch to that business. Try again.",
+    "closedMinutes_one": "Closed {{count}} minute",
+    "closedMinutes_other": "Closed {{count}} minutes",
+    "closedHours_one": "Closed {{count}} hour",
+    "closedHours_other": "Closed {{count}} hours",
+    "closedDays_one": "Closed {{count}} day",
+    "closedDays_other": "Closed {{count}} days",
+    "waitsNeedsYou": "{{count}} on Needs you",
+    "waitsFollowUps_one": "{{count}} follow up",
+    "waitsFollowUps_other": "{{count}} follow ups",
+    "waitsCatchUps_one": "{{count}} job to catch up",
+    "waitsCatchUps_other": "{{count}} jobs to catch up",
+    "buttonWaits_one": "Business: {{name}}. {{count}} item waits in a closed business. Switch business",
+    "buttonWaits_other": "Business: {{name}}. {{count}} items wait in closed businesses. Switch business",
+    "buttonDue": "Business: {{name}}. A business has been closed a while. Switch business"
   },
   "setupNotice": {
     "title": "Finish setting up this business",

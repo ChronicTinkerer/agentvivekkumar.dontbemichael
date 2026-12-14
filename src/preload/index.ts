@@ -730,8 +730,27 @@ const api = {
   switchNow: (): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('office:switchNow'),
   /** Every business on this install for the business menu (DT1); perOffice is
    *  false before settings are per office, when there is one business and no menu. */
-  listBusinesses: (): Promise<{ perOffice: boolean; businesses: Array<{ id: string; home: string; name: string | null; state: 'open' | 'closed' | 'missing' | 'setup'; closedAt?: number }> }> =>
+  listBusinesses: (): Promise<{ perOffice: boolean; businesses: Array<{ id: string; home: string; name: string | null; state: 'open' | 'closed' | 'missing' | 'setup'; closedAt?: number; due?: boolean; waits?: { needsYou: number; followUps: number; catchUps: number } | null; snooze?: number | 'off' }> }> =>
     ipcRenderer.invoke('office:list'),
+  /** Remind me again for a closed business (idle-business-reminder.md, D5): until
+   *  a time, 'off' until turned back on, or null to turn reminders back on. */
+  snoozeBusinessReminder: (id: string, until: number | 'off' | null): Promise<boolean> =>
+    ipcRenderer.invoke('office:snoozeReminder', id, until),
+  /** What waits on Needs you in this business, for the reminder shown while it is closed. */
+  reportNeedsYou: (r: { needsYou: number; returns: number[] }): Promise<void> =>
+    ipcRenderer.invoke('needsYou:report', r),
+  /** The closed business reminder changed what a business row shows. */
+  onBusinessesChanged: (cb: () => void): (() => void) => {
+    const listener = (): void => cb();
+    ipcRenderer.on('businesses:changed', listener);
+    return () => ipcRenderer.removeListener('businesses:changed', listener);
+  },
+  /** Open the business menu (a reminder for several businesses was clicked). */
+  onBusinessMenuOpen: (cb: () => void): (() => void) => {
+    const listener = (): void => cb();
+    ipcRenderer.on('businessMenu:open', listener);
+    return () => ipcRenderer.removeListener('businessMenu:open', listener);
+  },
   /** Find it: point a business whose folder went missing at its folder (only the same office). */
   relocateBusiness: (id: string, path: string): Promise<{ ok: boolean; error?: 'notFound' | 'notThatOffice' }> =>
     ipcRenderer.invoke('office:relocate', id, path),

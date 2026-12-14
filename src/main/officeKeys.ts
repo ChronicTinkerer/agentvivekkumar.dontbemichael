@@ -69,6 +69,12 @@ export interface OfficeEntry {
   /** Add a business left before the end (D19): the step it stopped at, so
    *  choosing it reopens the wizard there. Gone once its setup is finished. */
   draft?: { step: string };
+  /** Remind me again (idle-business-reminder.md, D5): no reminder for this
+   *  closed business until this time, or 'off' until turned back on. */
+  remindSnoozedUntil?: number | 'off';
+  /** When the closed business reminder last went out for it (D8), so a
+   *  relaunch never sends it early. */
+  lastRemindedAt?: number;
 }
 
 export const businessKeySet: ReadonlySet<string> = new Set(BUSINESS_KEYS);

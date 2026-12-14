@@ -172,7 +172,9 @@ export interface BusinessRow {
  * open one first, then the rest by name. Only once settings are per office
  * (`perOffice`); before that the app has one business, and no menu.
  */
-export function listBusinesses(): { perOffice: boolean; businesses: BusinessRow[] } {
+export function listBusinesses(opts: { folders?: boolean } = {}): { perOffice: boolean; businesses: BusinessRow[] } {
+  // folders: false never touches a closed business's folder (the background
+  // reminder): one on a drive that is gone could block the main process.
   const cfg = readStoredConfig();
   if (!cfg.officesMigrated) return { perOffice: false, businesses: [] };
   const openId = officeIdIn(cfg, readOfficeId(cfg.harnessHome));
@@ -183,7 +185,7 @@ export function listBusinesses(): { perOffice: boolean; businesses: BusinessRow[
     const name = typeof s.businessName === 'string' && s.businessName.trim() ? s.businessName.trim() : null;
     const state: BusinessRow['state'] = id === openId ? 'open'
       : s.onboardingComplete !== true ? 'setup'
-        : !homeFolderStatus(entry.home).hasOffice ? 'missing'
+        : opts.folders !== false && !homeFolderStatus(entry.home).hasOffice ? 'missing'
           : 'closed';
     rows.push({ id, home: entry.home, name, state, ...(typeof entry.closedAt === 'number' ? { closedAt: entry.closedAt } : {}) });
   }

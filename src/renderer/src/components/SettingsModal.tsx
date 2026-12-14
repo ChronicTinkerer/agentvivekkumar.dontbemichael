@@ -146,6 +146,8 @@ export function SettingsModal({ config, onClose, initialSection, place }: Settin
     void window.cth.listBusinesses?.().then(setBusinesses).catch(() => { /* keep the last list */ });
   };
   useEffect(() => { loadBusinesses(); }, [config]);
+  // A business became due a reminder, or what waits in one changed.
+  useEffect(() => window.cth.onBusinessesChanged?.(() => loadBusinesses()), []);
   const perOffice = !!businesses?.perOffice;
   useEffect(() => {
     let alive = true;

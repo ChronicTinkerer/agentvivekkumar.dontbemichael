@@ -1,6 +1,6 @@
 # Don't Be Michael: features and changes
 
-Everything the app does today, and every release that got it here (0.0.1 to 0.6.0). Part 1 is
+Everything the app does today, and every release that got it here (0.0.1 to 0.6.1). Part 1 is
 written to be lifted onto the GitHub page and the website as it is; Part 2 is the full list, release
 by release.
 
@@ -174,7 +174,9 @@ moving, and brings you only the decisions that need you.
   phone. The team member you choose reads new chats when a customer writes and suggests replies on
   Needs you, each with Send from the office or Copy to WhatsApp to send it from your phone; the card
   closes when your reply shows up from either place. Message text stays in Bird. Connect WhatsApp in
-  Settings unfolds the steps, each with a button to the right Bird page.
+  Settings unfolds the steps, each with a button to the right Bird page. A number that passes on no
+  message for a week, not even your replies from the phone, gets one Check the WhatsApp link card
+  and a line in Settings, in case its link to Bird dropped; both clear when the next message comes in.
 - The office floor shows who handles each channel. Mailboxes stand as posts at the front edge and
   WhatsApp as a phone stand, in the colours of the member who checks it. One member's channels
   stand side by side with one tag (support@, WhatsApp, Kelly). Reading a chat or suggesting a
@@ -377,6 +379,11 @@ moving, and brings you only the decisions that need you.
   Claude account. The business name in the top bar switches between them: the open office closes
   properly first, everyone finishing or handing off their step, then the other opens. The business
   you are not in waits: its mail and schedules run again when you open it.
+- A business left closed 4 hours or more reminds you, every 4 hours, with what waits in it: items
+  on Needs you, follow ups due, and jobs to catch up. The business button shows the number, the
+  menu row says it in words, and clicking the reminder opens that business. Remind me again in
+  Settings pauses it for one business for a day, a week, a month or until you turn it back on.
+  Only the app keeps count: no team member ever hears about another business.
 - Add a business from the top bar or Settings while the open one keeps working. Setup opens over
   the office, the new business's folder is named after it, and Back to the office keeps what you
   typed for later. Settings, General lists every business with Open, Find it for a folder that
@@ -414,6 +421,17 @@ moving, and brings you only the decisions that need you.
   as a picture, and a part you select pastes as clean as the whole, in light or dark mode.
 
 ## Part 2: Every change, release by release
+
+### 0.6.1 (2026-12-13)
+- With more than one business, one left closed 4 hours shows what waits in it on the business
+  button and its menu row (Needs you items, follow ups that came due, jobs to catch up), and a
+  notification every 4 hours opens it. Remind me again in Settings, Your businesses pauses it per
+  business. The counts come from what was saved while it was open; nothing in it is read or run.
+- A WhatsApp number that passes on no message for a week, not even your replies from the phone,
+  raises one Check the WhatsApp link card and a line in Settings; both clear with the next message.
+- Needs you counts again when the window comes back from being minimized.
+- A stopped Michael whose engine crashed says so, and that Start again usually fixes it (#814).
+- A failure report says whether a command or a file was missing (#815).
 
 ### 0.6.0 (2026-12-12)
 - An email with a very long From line no longer stalls its link: the sender's name is read in one

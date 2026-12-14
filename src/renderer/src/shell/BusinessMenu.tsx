@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { closedTime, nextIndex, openAddBusiness, rowAction, showsBusinesses, type BusinessRow } from './businessMenuRows';
+import { closedTime, nextIndex, openAddBusiness, rowAction, showsBusinesses, waitParts, type BusinessRow } from './businessMenuRows';
+import { buttonMark } from '@shared/closedBusiness';
 import { ChevronGlyph } from './TopBar';
 
 /**
@@ -41,6 +42,10 @@ export function BusinessMenu() {
   // A save anywhere (a business renamed, a switch noted) and coming back to
   // the window bring the list up to date.
   useEffect(() => window.cth.onConfigChanged(() => load()), [load]);
+  // The closed business reminder changed a row (a business became due, or
+  // what waits in it changed), or a reminder for several asks for the menu.
+  useEffect(() => window.cth.onBusinessesChanged?.(() => load()), [load]);
+  useEffect(() => window.cth.onBusinessMenuOpen?.(() => { load(); setOpen(true); }), [load]);
   useEffect(() => {
     const onFocus = (): void => load();
     window.addEventListener('focus', onFocus);
@@ -52,6 +57,11 @@ export function BusinessMenu() {
   const name = current?.name ?? t('businessMenu.newBusiness');
   const many = showsBusinesses(rows);
   const items = many ? rows.length + 1 : 1; // the rows, then Add a business
+  // A number for what waits in closed businesses due a reminder, else a dot.
+  const mark = buttonMark(rows);
+  const label = typeof mark === 'number' ? t('businessMenu.buttonWaits', { name, count: mark })
+    : mark === 'dot' ? t('businessMenu.buttonDue', { name })
+      : t('businessMenu.button', { name });
 
   // The window title names the business when there are two or more (D22).
   useEffect(() => {
@@ -120,6 +130,14 @@ export function BusinessMenu() {
     if (row.state === 'missing') {
       return <span style={stateStyle}>{t('businessMenu.folderNotFound')} · <span style={{ textDecoration: 'underline' }}>{t('businessMenu.findIt')}</span></span>;
     }
+    const parts = waitParts(row);
+    if (parts.length) {
+      return (
+        <span style={{ ...stateStyle, color: 'var(--cth-coral-text)' }}>
+          {parts.map((p) => t(p.key, { count: p.count })).join(' · ')}
+        </span>
+      );
+    }
     return row.closedAt
       ? <span style={stateStyle}>{t('businessMenu.closedSince')} <span style={{ fontFamily: 'var(--cth-font-mono)' }}>{closedTime(row.closedAt)}</span></span>
       : <span style={stateStyle}>{t('businessMenu.closed')}</span>;
@@ -132,13 +150,15 @@ export function BusinessMenu() {
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={t('businessMenu.button', { name })}
-        title={name}
+        aria-label={label}
+        title={label}
         onClick={() => (open ? close(false) : setOpen(true))}
         className="cth-business-button"
         style={buttonStyle}
       >
         <span style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
+        {typeof mark === 'number' && <span aria-hidden="true" style={countStyle}>{mark > 99 ? '99+' : mark}</span>}
+        {mark === 'dot' && <span aria-hidden="true" style={dotStyle} />}
         <ChevronGlyph />
       </button>
       {open && (
@@ -203,5 +223,12 @@ const rowStyle: CSSProperties = {
   border: 'none', borderRadius: 'var(--cth-r-sm)', cursor: 'pointer', textAlign: 'start', background: 'transparent',
   fontFamily: 'var(--cth-font-ui)', fontSize: 13, color: 'var(--cth-ink)'
 };
+
+// What waits in a closed business, beside the name (idle-business-reminder.md, D6).
+const countStyle: CSSProperties = {
+  flex: 'none', minWidth: 18, height: 18, padding: '0 5px', borderRadius: 9, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+  background: 'var(--cth-coral-strong)', color: '#fff', fontSize: 11, fontWeight: 700, lineHeight: '18px'
+};
+const dotStyle: CSSProperties = { flex: 'none', width: 8, height: 8, borderRadius: '50%', background: 'var(--cth-coral)' };
 
 const stateStyle: CSSProperties = { fontSize: 11, color: 'var(--cth-ink-3)', flex: 'none', whiteSpace: 'nowrap' };

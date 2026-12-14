@@ -14,7 +14,7 @@
  */
 import type Database from 'better-sqlite3';
 import {
-  WHATSAPP_TOOL_OPS, birdRegionOf, contactKey, maskPhone, quotedName, secretRefForWhatsApp, whatsappAccess, whatsappHolder, whatsappToolsJustAttached, windowOpenUntil,
+  WHATSAPP_TOOL_OPS, birdRegionOf, contactKey, maskPhone, quietSince, quotedName, secretRefForWhatsApp, whatsappAccess, whatsappHolder, whatsappToolsJustAttached, windowOpenUntil,
   type BirdErrorKind, type WhatsAppAccessConfig, type WhatsAppAccount
 } from '../shared/whatsapp';
 import type { AgentCapabilities } from '../shared/mailboxes';
@@ -199,6 +199,8 @@ export interface WhatsAppSeen {
   setCursor(cursor: string | null): void;
   /** Rows inserted now; ids already recorded are left out of the answer. */
   record(rows: SeenRow[]): SeenRow[];
+  /** The newest message seen, either way, or null with none. */
+  lastAt(): number | null;
   chats(limit: number): ChatSummary[];
   chat(contact: string): ChatSummary | null;
   markHandled(contact: string): number;
@@ -240,6 +242,12 @@ export class WhatsAppSeenStore implements WhatsAppSeen {
       for (const r of rows) if (ins.run(office, r.id, r.contact, r.name, r.direction, r.origin, r.createdAt).changes > 0) added.push(r);
     })();
     return added;
+  }
+
+  lastAt(): number | null {
+    const { db, office } = this.open();
+    const row = db.prepare('SELECT MAX(created_at) AS last FROM whatsapp_seen WHERE office = ?').get(office) as { last: number | null } | undefined;
+    return row?.last === null || row?.last === undefined ? null : Number(row.last);
   }
 
   private summaries(where: string, args: unknown[], limit: number): ChatSummary[] {
@@ -294,6 +302,8 @@ export interface WhatsAppServiceDeps {
   echo: (contact: string, at: number) => void;
   learnNumber: (e164: string) => void;
   markStatus: (status: WhatsAppAccount['status'], reason?: string) => void;
+  /** After each good check: when the number went quiet, or null (QUIET_AFTER_MS). */
+  quiet?: (since: number | null) => void;
   log?: (line: string) => void;
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
@@ -440,6 +450,9 @@ export class WhatsAppService {
     if (account.status === 'needs-attention') this.deps.markStatus('connected');
     this.take(account, messages);
     if (cursor) this.deps.seen.setCursor(cursor);
+    if (this.deps.quiet) {
+      try { this.deps.quiet(quietSince(this.deps.seen.lastAt(), account.createdAt, this.now())); } catch { /* keep polling */ }
+    }
     return POLL_MS;
   }
 

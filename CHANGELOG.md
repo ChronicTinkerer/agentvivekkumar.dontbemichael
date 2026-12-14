@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format is based on
 
 Don't Be Michael keeps its own version line, starting at 0.0.1.
 
+## [0.6.1] (2026-12-13)
+
+### Added
+- **A business left closed reminds you what waits in it.** With more than one business, one closed for 4 hours shows on the business button and in its menu row, with how many items wait on Needs you, follow ups that came due and jobs to catch up. A notification comes every 4 hours until you open it, and clicking it opens that business; several due at once share one notification that opens the business menu. Remind me again in Settings, Your businesses pauses it for a day, a week, a month or until you turn it back on. Nothing in a closed business is read or run: the counts come from what was saved while it was open.
+- **A WhatsApp number that goes quiet for a week asks you to check its link.** When Bird passes on no message for 7 days, not even your replies from the phone, a Check the WhatsApp link card and a line in Settings say so, in case the number's link to Bird dropped. Both clear when the next message comes in.
+
+### Changed
+- **Needs you counts again when the window comes back** from being minimized, so its number is current.
+
+### Fixed
+- **A stopped Michael whose engine crashed says so.** The card no longer shows a crash report link as the reason, and says Start again usually fixes it (#814).
+- **A failure report says whether a command or a file was missing**, which need different fixes (#815).
+
 ## [0.6.0] (2026-12-12)
 
 ### Added

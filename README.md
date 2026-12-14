@@ -43,8 +43,9 @@ runs on your computer.
 > brings you only the calls that need you.
 
 > [!TIP]
-> **New in 0.6.0: email links and To do reminders hold up.** A very long From line no longer
-> stalls an email's link, and a Linux build for Ubuntu and Debian is in testing.
+> **New in 0.6.1: a business left closed reminds you what waits in it.** With more than one
+> business, a closed one shows its waiting items on the business button and sends a notice every
+> 4 hours, and a WhatsApp number quiet for a week asks you to check its link.
 
 ## Contents
 
@@ -278,7 +279,7 @@ and signs you in where you can see it, or takes an Anthropic API key instead.
 **Also**
 - **Updates.** A new version downloads in the background and arrives as a card from Michael on Needs you, with Later and Restart to update (or Download, for an install that can't update itself). Nothing restarts until you click.
 - **Claude Code updates.** When Claude Code updates itself, team members already running stay on the old version until they restart. A "team upgrade ready" chip and note offer to close the office the safe way (everyone saves first) and reopen on the new version. Nothing restarts until you click.
-- **Two separate businesses.** Each business keeps its own settings, saved passwords and keys, files, history and, if you choose, its own Claude account. The business name in the top bar switches between them, closing the open office properly first, and Add a business sets up another while the open one keeps working. The business you are not in waits until you open it.
+- **Two separate businesses.** Each business keeps its own settings, saved passwords and keys, files, history and, if you choose, its own Claude account. The business name in the top bar switches between them, closing the open office properly first, and Add a business sets up another while the open one keeps working. The business you are not in waits until you open it; once it has been closed 4 hours, the business button shows what waits there and a reminder comes every 4 hours, which Remind me again in Settings pauses for that business.
 - **Backup and restore.** One file holds everything on this computer: every business, its team, memory, tasks, history, knowledge, settings and the team's folders, with saved passwords and keys locked by a backup password. Restore it on a new computer from Settings, General, or from the first setup screen.
 
 <div align="right">(<a href="#what-it-is">↑ back to top</a>)</div>

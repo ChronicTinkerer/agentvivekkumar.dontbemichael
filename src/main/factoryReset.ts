@@ -108,6 +108,9 @@ export const APP_DATA_ENTRIES = [
   'slack-reply.json',  'slack-done-notified.json',
   'slack-files',
   'pastes',
+  // What waits in a business, saved for the closed business reminder
+  // (idle-business-reminder.md), in its office's place.
+  'closed-waits.json',
   // A business's own Claude login (separate-businesses.md, E6). Only ever in
   // its office's place (offices/<id>/claude), which a reset erases whole.
   'claude',

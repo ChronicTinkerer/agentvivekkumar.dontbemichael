@@ -42,7 +42,7 @@ import { decodeCaseLogo, drawCaseSvg } from './caseLogoImage';
 import { RESEARCH_DESK_DIR, RESEARCH_ID, RESEARCH_NAME, RESEARCH_WORK_STYLE } from '../shared/research';
 import { initAutoUpdater, abortPendingRestart } from './updater';
 import {
-  readConfig, readStoredConfig, officeDataPath, openOfficeId, forgetOffice, damagedConfigCopy, writeConfig, setAgentTokenCap, resetConfig, onConfigWritten, ensureHarnessHome, ensureClaudePermissionsAccepted, approveClaudeApiKey,
+  readConfig, readStoredConfig, officeDataPath, businessDataPath, openOfficeId, forgetOffice, damagedConfigCopy, writeConfig, setAgentTokenCap, resetConfig, onConfigWritten, ensureHarnessHome, ensureClaudePermissionsAccepted, approveClaudeApiKey,
   modelForRole, OPS_STANDUP_MISSION, OPS_STANDUP_BUILT_IN_BODIES, OPS_STANDUP_FOCUS, OPS_STANDUP_BUILT_IN_FOCUSES, HEARTBEAT_MISSION, heartbeatMessage, FOUNDATIONS_CHECK_MISSION, FOUNDATIONS_CHECK_BUILT_IN_FOCUSES, FOUNDATIONS_CHECK_FOCUS, type HarnessConfig, type ScheduledMission
 } from './config';
 import { terminalLaunches } from './terminalAtFolder';
@@ -193,6 +193,7 @@ import { AUTO_FAILURE_REPORTS } from '../shared/buildFeatures';
 import { APP_NAME, APP_DATA_DIR, APP_URL_SCHEME } from '../shared/appName';
 import { copyOfficeData, homeFolderStatus, homeReadyAtLaunch } from './homeFolder';
 import { backfillOfficeRecord, credentialFiles, findOffice, folderLayoutFor, isUsableTeamFolder, officeSwitchGuard, readOfficeRecord, syncOfficeRecord } from './officeFile';
+import { CLOSED_WAITS_FILE, createClosedBusinessReminder } from './closedBusinessReminder';
 import { addBusiness, adoptOpenOffice, businessDraft, businessNameAt, currentOfficeId, listBusinesses, migrateToOfficeSettings, neverOpenedBusiness, noteOfficeClosed, officeClaudeDir, officesAfterMove, relocateBusiness, removeMissingBusiness, removeUnfinishedBusiness, saveBusinessDraft } from './officeSettings';
 import { folderPolicy, AGENT_TMP_DIR, agentTmpName, researchFolderPolicy, withAgentTmpWall, withGitMirrorWall, withMemberWall, RESEARCH_TMP_DIR, shellTempWalls, withResearchWall, type AgentFolderPolicy, type FolderLayout } from '../shared/folderAccess';
 import { sandboxNetwork } from '../shared/webAccess';
@@ -1401,6 +1402,35 @@ function closeWhatsAppCard(result: string): void {
   } catch (e) { console.error('[whatsapp] ask me card:', e); }
 }
 
+/** A week with no WhatsApp message at all: one Ask me card per quiet stretch,
+ *  and a line in Settings, both gone when the next message comes in. */
+function markWhatsAppQuiet(since: number | null): void {
+  const acct = readConfig().whatsapp;
+  if (!acct || acct.quietSince === (since ?? undefined)) return;
+  if (since === null) {
+    writeConfig({ whatsapp: { ...acct, quietSince: undefined, updatedAt: Date.now() } });
+    closeWhatsAppQuietCard('Messages are coming in again.');
+    return;
+  }
+  // The card first: saved only once it is up, so a failed card is tried again
+  // on the next check instead of being lost for the whole quiet stretch.
+  try {
+    const day = new Date(since).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+    const q = { q: `**WhatsApp has been quiet since ${day}**\n\nBird has passed on no WhatsApp messages for a week, not even your replies from the phone. If people wrote in that time, your number's link to Bird may have dropped. Check that WhatsApp still shows as connected in Bird, and that Bird is still under Linked devices in WhatsApp Business.\n\nIf it was just a quiet week, nothing needs doing. This closes when the next message comes in.`, askedAt: new Date().toISOString(), raisedBy: 'god' };
+    const up = hive.addTask({ id: 'whatsapp-quiet', title: 'Check the WhatsApp link', status: 'blocked', dependsOn: [], priority: 2, createdAt: new Date().toISOString(), humanQA: [q] })
+      || hive.patchTask('whatsapp-quiet', { status: 'blocked', humanQA: [q] });
+    if (!up) return;
+  } catch (e) { console.error('[whatsapp] quiet card:', e); return; }
+  writeConfig({ whatsapp: { ...acct, quietSince: since, updatedAt: Date.now() } });
+}
+
+function closeWhatsAppQuietCard(result: string): void {
+  try {
+    const ledger = hive.tasks() as { tasks?: HiveTask[] };
+    if ((Array.isArray(ledger?.tasks) ? ledger.tasks : []).some((t) => t?.id === 'whatsapp-quiet' && t.status !== 'done')) hive.patchTask('whatsapp-quiet', { status: 'done', result });
+  } catch (e) { console.error('[whatsapp] quiet card:', e); }
+}
+
 /** Customers wrote and nobody holds WhatsApp: one card for the owner until someone does. */
 function raiseNoWhatsAppHolderCard(count: number): void {
   try {
@@ -1419,6 +1449,7 @@ const whatsappService = new WhatsAppService({
   echo: (contact, at) => { mailApprovals.whatsappEcho(contact, at); },
   learnNumber: (e164) => { const acct = readConfig().whatsapp; if (acct && !acct.businessNumber) writeConfig({ whatsapp: { ...acct, businessNumber: e164, updatedAt: Date.now() } }); },
   markStatus: markWhatsAppStatus,
+  quiet: markWhatsAppQuiet,
   log: (line) => console.log(line)
 });
 
@@ -2704,6 +2735,73 @@ function ownerToast(title: string, body: string): void {
   try { if (Notification.isSupported()) new Notification({ title, body }).show(); }
   catch { /* unsupported platform */ }
 }
+
+// A notice whose click opens something is kept until clicked or closed: one
+// collected early loses its click (Electron).
+const liveNotices = new Set<Notification>();
+/** An app warning like ownerToast that opens something when clicked; on macOS
+ *  it also offers Open it (shown when the owner has alerts on for the app). */
+function openableNotice(title: string, body: string, onOpen: () => void): void {
+  if (!readConfig().notifications) return;
+  try {
+    if (!Notification.isSupported()) return;
+    const n = new Notification({ title, body, ...(process.platform === 'darwin' ? { actions: [{ type: 'button' as const, text: 'Open it' }] } : {}) });
+    const done = (): void => { liveNotices.delete(n); };
+    n.on('click', () => { done(); onOpen(); });
+    n.on('action', () => { done(); onOpen(); });
+    n.on('close', done);
+    liveNotices.add(n);
+    n.show();
+  } catch { /* unsupported platform */ }
+}
+
+/** Bring the window forward (a notice was clicked). */
+function showWindow(): void {
+  const w = mainWindow && !mainWindow.isDestroyed() ? mainWindow : [...allWindows].find((x) => !x.isDestroyed()) ?? null;
+  if (!w) return;
+  if (w.isMinimized()) w.restore();
+  w.show();
+  w.focus();
+}
+
+/** Bring the window forward with the business menu open. */
+function openBusinessMenu(): void {
+  showWindow();
+  try { liveWebContents()?.send('businessMenu:open'); } catch { /* window torn down */ }
+}
+
+// The closed business reminder (docs/designs/idle-business-reminder.md): it
+// gets the open office's board and schedules only, and opens a business the
+// way its row in the business menu does.
+const closedReminder = createClosedBusinessReminder({
+  store: {
+    openId: currentOfficeId,
+    // The check runs every 15 minutes: it never looks at a closed business's folder.
+    list: () => listBusinesses({ folders: false }),
+    offices: () => readStoredConfig().offices ?? {},
+    saveOffices: (offices) => { writeConfig({ offices }); },
+    waitsPath: (id) => businessDataPath(id, CLOSED_WAITS_FILE)
+  },
+  followUps: () => (hive.enabled() ? hive.followUpSnapshot() : null),
+  missions: () => { const m = readConfig().missions; return Array.isArray(m) ? m : null; },
+  standupId: OPS_STANDUP_MISSION.id,
+  notify: openableNotice,
+  openBusiness: (home) => {
+    showWindow();
+    // Only a business that is still closed and ready opens; one gone missing
+    // or back in setup since gets the business menu instead.
+    const row = listBusinesses().businesses.find((b) => b.home === home);
+    if (!row || row.state !== 'closed') { openBusinessMenu(); return; }
+    void changeHome({ newHome: home, mode: 'fresh' }).then((res) => { if (!res.ok) openBusinessMenu(); }).catch(() => openBusinessMenu());
+  },
+  openMenu: openBusinessMenu,
+  rowsChanged: () => {
+    for (const w of allWindows) {
+      if (w.isDestroyed() || w.webContents.isDestroyed()) continue;
+      w.webContents.send('businesses:changed');
+    }
+  }
+});
 
 // Members that started with something missing, kept for Michael's report card
 // on Ask me (src/shared/degradedNotices.ts): the desktop notification above is
@@ -4646,7 +4744,11 @@ ipcMain.handle('config:ensureHome', (_evt, path: unknown) => {
 // optionally MOVING the existing hive + palace and relaunching so every service
 // re-binds against the new root. mode: 'move' copies the data (old kept as a
 // safety net), 'fresh' just re-points and bootstraps an empty home.
-ipcMain.handle('config:changeHome', async (_evt, payload: unknown) => {
+ipcMain.handle('config:changeHome', (_evt, payload: unknown) => changeHome(payload));
+
+/** The switch's main side: the business menu's rows, Settings and a reminder's
+ *  Open it all go through here, so each does the same (OV4). */
+async function changeHome(payload: unknown): Promise<{ ok: boolean; error?: string; guard?: 'otherBusiness' | 'newBusiness'; closing?: boolean }> {
   const p = (payload ?? {}) as { newHome?: unknown; mode?: unknown };
   if (typeof p.newHome !== 'string' || !p.newHome) return { ok: false, error: 'invalid newHome' };
   const mode: 'move' | 'fresh' = p.mode === 'fresh' ? 'fresh' : 'move';
@@ -4709,7 +4811,7 @@ ipcMain.handle('config:changeHome', async (_evt, payload: unknown) => {
     }
   }
   return switchOffice(newHome, mode, oldHome);
-});
+}
 
 /** A switch waiting for closing time to finish (D10). */
 let pendingSwitch: { newHome: string; mode: 'move' | 'fresh'; oldHome: string | null } | null = null;
@@ -4719,7 +4821,12 @@ let pendingSwitch: { newHome: string; mode: 'move' | 'fresh'; oldHome: string | 
  *  this never returns; a failed copy keeps the open office running. */
 function switchOffice(newHome: string, mode: 'move' | 'fresh', oldHome: string | null): { ok: true } | { ok: false; error: string } {
   // "Closed since" in the business menu (DT1); a move is the same office going on.
-  if (mode === 'fresh') { try { noteOfficeClosed(); } catch (e) { console.error('[changeHome] note closed:', e); } }
+  if (mode === 'fresh') {
+    // What waits here, saved last for the reminder while it is closed; nothing
+    // this process hears after lands on any business (E4).
+    try { closedReminder.closeNow(); } catch (e) { console.error('[changeHome] closed reminder:', e); }
+    try { noteOfficeClosed(); } catch (e) { console.error('[changeHome] note closed:', e); }
+  }
   // Tear down everything bound to the OLD root before copying, so nothing writes
   // mid-copy — a live git commit into hive/.git would otherwise be copied as a
   // half-written object and corrupt the moved repo.
@@ -4864,7 +4971,11 @@ ipcMain.handle('address:suggest', async (_evt, typed: unknown, lang: unknown) =>
 });
 
 /** The business menu and Settings' Your businesses (DT1, DT2). */
-ipcMain.handle('office:list', () => listBusinesses());
+ipcMain.handle('office:list', () => closedReminder.decorate(listBusinesses()));
+// Remind me again for a closed business (idle-business-reminder.md, D5).
+ipcMain.handle('office:snoozeReminder', (evt, id: unknown, until: unknown) => (fromAppPage(evt) ? closedReminder.snooze(id, until) : false));
+// Needs you in the open window: saved for the reminder shown once it closes.
+ipcMain.handle('needsYou:report', (evt, r: unknown) => { if (fromAppPage(evt)) closedReminder.report(r); });
 ipcMain.handle('office:relocate', (_evt, id: unknown, path: unknown) =>
   typeof id === 'string' && typeof path === 'string' && path ? relocateBusiness(id, resolve(expandTilde(path))) : { ok: false, error: 'notFound' });
 // Add a business over the open one (DT3): its answers go to its own entry.
@@ -5368,6 +5479,7 @@ ipcMain.handle('whatsapp:remove', (evt) => {
   if (!fromAppPage(evt)) return { ok: false, affected: [] };
   const res = removeWhatsApp(whatsappAdmin);
   closeWhatsAppCard('WhatsApp was removed in Settings.');
+  closeWhatsAppQuietCard('WhatsApp was removed in Settings.');
   try { const ledger = hive.tasks() as { tasks?: HiveTask[] }; if ((ledger?.tasks ?? []).some((t) => t?.id === 'whatsapp-no-holder' && t.status !== 'done')) hive.patchTask('whatsapp-no-holder', { status: 'done', result: 'WhatsApp was removed in Settings.' }); } catch { /* best-effort */ }
   return res;
 });
@@ -6640,6 +6752,7 @@ ipcMain.handle('clipboard:saveImage', async () => {
  *  and the closing-time conclusion (after the god confirmed the floor saved). */
 function teardownAndQuit(): void {
   allowQuit = true;
+  try { closedReminder.closeNow(); } catch (e) { console.error('[quit] closed reminder:', e); }
   try { noteOfficeClosed(); } catch (e) { console.error('[quit] note closed:', e); }
   // Each teardown step is best-effort: a throw here (e.g. a dying child or a
   // half-torn-down socket) must never abort the quit or pop a crash dialog.
@@ -8004,6 +8117,8 @@ function onSystemResume(reason: string): void {
 }
 
 app.whenReady().then(() => {
+  // The closed business reminder: shortly after launch, then every 15 minutes.
+  closedReminder.start();
   // A file check cut short by a quit or crash leaves its settings folder, with
   // the checked text, in the temp folder (hiddenClaude.ts isolateConfig).
   sweepIsolatedLeftovers();
@@ -8068,7 +8183,7 @@ app.whenReady().then(() => {
   // re-arm the scheduler (catching up missed missions ONCE) + beats + keep-awake,
   // then health-check terminals. App-lifetime listeners — powerMonitor outlives
   // every window, so there is nothing to tear down on quit.
-  powerMonitor.on('resume', () => { try { pulseTelemetry.presence(0, false); } catch { /* best-effort */ } onSystemResume('resume'); });
+  powerMonitor.on('resume', () => { try { pulseTelemetry.presence(0, false); } catch { /* best-effort */ } onSystemResume('resume'); try { closedReminder.checkSoon(); } catch { /* next check */ } });
   powerMonitor.on('unlock-screen', () => onSystemResume('unlock-screen'));
   powerMonitor.on('suspend', () => { lastSuspendAt = Date.now(); console.log('[power] suspend — system sleeping'); for (const dog of bootWatchdogs.values()) dog.suspended(); try { pulseTelemetry.runningPause(officeStopped()); pulseTelemetry.presence(0, true); } catch { /* best-effort */ } });
   powerMonitor.on('lock-screen', () => { lastSuspendAt = Date.now(); console.log('[power] lock-screen'); });
@@ -8098,6 +8213,9 @@ app.on('before-quit', (e) => {
 // Every window loads the config once at start-up, so tell them all when a
 // setting is saved — a floor left out would keep showing what it opened with.
 onConfigWritten((config) => {
+  // A business added, removed, found again or snoozed, or a schedule changed:
+  // the closed business reminder looks again (one check for a burst).
+  try { closedReminder.checkSoon(); } catch { /* next check */ }
   for (const w of allWindows) {
     if (w.isDestroyed() || w.webContents.isDestroyed()) continue;
     w.webContents.send('config:changed', config);
