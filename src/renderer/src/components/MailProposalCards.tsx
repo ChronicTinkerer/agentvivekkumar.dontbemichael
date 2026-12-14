@@ -202,9 +202,7 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f }: { p: MailPro
                       <Icon name="x" size={0.75} />
                     </button>
                   </div>
-                  {/* One line: a {line} is often a link with no spaces to wrap at.
-                      The full text is in the tooltip and in the email preview. */}
-                  {person.line && <span dir="auto" title={person.line} style={{ minWidth: 0, fontSize: 11, lineHeight: '15px', color: 'var(--cth-ink-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{person.line}</span>}
+                  {/* No {line} here: the preview below shows each person's email filled in. */}
                   {/* Warnings are coral lines, never a tint (house pattern). */}
                   {also !== undefined && <span role="note" style={{ fontSize: 11, lineHeight: '15px', color: 'var(--cth-coral-text)' }}>⚠ {t('askMe.mailPersonOverlap', { subject: isolate(also) })}</span>}
                   {before.has(person.email.toLowerCase()) && <span role="note" style={{ fontSize: 11, lineHeight: '15px', color: 'var(--cth-coral-text)' }}>⚠ {t('askMe.mailPersonRemovedBefore')}</span>}
