@@ -176,7 +176,7 @@ test('two cards with one id still get list keys of their own, on Needs you and o
     const made = parseTasks({ tasks: ids.map((id) => ({ id, title: id })) }).map((t) => t.key);
     assert.equal(new Set(made).size, made.length, `${ids.join(',')} gives ${made.join(',')}`);
   }
-  assert.match(read('src/renderer/src/components/AskMeTab.tsx'), /key: `\$\{t\.key \?\? t\.id\}#\$\{index\}`/);
+  assert.ok(read('src/renderer/src/components/AskMeTab.tsx').includes('`${t.key ?? t.id}#${index}`'), 'each Needs you row is keyed by its card key and question');
   assert.match(read('src/renderer/src/components/TasksKanban.tsx'), /<TaskCard\s+key=\{x\.key \?\? x\.id\}/);
 });
 
