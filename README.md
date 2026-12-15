@@ -43,9 +43,9 @@ runs on your computer.
 > brings you only the calls that need you.
 
 > [!TIP]
-> **New in 0.6.1: a business left closed reminds you what waits in it.** With more than one
-> business, a closed one shows its waiting items on the business button and sends a notice every
-> 4 hours, and a WhatsApp number quiet for a week asks you to check its link.
+> **New in 0.6.2: when a lead becomes a customer, Customer Support takes them over.** Michael routes
+> each part of a message by where the person stands, and closing time no longer waits on a team
+> member stuck on a prompt.
 
 ## Contents
 

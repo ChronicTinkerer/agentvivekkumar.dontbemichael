@@ -6072,7 +6072,7 @@ function recordOwnerAnswerKeys(keys: string[]): void {
   writeConfig({ ownerAnswerKeys: [...new Set([...prior, ...keys])].slice(-OWNER_ANSWER_KEYS_MAX) });
 }
 
-ipcMain.handle('hive:patchTask', (_evt, id: unknown, patch: unknown, index: unknown) => {
+ipcMain.handle('hive:patchTask', (_evt, id: unknown, patch: unknown, index: unknown, nthArg: unknown) => {
   if (typeof id !== 'string' || !id || !patch || typeof patch !== 'object' || Array.isArray(patch)) {
     return { ok: false, error: 'invalid task patch' };
   }
@@ -6089,14 +6089,22 @@ ipcMain.handle('hive:patchTask', (_evt, id: unknown, patch: unknown, index: unkn
   const qa = (patch as { humanQA?: unknown }).humanQA;
   if (!Array.isArray(qa)) return { ok: false, landed: false, error: 'no Ask me answers in the patch' };
   if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) return { ok: false, landed: false, error: 'no question picked for the answer' };
+  // Two cards can share an id until Michael splits them: the answer goes to
+  // the one it was given on, never the first with that id (ship review, 2026-12-15).
+  const shown = typeof nthArg === 'number' && Number.isInteger(nthArg) && nthArg > 0 ? nthArg : 0;
   const ledger = hive.tasks() as { tasks?: HiveTask[] };
-  const onDisk = (Array.isArray(ledger?.tasks) ? ledger.tasks : []).find((t) => t?.id === id)?.humanQA ?? [];
+  // The window counts cards as the owner sees them, without Triage (ownerLedger):
+  // count the same way, then find that card among all with the id.
+  const sameId = (Array.isArray(ledger?.tasks) ? ledger.tasks : []).filter((t) => t?.id === id);
+  const nth = sameId.indexOf(sameId.filter((t) => t?.status !== 'triage')[shown] as HiveTask);
+  if (nth < 0) return { ok: false, landed: false, error: 'that card is not on the board any more' };
+  const onDisk = sameId[nth]?.humanQA ?? [];
   // The renderer's list is a few seconds old, so it only adds answers to
   // questions still open on disk: a newer ask, a changed question or a
   // withdrawal written since all stand (askMeRouting.ts mergeHumanQA).
   const { humanQA, added } = mergeHumanQA(onDisk, qa, index);
   if (!added.length) return { ok: true, landed: false };
-  const ok = hive.patchTask(id, { humanQA: humanQA as HiveTask['humanQA'] });
+  const ok = hive.patchTask(id, { humanQA: humanQA as HiveTask['humanQA'] }, nth);
   const keys = answerKeysOf(id, added.map((i) => humanQA[i]));
   if (ok && keys.length) { recordOwnerAnswerKeys(keys); ownerAnswerRetry.answered(Date.now()); }
   return { ok, landed: ok };
@@ -6820,9 +6828,13 @@ const closingTime = new ClosingTimeController(
   control,
   // A member that isn't reporting has its mail held: closing time can't reach
   // it, so it is shown apart and not waited on (owner, 2026-10-17).
-  (agentId) => mailFor(silentWatch?.episode(agentId)) === 'hold'
+  (agentId) => mailFor(silentWatch?.episode(agentId)) === 'hold',
+  // A member stuck on a prompt only a person could answer can't confirm
+  // either: shown apart and not waited on (2026-12-14).
+  (agentId) => hookServer.isStuck(agentId)
 );
 closingTimeRef = closingTime;
+hookServer.onStuckChange = (agentId) => closingTime.refresh(agentId);
 hive.setRoutedObserver((msg, targets) => closingTime.onRouted(msg, targets));
 // A dev build quits instead of reopening, so the dialog must not say "Reopening".
 ipcMain.handle('app:startClosingTime', (_evt, opts?: { relaunch?: boolean }) =>

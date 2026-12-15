@@ -1,3 +1,3 @@
-- **A business left closed reminds you what waits in it.**
-- A WhatsApp number quiet for a week asks you to check its link.
-- A stopped Michael whose engine crashed says so.
+- **When a lead becomes a customer, Customer Support takes them over.**
+- Closing time no longer waits on a team member stuck on a prompt.
+- Two cards that share an id on the board stay apart.

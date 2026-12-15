@@ -202,7 +202,7 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f }: { p: MailPro
                       <Icon name="x" size={0.75} />
                     </button>
                   </div>
-                  {person.line && <span dir="auto" style={{ fontSize: 11, lineHeight: '15px', color: 'var(--cth-ink-2)' }}>{person.line}</span>}
+                  {/* No {line} here: the preview below shows each person's email filled in. */}
                   {/* Warnings are coral lines, never a tint (house pattern). */}
                   {also !== undefined && <span role="note" style={{ fontSize: 11, lineHeight: '15px', color: 'var(--cth-coral-text)' }}>⚠ {t('askMe.mailPersonOverlap', { subject: isolate(also) })}</span>}
                   {before.has(person.email.toLowerCase()) && <span role="note" style={{ fontSize: 11, lineHeight: '15px', color: 'var(--cth-coral-text)' }}>⚠ {t('askMe.mailPersonRemovedBefore')}</span>}

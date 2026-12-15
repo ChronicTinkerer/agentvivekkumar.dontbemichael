@@ -345,6 +345,20 @@ export function restoredDoneNote(task: { id: string; title?: string }): { subjec
   };
 }
 
+/** Two or more cards share one id (cardGuards.ts): the board, Needs you and
+ *  every answer find a card by its id, so Michael gives the newer one its own. */
+export function duplicateIdNote(id: string, cards: ReadonlyArray<{ title?: string; status?: string }>): { subject: string; body: string } {
+  const shown = cards.slice(0, 5).map((c) => `- "${cardText(c.title || '(no title)')}"${c.status ? ` (${ownValue(STATUS_WORDS, c.status) ?? cardText(c.status, 20)})` : ''}`);
+  return {
+    subject: `CARDS SHARE AN ID: ${cardText(id, 60)}`,
+    body: [
+      `${cards.length} cards in tasks.json have the id ${cardText(id, 60)}:`,
+      ...shown,
+      'Every card needs an id no other card has, a Done one included: the board, Needs you and the owner\'s answers find a card by its id. Keep the older card as it was, give the newer one a new id, and move its question there if it has one. Never reuse an old card\'s id for new work, even when it is about the same thing.'
+    ].join('\n')
+  };
+}
+
 /** The app moved a card back out of Triage: Triage is only the way a new card
  *  comes in. */
 export function untriagedNote(task: { id: string; title?: string }, to: string): { subject: string; body: string } {

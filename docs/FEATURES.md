@@ -1,6 +1,6 @@
 # Don't Be Michael: features and changes
 
-Everything the app does today, and every release that got it here (0.0.1 to 0.6.1). Part 1 is
+Everything the app does today, and every release that got it here (0.0.1 to 0.6.2). Part 1 is
 written to be lifted onto the GitHub page and the website as it is; Part 2 is the full list, release
 by release.
 
@@ -41,7 +41,9 @@ moving, and brings you only the decisions that need you.
   on their own lines, a dated timeline with the newest event on top, and the options when
   there are several ways forward. Emails in it open as chips.
 - A prospect goes to Sales; with no Sales, to Marketing. Customer Support gets them only when
-  its job says so.
+  its job says so. Once they buy, book, sign or start using what you offer, Michael hands them to
+  whoever looks after customers, and Sales or Marketing keeps only what is still about winning
+  them. Your business dictionary can say what counts as a customer.
 - A To do card shows when its next step is due, in your local time, and its person is reminded
   then, even after the app was closed.
 - A question stays on Ask me until you answer it, Michael withdraws it, or you delete the team
@@ -304,7 +306,8 @@ moving, and brings you only the decisions that need you.
   its card, which sends it back for the first free times from now.
 - A team member stuck on a prompt only a person could answer is restarted by the app, never
   handed to you for a 1:1. If the restart does not take, or it happens again within half an
-  hour, Michael moves their work to a teammate and tells you once.
+  hour, Michael moves their work to a teammate and tells you once, and closing time does not wait
+  on them.
 - One team member on the internet: Pete, the Research team member, is the only one who opens web
   pages or searches, in every office. A trust layer checks every message to Pete against the kinds
   of data you keep private and cleans Pete's answers. Pete is off until you turn them on, and sees
@@ -421,6 +424,25 @@ moving, and brings you only the decisions that need you.
   as a picture, and a part you select pastes as clean as the whole, in light or dark mode.
 
 ## Part 2: Every change, release by release
+
+### 0.6.2 (2026-12-14)
+- Michael routes each part of a message by where the person stands, not by who has their open card:
+  someone who has bought, booked, signed or started using what you offer goes to whoever looks after
+  customers, with no hold, and Marketing keeps only what is still about winning them. The business
+  dictionary can define a customer. Team members tell Michael of a change once and hand nothing on
+  themselves, and name the work, not a role the team lacks.
+- A routing decision Michael keeps in his memory about a member's standing work raises one Job
+  change card, once per note; a duty about prospects is worded with its end.
+- Closing time does not wait on a member stuck on a prompt only a person could answer; the closing
+  bar lists them as not waited on, and Michael is told whom he is not waiting for. A stuck member
+  that gets going again is waited on after all.
+- Two cards sharing an id stay apart: Needs you and the Tasks board show each one, an answer lands
+  on the card it was given on, moves and closes wait until Michael splits them (he is told once),
+  and an older Done card is never reopened or lost. The stuck notice asks for a new card.
+- Email pictures refuse IPv4 mapped addresses written in hex and other forms that point at this
+  computer or the local network.
+- What waits in a closed business goes under its name in the business menu and in Your businesses.
+- A group email's people list shows who each person is, and a person's line stays on one line.
 
 ### 0.6.1 (2026-12-13)
 - With more than one business, one left closed 4 hours shows what waits in it on the business
