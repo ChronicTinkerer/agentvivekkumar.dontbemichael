@@ -708,6 +708,10 @@ test('a team member stuck on a prompt is shown apart, not waited on, and Michael
   assert.doesNotMatch(told()[0].body, /[–—]| - /, 'no dashes in what Michael reads');
   const allIn = () => f.sent.filter((m) => m.to === 'god' && m.subject === 'Closing time: everyone has confirmed');
   assert.equal(allIn().length, 1, 'Michael hears the rest are in, so he closes');
+  // The stuck member is named as not waited on, never counted as confirmed (ship review, 2026-12-15).
+  assert.match(allIn()[0].body, /^Every team member the app waits on has sent CLOSING-TIME-ACK: [^\n]+\. Their notes are in your inbox[^\n]*\. Not waited on, as you were told: Nick \(nick\)\./);
+  assert.doesNotMatch(allIn()[0].body.match(/CLOSING-TIME-ACK: ([^.]+)\./)[1], /Nick/, 'Nick is not among those who confirmed');
+  assert.doesNotMatch(allIn()[0].body, /nobody|[–—]| - /);
   f.ct.refresh('nick');
   assert.equal(told().length, 1, 'once');
   // Going again before closing ends: waited on after all.
@@ -744,6 +748,61 @@ test('a stuck member going again after Michael heard everyone confirmed stops th
   assert.match(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src/main/closingTime.ts'), 'utf8'), /if \(!this\.active \|\| this\.concluded \|\| left <= 0 \|\| this\.pendingIds\(\)\.length > 0\) return;/);
 });
 
+test('a member back after Michael heard everyone confirmed is waited on, and he hears everyone confirmed afresh once it confirms', (t) => {
+  // Value: protects=Michael closes only once a member back mid close saved its work; fails_when=revive or the reporting again step leaves the all in note marked sent, so no new "everyone has confirmed" comes after the member confirms; why_new=only the stuck path's reset was tested; seam=none
+  const allIn = (f) => f.sent.filter((m) => m.to === 'god' && m.subject === 'Closing time: everyone has confirmed');
+  // A terminal that ended comes back (revive).
+  const f = floor({ t });
+  f.ct.start();
+  f.setLive(['god', 'pam']);
+  f.ct.refresh('dwight');
+  f.route('pam', 'CLOSING-TIME-ACK');
+  assert.equal(allIn(f).length, 1, 'Dwight ended, so everyone left confirmed');
+  f.setLive(['god', 'pam', 'dwight']);
+  f.ct.revive('dwight');
+  assert.deepEqual(last(f.events).waiting, ['dwight']);
+  f.route('dwight', 'CLOSING-TIME-ACK');
+  assert.equal(allIn(f).length, 2, 'told afresh after the revived member confirmed');
+  assert.match(allIn(f)[1].body, /Pam \(pam\), Dwight \(dwight\)/);
+  // A member that was not reporting reports again.
+  const quiet = new Set(['dwight']);
+  const g = floor({ t, silent: quiet });
+  g.ct.start();
+  g.route('pam', 'CLOSING-TIME-ACK');
+  assert.equal(allIn(g).length, 1);
+  quiet.delete('dwight');
+  g.ct.refresh('dwight');
+  assert.deepEqual(last(g.events).waiting, ['dwight']);
+  g.route('dwight', 'CLOSING-TIME-ACK');
+  assert.equal(allIn(g).length, 2, 'told afresh after the member reporting again confirmed');
+});
+
+test('a stuck note to Michael that fails is tried again, and a member both quiet and stuck is shown once, as not reporting', (t) => {
+  // Value: protects=Michael hears once that a stuck member will not confirm, and each member has one row; fails_when=the member is marked told before the note went out, a quiet and stuck member is listed or told twice, or a throwing stuck check breaks closing; why_new=no stuck test fails a send or overlaps the quiet check; seam=none
+  const f = floor({ t, stuck: new Set(['dwight']) });
+  f.failSend((m) => m.subject === 'Closing time: Dwight is stuck');
+  f.ct.start();
+  const told = () => f.sent.filter((m) => m.subject === 'Closing time: Dwight is stuck').length;
+  assert.equal(told(), 0);
+  assert.deepEqual(last(f.events).stuck, ['dwight'], 'shown apart even before Michael heard');
+  f.failSend(null);
+  f.ct.refresh();
+  assert.equal(told(), 1, 'tried again on the next update');
+  f.ct.refresh();
+  assert.equal(told(), 1, 'then once');
+  // Both not reporting and stuck: one row, one note, as not reporting.
+  const g = floor({ t, silent: new Set(['dwight']), stuck: new Set(['dwight']) });
+  g.ct.start();
+  const ev = last(g.events);
+  assert.deepEqual([ev.waiting, ev.notReporting, ev.stuck], [['pam'], ['dwight'], []]);
+  assert.equal(g.sent.filter((m) => /Dwight is stuck/.test(m.subject)).length, 0);
+  assert.equal(g.sent.filter((m) => /Dwight isn't reporting/.test(m.subject)).length, 1);
+  // A stuck check that throws counts as not stuck: waited on as usual.
+  const h = floor({ t, stuck: { has: () => { throw new Error('hooks gone'); } } });
+  assert.deepEqual(h.ct.start(), { ok: true });
+  assert.deepEqual([last(h.events).waiting, last(h.events).stuck], [['pam', 'dwight'], []]);
+});
+
 test('main wires the stuck check into closing time and refreshes it when a member gets stuck or going', () => {
   // Value: protects=the live app passes hooks' stuck state to closing time and wakes it on a change; fails_when=the callback or the refresh is dropped, so closing waits on a stuck member again; why_new=2026-12-14; seam=source pins (main wiring) and HookServer isStuck
   const fs = require('node:fs');
@@ -754,6 +813,9 @@ test('main wires the stuck check into closing time and refreshes it when a membe
   assert.match(main, /hookServer\.onStuckChange = \(agentId\) => closingTime\.refresh\(agentId\);/);
   const bar = read('src/renderer/src/components/ClosingTimeBar.tsx');
   assert.match(bar, /\{stuck\.map\(\(id\) => \([\s\S]{0,200}t\('closingTime\.stuck'\)/);
+  // Value (extension): protects=the count that opens the list shows with only stuck members left; fails_when=the count leaves stuck members out, so the bar hides who it is not waiting on; why_new=only the rows were pinned; seam=none
+  assert.match(bar, /const silent = \(c\?\.notReporting\?\.length \?\? 0\) \+ \(c\?\.stuck\?\.length \?\? 0\);/);
+  assert.match(bar, /\.\.\.\(closing\.stuck \?\? \[\]\)/, 'stuck members are looked up for their names');
 });
 
 test('the closing bar lists members that are not reporting, and its count opens the list', () => {
@@ -770,7 +832,7 @@ test('the closing bar lists members that are not reporting, and its count opens 
   assert.match(main, /try \{ closingTimeRef\?\.refresh\(\); \}/);
   for (const loc of ['en']) {
     const l = JSON.parse(read(`src/renderer/src/i18n/locales/${loc}.json`));
-    for (const v of [l.closingTime.notReporting, l.closingBar.notReporting, l.closingBar.notWaited, l.closingTime.stuck]) {
+    for (const v of [l.closingTime.notReporting, l.closingBar.notWaited, l.closingTime.stuck]) {
       assert.equal(typeof v, 'string', loc);
       assert.doesNotMatch(v, /[–—]| - /, loc);
     }

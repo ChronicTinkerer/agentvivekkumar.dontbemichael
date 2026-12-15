@@ -630,7 +630,12 @@ export class ClosingTimeController {
     const reg = this.hive.registry();
     if (this.pendingIds(reg).length > 0) return;
     this.toldAllIn = true;
-    const names = [...this.acked].map((id) => `${reg.agents[id]?.name ?? id} (${id})`).join(', ') || 'nobody';
+    const nameOf = (id: string): string => `${reg.agents[id]?.name ?? id} (${id})`;
+    const names = [...this.acked].map(nameOf).join(', ');
+    // Members not waited on (stuck, or not reporting) are named as such, never
+    // counted as confirmed (ship review, 2026-12-15).
+    const skipped = [...this.stuckIds(reg), ...this.silentIds(reg)].map(nameOf).join(', ');
+    const confirmed = names ? `Every team member the app waits on has sent CLOSING-TIME-ACK: ${names}.` : 'No team member has a CLOSING-TIME-ACK to send.';
     const note = (again: boolean): void => {
       try {
         this.hive.send({
@@ -638,7 +643,7 @@ export class ClosingTimeController {
           act: 'inform',
           subject: again ? 'Closing time: everyone has confirmed (again)' : 'Closing time: everyone has confirmed',
           body: [
-            `Every team member has sent CLOSING-TIME-ACK: ${names}. Their notes are in your inbox, or in inbox/.done if you moved them there.`,
+            `${confirmed}${names ? ' Their notes are in your inbox, or in inbox/.done if you moved them there.' : ''}${skipped ? ` Not waited on, as you were told: ${skipped}.` : ''}`,
             'Do not wait for anything more: update tasks.json and board.md now, then send CLOSING-TIME-COMPLETE ("to": "human").'
           ].join('\n')
         }, 'human');

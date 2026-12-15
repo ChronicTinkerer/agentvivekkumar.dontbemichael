@@ -2007,7 +2007,6 @@
     "starting": "Starting closing time…",
     "left": "{{count}} still working",
     "leftPlural": "{{count}} still working",
-    "notReporting": "{{count}} not reporting",
     "notWaited": "{{count}} not waited on",
     "hideWho": "Hide who",
     "confirmForce": "Quit without waiting? Unsaved work is lost.",

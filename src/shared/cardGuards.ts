@@ -169,7 +169,10 @@ export function guardCards(raw: unknown[], before: GuardState, at = new Date().t
       return { ...t, ...fixes[t.id] };
     }
     const placed = placedOf(t.id, before.placed[t.id]);
-    if (t.status === 'triage' && placed) {
+    // Just split, and the card in Triage is not the one last placed: it is a
+    // new filing, not a card moved back (ship review, 2026-12-15).
+    const splitOff = !!placed && !!before.shared?.includes(t.id) && !sameCard(placed as GuardCard, t);
+    if (t.status === 'triage' && placed && !splitOff) {
       untriaged.push({ card: t, to: placed.status });
       fixes[t.id] = { ...placed };
       return { ...t, ...fixes[t.id] };
@@ -304,8 +307,13 @@ export function waitingChecks(
   const due: WaitingDue[] = [];
   const overdue: Array<{ card: GuardCard; clock: WaitingClock }> = [];
   const waiting: Record<string, WaitingClock> = {};
+  // An id two cards share keeps its clock as it was until Michael splits them:
+  // one clock can't follow two cards (ship review, 2026-12-15).
+  const seen = new Map<string, number>();
+  for (const t of tasks) if (isCard(t)) seen.set(t.id, (seen.get(t.id) ?? 0) + 1);
   for (const t of tasks) {
     if (!isCard(t) || t.status !== 'waiting') continue;
+    if ((seen.get(t.id) ?? 0) > 1) { if (clocks[t.id]) waiting[t.id] = clocks[t.id]; continue; }
     const was = clocks[t.id];
     const nextAt = isNextAt(t.nextAt) ? t.nextAt : undefined;
     let clock: WaitingClock;

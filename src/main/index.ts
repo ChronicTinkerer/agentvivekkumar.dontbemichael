@@ -6091,9 +6091,14 @@ ipcMain.handle('hive:patchTask', (_evt, id: unknown, patch: unknown, index: unkn
   if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) return { ok: false, landed: false, error: 'no question picked for the answer' };
   // Two cards can share an id until Michael splits them: the answer goes to
   // the one it was given on, never the first with that id (ship review, 2026-12-15).
-  const nth = typeof nthArg === 'number' && Number.isInteger(nthArg) && nthArg > 0 ? nthArg : 0;
+  const shown = typeof nthArg === 'number' && Number.isInteger(nthArg) && nthArg > 0 ? nthArg : 0;
   const ledger = hive.tasks() as { tasks?: HiveTask[] };
-  const onDisk = (Array.isArray(ledger?.tasks) ? ledger.tasks : []).filter((t) => t?.id === id)[nth]?.humanQA ?? [];
+  // The window counts cards as the owner sees them, without Triage (ownerLedger):
+  // count the same way, then find that card among all with the id.
+  const sameId = (Array.isArray(ledger?.tasks) ? ledger.tasks : []).filter((t) => t?.id === id);
+  const nth = sameId.indexOf(sameId.filter((t) => t?.status !== 'triage')[shown] as HiveTask);
+  if (nth < 0) return { ok: false, landed: false, error: 'that card is not on the board any more' };
+  const onDisk = sameId[nth]?.humanQA ?? [];
   // The renderer's list is a few seconds old, so it only adds answers to
   // questions still open on disk: a newer ask, a changed question or a
   // withdrawal written since all stand (askMeRouting.ts mergeHumanQA).

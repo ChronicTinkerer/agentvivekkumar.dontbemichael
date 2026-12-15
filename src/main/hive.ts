@@ -856,6 +856,13 @@ export function claudePromptArgs(prompt: string, promptFile: string | null): str
   return promptFile ? ['--append-system-prompt-file', promptFile] : ['--append-system-prompt', prompt];
 }
 
+/** Whether two cards or more share this id (Michael writes the board by hand). */
+function sharedCardId(tasks: Array<{ id?: string } | null | undefined>, id: string): boolean {
+  let n = 0;
+  for (const t of tasks) if (t?.id === id && ++n > 1) return true;
+  return false;
+}
+
 export class HiveManager {
   /** Each agent's hook secret for its current start (issue #61), in memory
    *  only: never written to the hive or any file. A new start replaces it, so
@@ -4467,13 +4474,17 @@ export class HiveManager {
    *  cards and fields.
    *  The app closing a card (a mailbox fixed) withdraws its
    *  open questions, so none is left on Ask me for good. */
-  patchTask(id: string, patch: Partial<Omit<HiveTask, 'id'>>, nth = 0): boolean {
+  patchTask(id: string, patch: Partial<Omit<HiveTask, 'id'>>, nth?: number): boolean {
     const ledger = this.readLedger();
     if (!ledger) return false;
     const tasks = ledger.tasks as HiveTask[];
     // `nth`: which card with this id, from 0 in board order. Two cards can
-    // share an id until Michael splits them, and an answer belongs to its own.
-    const index = tasks.map((task, i) => (task?.id === id ? i : -1)).filter((i) => i >= 0)[nth] ?? -1;
+    // share an id until Michael splits them (he is told), and a change belongs
+    // to its own card: without `nth` a shared id changes nothing, never the
+    // first card by chance (ship review, 2026-12-15).
+    const matches = tasks.map((task, i) => (task?.id === id ? i : -1)).filter((i) => i >= 0);
+    if (nth === undefined && matches.length > 1) { console.warn(`[hive] card id ${id} is on ${matches.length} cards: not changed until Michael splits them`); return false; }
+    const index = matches[nth ?? 0] ?? -1;
     if (index < 0) return false;
     const next = tasks.slice();
     if (patch.status === 'done' && !('humanQA' in patch) && tasks[index].status !== 'done') {
@@ -4503,7 +4514,11 @@ export class HiveManager {
     // other who the card waits on.
     if (status === 'blocked' || status === 'waiting') return false;
     const ledger = this.tasks() as { tasks?: HiveTask[] };
-    const card = (Array.isArray(ledger?.tasks) ? ledger.tasks : []).find((t) => t?.id === id);
+    const all = Array.isArray(ledger?.tasks) ? ledger.tasks : [];
+    // An id two cards share names neither for sure: nothing moves until
+    // Michael splits them (he is told), or the old Done card is the one reopened.
+    if (sharedCardId(all, id)) return false;
+    const card = all.find((t) => t?.id === id);
     // A card in triage is Michael's until he releases it; the owner never sees it.
     if (!card || card.status === 'triage') return false;
     if (status === 'done') {
@@ -4536,7 +4551,9 @@ export class HiveManager {
    *  (D2). The Tasks view dismiss lands here. */
   ownerCloseTask(id: string, reason?: string): boolean {
     const ledger = this.tasks() as { tasks?: HiveTask[] };
-    const card = (Array.isArray(ledger?.tasks) ? ledger.tasks : []).find((t) => t?.id === id);
+    const all = Array.isArray(ledger?.tasks) ? ledger.tasks : [];
+    if (sharedCardId(all, id)) return false;
+    const card = all.find((t) => t?.id === id);
     // A card in triage is Michael's until he releases it; the owner never sees it.
     if (!card || card.status === 'triage') return false;
     const now = new Date().toISOString();
@@ -4567,14 +4584,18 @@ export class HiveManager {
     const now = new Date().toISOString();
     let withdrawn = 0;
     const theirs: HiveTask[] = [];
+    // Which card with its id each one is: two cards can share an id.
+    const seen = new Map<string, number>();
     for (const t of tasks) {
       if (!t?.id) continue;
+      const nth = seen.get(t.id) ?? 0;
+      seen.set(t.id, nth + 1);
       // Who raised an ask: the same rule as openQuestionsRaisedBy.
       // A job change ask is about a member, raised by Michael: it goes with them too (M9).
       const mine = openAskIndexes(t.humanQA).filter((i) => (t.humanQA![i].raisedBy ?? t.assignee) === id || jobChangeAsk(t.humanQA![i] as Parameters<typeof jobChangeAsk>[0])?.member === id);
       if (mine.length) {
         const humanQA = t.humanQA!.map((e, i) => (mine.includes(i) ? { ...e, dismissedAt: now, dismissedBy: 'member-deleted' as const } : e));
-        if (this.patchTask(t.id, { humanQA })) withdrawn += mine.length;
+        if (this.patchTask(t.id, { humanQA }, nth)) withdrawn += mine.length;
       }
       if (t.status !== 'done' && (t.assignee === id || mine.length)) theirs.push(t);
     }

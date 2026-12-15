@@ -689,9 +689,57 @@ test('an owner answer lands on the card it was given on when two cards share an 
   assert.equal(hive.patchTask('d', { status: 'doing' }, 2), false, 'no third card: nothing patched');
   const { parseTasks } = loadTs('src/renderer/src/components/hiveTasks.ts');
   assert.deepEqual(parseTasks({ tasks: [{ id: 'd' }, { id: 'd' }] }).map((x) => x.nth), [undefined, 1]);
-  assert.match(read('src/main/index.ts'), /\.filter\(\(t\) => t\?\.id === id\)\[nth\]\?\.humanQA \?\? \[\];[\s\S]{0,400}hive\.patchTask\(id, \{ humanQA: humanQA as HiveTask\['humanQA'\] \}, nth\)/);
+  // The window counts cards without Triage (ownerLedger), so main does too.
+  assert.match(read('src/main/index.ts'), /const nth = sameId\.indexOf\(sameId\.filter\(\(t\) => t\?\.status !== 'triage'\)\[shown\] as HiveTask\);[\s\S]{0,600}hive\.patchTask\(id, \{ humanQA: humanQA as HiveTask\['humanQA'\] \}, nth\)/);
   assert.match(read('src/preload/index.ts'), /ipcRenderer\.invoke\('hive:patchTask', id, patch, index, nth\)/);
   const askMe = read('src/renderer/src/components/AskMeTab.tsx');
   assert.match(askMe, /if \(\(t\.key \?\? t\.id\) !== \(task\.key \?\? task\.id\)\) return t;/);
   assert.match(askMe, /window\.cth\.hivePatchTask\(task\.id, \{ humanQA: updated\.humanQA \}, index, task\.nth \?\? 0\)/);
+});
+
+test('while two cards share an id, nothing changes either by id alone: owner moves and closes, Got it, a member delete', async (t) => {
+  // Value: protects=the old Done card and the new card's asks while Michael splits a shared id; fails_when=an owner move, close or id only patch acts on the first card with the id (reopening the Done card, wiping its result), or a member delete withdraws on the wrong card; why_new=ship review 2026-12-15, only answers carried nth; seam=none
+  const { hive } = await officeWith(t, 'md-dup-move-');
+  await hive.ensureAgent({ id: 'nick', name: 'Nick', provider: 'claude', cwd: hive.root() });
+  const old = card('d', { status: 'done', result: 'ok', humanQA: [{ q: 'Old?', a: 'Yes' }] });
+  const fresh = card('d', { title: 'Newer', status: 'blocked', createdAt: '2026-12-15T09:30:00Z', humanQA: [{ q: 'New?', raisedBy: 'nick' }] });
+  hive.writeTasks([old, fresh]);
+  const before = JSON.stringify(hive.tasks().tasks);
+  assert.equal(hive.ownerMoveTask('d', 'todo', 'done by mistake'), false, 'no move: the Done card is never the one reopened');
+  assert.equal(hive.ownerMoveTask('d', 'done'), false, 'no silent "done" either');
+  assert.equal(hive.ownerCloseTask('d'), false);
+  assert.equal(hive.patchTask('d', { status: 'doing' }), false, 'an id only change touches neither card');
+  assert.equal(JSON.stringify(hive.tasks().tasks), before, 'both cards as written');
+  assert.deepEqual(hive.memberDeleted('nick').withdrawn, 1);
+  const [first, second] = hive.tasks().tasks;
+  assert.deepEqual(first.humanQA, [{ q: 'Old?', a: 'Yes' }], 'the older card keeps its history');
+  assert.equal(second.humanQA[0].dismissedBy, 'member-deleted', 'the ask is withdrawn on its own card');
+  // One card with the id: everything works as before.
+  hive.writeTasks([card('e', { status: 'doing' })]);
+  assert.equal(hive.ownerCloseTask('e'), true);
+});
+
+test('a split never pulls a new card out of Triage as the old one, and a shared id keeps its waiting clock', () => {
+  // Value: protects=a new filing under a split id stays in Triage, and a check back is not reset each tick; fails_when=the untriage fix copies the older placed card over the new one, or waitingChecks lets two cards with one id overwrite one clock; why_new=ship review 2026-12-15 (both probed); seam=guardCards and waitingChecks
+  const { guardCards, waitingChecks, emptyGuardState } = loadTs('src/shared/cardGuards.ts');
+  const older = card('t', { title: 'Older', status: 'doing', createdAt: '2026-12-01T09:00:00Z' });
+  const filed = card('t', { title: 'New filing', status: 'triage', createdAt: '2026-12-15T09:30:00Z' });
+  let st = guardCards([older], emptyGuardState('x')).state;
+  st = guardCards([older, filed], st).state;
+  assert.ok(st.shared.includes('t'));
+  // Michael gives the older card its own id: the filing stays where it is.
+  const split = guardCards([{ ...older, id: 't-old' }, filed], st);
+  assert.equal(split.fixes.t, undefined, 'the new filing is not turned into the older card');
+  // The same card moved back into Triage is still put back.
+  st = guardCards([older], emptyGuardState('x')).state;
+  assert.equal(guardCards([{ ...older, status: 'triage' }], st).fixes.t.status, 'doing');
+  const now = Date.parse('2026-12-15T10:00:00Z');
+  const w1 = card('w', { status: 'waiting', waitingOn: 'a', nextAt: '2026-12-16T09:00:00Z' });
+  const w2 = card('w', { status: 'waiting', waitingOn: 'b', nextAt: '2026-12-18T09:00:00Z', createdAt: '2026-12-15T09:30:00Z' });
+  const clock = waitingChecks([w1], {}, now).waiting.w;
+  for (let i = 0; i < 3; i++) {
+    const r = waitingChecks([w1, w2], { w: clock }, now + i * 60_000);
+    assert.deepEqual(r.waiting.w, clock, 'the clock stays as it was while the id is shared');
+    assert.equal(r.due.length, 0);
+  }
 });
