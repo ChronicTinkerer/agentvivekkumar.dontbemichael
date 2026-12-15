@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format is based on
 
 Don't Be Michael keeps its own version line, starting at 0.0.1.
 
+## [0.6.2] (2026-12-14)
+
+### Changed
+- **When a lead becomes a customer, Customer Support takes them over.** Michael now routes each part of a message by where the person stands, not by who has their open card: someone who has bought, booked, signed or started using what you offer goes to whoever looks after customers, with no hold, and Marketing keeps only what is still about winning them. Your business dictionary can say what counts as a customer. Each change is noted on the cards involved.
+- **A routing decision Michael keeps in his memory becomes a job change card.** When a member keeps doing standing work their job doesn't cover, Michael raises one Job change card for it, once per note, so the decision lives in the job.
+- **Closing time no longer waits on a team member stuck on a prompt.** Switching business or quitting finishes once everyone else has saved; the closing bar lists the stuck member as not waited on, and Michael is told whom he is not waiting for.
+
+### Fixed
+- **Two cards that share an id on the board stay apart.** Needs you shows each one, an answer lands on the card you answered, and a move or close waits until Michael gives the new card its own id. An older Done card is never reopened or lost along the way, and the notice about a stuck member asks for a new card.
+- **Email pictures refuse more addresses that point at your own computer or network.**
+- **What waits in a closed business shows under its name** in the business menu and in Settings, Your businesses, instead of crowding the name.
+- **A group email's people list shows who each person is**, and a person's line stays on one line.
+
 ## [0.6.1] (2026-12-13)
 
 ### Added
