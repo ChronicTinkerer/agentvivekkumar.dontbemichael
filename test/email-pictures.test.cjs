@@ -74,6 +74,13 @@ test('this Mac and the local network are never reached in the app', async (t) =>
   // This Mac written as an IPv4 mapped IPv6 address, which URL turns to hex.
   assert.equal(await fetchPicture(`http://[::ffff:127.0.0.1]:${new URL(base).port}/x.png`, budget()), null, 'a mapped address');
   assert.equal(await fetchPicture(`http://[0:0:0:0:0:ffff:7f00:1]:${new URL(base).port}/x.png`, budget()), null, 'a mapped address written out');
+  // Value (extension): protects=a name whose DNS answer wraps this Mac in an IPv6 form is refused by the app's own check; fails_when=the request or the lookup falls back to a looser check than isPublicAddress; why_new=the name rows above answer plain 127.0.0.1, which every check refuses; seam=none
+  for (const address of ['::ffff:7f00:1', '::ffff:0:7f00:1', '2002:7f00:1::1', 'fec0::1']) {
+    const wrapped = (_host, _opts, cb) => cb(null, [{ address, family: 6 }]);
+    assert.equal(await fetchPicture(`http://pictures.example:${new URL(base).port}/x.png`, budget(), { dnsLookup: wrapped }), null, address);
+    const err = await new Promise((resolve) => guardedLookup(wrapped)('x.example', {}, (e) => resolve(e)));
+    assert.equal(err?.code, 'EPRIVATE', `the lookup refuses ${address}`);
+  }
   assert.equal(seen.length, 0, 'nothing reached the server');
 });
 
