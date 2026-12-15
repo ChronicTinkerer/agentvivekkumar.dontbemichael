@@ -2058,6 +2058,7 @@
     "quiet": "Guests are not emailed.",
     "open": "Open in Google Calendar",
     "decline": "Don't change",
+    "retime": "Find another time",
     "approve": "Approve",
     "failed": "Not changed: {{reason}}",
     "failedPlain": "Couldn't make the change. Try again."
