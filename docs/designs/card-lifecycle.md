@@ -271,6 +271,16 @@ one question rule made Michael park the rest):
 - **Triage is only a way in (D4).** A card already on the board that is moved
   back to "triage" returns to its last status, with who it waits on and its
   next time, and Michael is told.
+- **One id, one card (2026-12-14).** Michael writes `tasks.json` by hand and
+  once filed a new card under an old Done card's id. Cards that share an id
+  are left as written: neither is read as a reopen or moved back out of
+  Triage, Needs you and the Tasks view show each one, and an answer lands on
+  the card it was given on. The owner's moves and closes, the app's own
+  changes by id, a parked step's wake and a Waiting clock hold for that id
+  until Michael gives the newer card an id of its own; he is told once while
+  they share it. When he splits them, a Done card no longer on the board comes
+  back under an id of its own, so a Done card is still never lost
+  (`guardCards` in shared/cardGuards.ts).
 - **A parked step wakes on time (D7).** A To do card with "nextAt" is a
   durable reminder, the pattern of Dapr and Orleans reminders, Temporal timers
   and Letta's wake tool: at that time the app sends the card's person one
