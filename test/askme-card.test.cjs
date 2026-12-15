@@ -173,8 +173,8 @@ test('two cards with one id still get list keys of their own, on Needs you and o
   assert.deepEqual(tasks.map((t) => t.key), ['nick-stuck', 'nick-stuck~1', 'other', 'nick-stuck~2']);
   // A made up key never matches another card's real id (ship review, 2026-12-15).
   for (const ids of [['a', 'a', 'a~1'], ['a~1', 'a', 'a'], ['a', 'a~1', 'a', 'a~1']]) {
-    const keys = parseTasks({ tasks: ids.map((id) => ({ id, title: id })) }).map((t) => t.key);
-    assert.equal(new Set(keys).size, keys.length, `${ids.join(',')} gives ${keys.join(',')}`);
+    const made = parseTasks({ tasks: ids.map((id) => ({ id, title: id })) }).map((t) => t.key);
+    assert.equal(new Set(made).size, made.length, `${ids.join(',')} gives ${made.join(',')}`);
   }
   assert.match(read('src/renderer/src/components/AskMeTab.tsx'), /key: `\$\{t\.key \?\? t\.id\}#\$\{index\}`/);
   assert.match(read('src/renderer/src/components/TasksKanban.tsx'), /<TaskCard\s+key=\{x\.key \?\? x\.id\}/);
