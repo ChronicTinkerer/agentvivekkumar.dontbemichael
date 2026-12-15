@@ -402,6 +402,7 @@ export class ClosingTimeController {
         }, 'human');
       }
     } catch (e) { console.error('[closing-time] revive mail:', e); }
+    this.waitAgain();
     this.control?.removeSteer(agentId, WORKER_STEER);
     this.control?.steer(agentId, WORKER_STEER);
     this.emitProgress();
@@ -456,6 +457,7 @@ export class ClosingTimeController {
       catch (e) { console.error('[closing-time] reporting again mail:', e); continue; }
       // The brief went out: never sent again, whatever happens to the note.
       this.toldNotReporting.delete(id);
+      this.waitAgain();
       this.control?.removeSteer(id, WORKER_STEER);
       this.control?.steer(id, WORKER_STEER);
       this.owedWaitNote.add(id);
@@ -483,6 +485,7 @@ export class ClosingTimeController {
       if (stuck.includes(id)) continue;
       this.toldStuck.delete(id);
       if (this.acked.has(id) || this.excused.has(id) || !live.has(id) || reg.agents[id]?.archived || silent.includes(id)) continue;
+      this.waitAgain();
       this.control?.removeSteer(id, WORKER_STEER);
       this.control?.steer(id, WORKER_STEER);
       this.owedWaitNote.add(id);
@@ -648,13 +651,23 @@ export class ClosingTimeController {
     const again = (): void => {
       this.allInTimer = setTimeout(() => {
         this.allInTimer = null;
-        if (!this.active || this.concluded || left <= 0) return;
+        // Someone is waited on again (back, or going again): no "everyone".
+        if (!this.active || this.concluded || left <= 0 || this.pendingIds().length > 0) return;
         left--;
         note(true);
         if (left > 0) again();
       }, ClosingTimeController.ALL_IN_REMIND_MS);
     };
     again();
+  }
+
+  /** A team member is waited on again after Michael heard everyone confirmed:
+   *  the repeats of that note stop, and he hears it afresh once they confirm
+   *  (ship review, 2026-12-15: a stuck member going again was waited on while
+   *  the repeats still said not to wait). */
+  private waitAgain(): void {
+    if (this.allInTimer) { clearTimeout(this.allInTimer); this.allInTimer = null; }
+    this.toldAllIn = false;
   }
 
   private armTimeout(): void {

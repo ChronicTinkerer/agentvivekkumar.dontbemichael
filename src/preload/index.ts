@@ -1266,8 +1266,10 @@ const api = {
   hivePatchTask: (
     id: string,
     patch: Partial<Omit<HiveTask, 'id'>>,
-    index: number
-  ): Promise<{ ok: boolean; landed?: boolean; error?: string }> => ipcRenderer.invoke('hive:patchTask', id, patch, index),
+    index: number,
+    /** Which card with this id, from 0 in board order: two can share one until Michael splits them. */
+    nth = 0
+  ): Promise<{ ok: boolean; landed?: boolean; error?: string }> => ipcRenderer.invoke('hive:patchTask', id, patch, index, nth),
   /** The owner moves a card; Done is their decision to end it. Michael is told. */
   hiveMoveTask: (id: string, status: HiveTask['status'], reason?: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('hive:moveTask', id, status, reason),

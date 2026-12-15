@@ -386,7 +386,8 @@ export function AskMeTab() {
       // 1) Document the answer ON the card, on this question only.
       const answeredAt = new Date().toISOString();
       const next = tasks.map((t) => {
-        if (t.id !== task.id) return t;
+        // The card by its key: two cards can share an id until Michael splits them.
+        if ((t.key ?? t.id) !== (task.key ?? task.id)) return t;
         const qa = (t.humanQA ?? []).map((e, i) =>
           i === index && e.q === open.q && !isAnswered(e) && !isWithdrawn(e)
             // Only this Reply's own pick and lines go with the answer, never ones
@@ -396,9 +397,9 @@ export function AskMeTab() {
         );
         return { ...t, humanQA: qa };
       });
-      const updated = next.find((candidate) => candidate.id === task.id);
+      const updated = next.find((candidate) => (candidate.key ?? candidate.id) === (task.key ?? task.id));
       const result = updated
-        ? await window.cth.hivePatchTask(task.id, { humanQA: updated.humanQA }, index)
+        ? await window.cth.hivePatchTask(task.id, { humanQA: updated.humanQA }, index, task.nth ?? 0)
         : { ok: false, landed: false };
       if (!result.ok || result.landed === false) throw new Error('task changed before answer could be saved');
       onCard = true;

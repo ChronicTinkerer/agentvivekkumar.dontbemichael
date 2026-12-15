@@ -6072,7 +6072,7 @@ function recordOwnerAnswerKeys(keys: string[]): void {
   writeConfig({ ownerAnswerKeys: [...new Set([...prior, ...keys])].slice(-OWNER_ANSWER_KEYS_MAX) });
 }
 
-ipcMain.handle('hive:patchTask', (_evt, id: unknown, patch: unknown, index: unknown) => {
+ipcMain.handle('hive:patchTask', (_evt, id: unknown, patch: unknown, index: unknown, nthArg: unknown) => {
   if (typeof id !== 'string' || !id || !patch || typeof patch !== 'object' || Array.isArray(patch)) {
     return { ok: false, error: 'invalid task patch' };
   }
@@ -6089,14 +6089,17 @@ ipcMain.handle('hive:patchTask', (_evt, id: unknown, patch: unknown, index: unkn
   const qa = (patch as { humanQA?: unknown }).humanQA;
   if (!Array.isArray(qa)) return { ok: false, landed: false, error: 'no Ask me answers in the patch' };
   if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) return { ok: false, landed: false, error: 'no question picked for the answer' };
+  // Two cards can share an id until Michael splits them: the answer goes to
+  // the one it was given on, never the first with that id (ship review, 2026-12-15).
+  const nth = typeof nthArg === 'number' && Number.isInteger(nthArg) && nthArg > 0 ? nthArg : 0;
   const ledger = hive.tasks() as { tasks?: HiveTask[] };
-  const onDisk = (Array.isArray(ledger?.tasks) ? ledger.tasks : []).find((t) => t?.id === id)?.humanQA ?? [];
+  const onDisk = (Array.isArray(ledger?.tasks) ? ledger.tasks : []).filter((t) => t?.id === id)[nth]?.humanQA ?? [];
   // The renderer's list is a few seconds old, so it only adds answers to
   // questions still open on disk: a newer ask, a changed question or a
   // withdrawal written since all stand (askMeRouting.ts mergeHumanQA).
   const { humanQA, added } = mergeHumanQA(onDisk, qa, index);
   if (!added.length) return { ok: true, landed: false };
-  const ok = hive.patchTask(id, { humanQA: humanQA as HiveTask['humanQA'] });
+  const ok = hive.patchTask(id, { humanQA: humanQA as HiveTask['humanQA'] }, nth);
   const keys = answerKeysOf(id, added.map((i) => humanQA[i]));
   if (ok && keys.length) { recordOwnerAnswerKeys(keys); ownerAnswerRetry.answered(Date.now()); }
   return { ok, landed: ok };

@@ -608,3 +608,90 @@ test('the guard keeps when a card was first seen Done, across ticks and from an 
   const older = { hive: 'x', done: {}, placed: {}, reminders: {} };
   assert.deepEqual(guardCards([card('d', { status: 'done' })], older, '2026-10-14T11:00:00.000Z').state.doneAt, { d: '2026-10-14T11:00:00.000Z' });
 });
+
+test('while two cards share an id, a parked step reminds nobody, and its record is kept for after the split', () => {
+  // Value: protects=a parked step is reminded once; fails_when=the guard drops the reminder record for a shared id, so dueReminders sends "Next step due" again on every fleet tick; why_new=ship review 2026-12-15, the shared id block kept done and placed but not reminders; seam=guardCards and dueReminders, as guardBoard chains them
+  const { guardCards, dueReminders, emptyGuardState } = loadTs('src/shared/cardGuards.ts');
+  const now = Date.parse('2026-12-15T10:00:00Z');
+  const parked = card('p', { assignee: 'dwight', nextAt: '2026-12-15T09:00:00Z' });
+  let st = guardCards([parked], emptyGuardState('x')).state;
+  const first = dueReminders([parked], st.reminders, now);
+  assert.equal(first.due.length, 1, 'reminded once');
+  st = { ...st, reminders: first.reminders };
+  const both = [parked, card('p', { title: 'Newer', status: 'blocked', createdAt: '2026-12-15T09:30:00Z' })];
+  for (let i = 0; i < 3; i++) {
+    st = guardCards(both, st).state;
+    assert.ok(st.reminders.p, 'the record stays while the id is shared');
+    assert.equal(dueReminders(both, st.reminders, now).due.length, 0, 'no reminder on any tick while shared');
+  }
+  // A parked card that only now shares its id is not reminded either.
+  const fresh = [card('q', { nextAt: '2026-12-15T09:00:00Z' }), card('q', { status: 'todo', nextAt: '2026-12-15T08:00:00Z', createdAt: '2026-12-15T09:30:00Z' })];
+  assert.equal(dueReminders(fresh, {}, now).due.length, 0);
+});
+
+test('splitting a shared id by renaming or removing the Done card never turns the open card Done', () => {
+  // Value: protects=the open card with the owner's question stays open after Michael splits the ids either way; fails_when=the Done copy kept while the id was shared is read against the open card left with the id, so the guard sets it back to Done; why_new=ship review 2026-12-15, the split the note asks for was the only safe one; seam=guardCards across three ticks
+  const { guardCards, emptyGuardState } = loadTs('src/shared/cardGuards.ts');
+  const old = card('nick-stuck', { title: 'Nick is stuck', status: 'done', result: 'Left for now', createdAt: '2026-11-20T10:00:00Z' });
+  const fresh = card('nick-stuck', { title: 'Nick is stuck', status: 'blocked', createdAt: '2026-12-14T23:37:00Z', humanQA: [{ q: 'New?', raisedBy: 'nick' }] });
+  const start = guardCards([old, fresh], guardCards([old], emptyGuardState('x')).state).state;
+  assert.deepEqual(start.shared, ['nick-stuck']);
+  // The Done card takes the new id.
+  const renamed = guardCards([{ ...old, id: 'nick-stuck-nov' }, fresh], start);
+  assert.deepEqual(renamed.fixes, {}, 'nothing put back');
+  assert.equal(renamed.reopened.length, 0);
+  assert.equal(renamed.state.done['nick-stuck'], undefined, 'the open card is not guarded as Done');
+  assert.ok(renamed.state.done['nick-stuck-nov'], 'the Done card is guarded under its new id');
+  assert.equal(renamed.state.shared, undefined);
+  // The Done card removed: the open card stays open, and no copy comes back under its id.
+  const removed = guardCards([fresh], start);
+  assert.deepEqual([removed.fixes, removed.restored], [{}, []]);
+  // The split the note asks for: the Done card keeps the id and is guarded as before.
+  let st = guardCards([old, { ...fresh, id: 'nick-stuck-1214' }], start).state;
+  const reopened = guardCards([{ ...old, status: 'todo' }, { ...fresh, id: 'nick-stuck-1214' }], st);
+  assert.equal(reopened.fixes['nick-stuck'].status, 'done', 'a later reopen of the Done card is still put back');
+  // With no time to go by, the title and first question tell them apart.
+  const { createdAt: _a, ...oldNoTime } = old;
+  const { createdAt: _b, ...freshNoTime } = fresh;
+  st = guardCards([oldNoTime, freshNoTime], guardCards([oldNoTime], emptyGuardState('x')).state).state;
+  assert.deepEqual(guardCards([{ ...oldNoTime, id: 'nick-stuck-nov' }, freshNoTime], st).fixes, {});
+});
+
+test('a CARDS SHARE AN ID note that fails to go is tried again on the next tick', async (t) => {
+  // Value: protects=Michael hears about a shared id; fails_when=the id is recorded as told although the note failed, so he never hears while the clash lasts; why_new=ship review 2026-12-15, the tell swallowed the error and the id was saved anyway; seam=the fleet tick (refreshOwnerRequests) with routeMessage failing once
+  const { hive } = await officeWith(t, 'md-dup-retry-');
+  hive.writeTasks([card('d', { status: 'done', result: 'ok' })]);
+  hive.refreshOwnerRequests();
+  setOnDisk(hive, (tasks) => { tasks.push(card('d', { title: 'Newer', status: 'blocked', createdAt: '2026-12-15T09:30:00Z' })); });
+  const route = hive.routeMessage;
+  hive.routeMessage = () => { throw new Error('inbox not writable'); };
+  hive.refreshOwnerRequests();
+  hive.routeMessage = route;
+  const told = () => inboxOf(hive, 'god').filter((m) => m.subject === 'CARDS SHARE AN ID: d');
+  assert.equal(told().length, 0, 'the failed note did not go');
+  hive.refreshOwnerRequests();
+  assert.equal(told().length, 1, 'tried again, and sent');
+  hive.refreshOwnerRequests();
+  assert.equal(told().length, 1, 'then once');
+});
+
+test('an owner answer lands on the card it was given on when two cards share an id', async (t) => {
+  // Value: protects=the owner's answer and the old card's history; fails_when=patchTask or the answer handler takes the first card with the id, so the newer card's question list overwrites the older card and the new question stays open; why_new=ship review 2026-12-15; seam=patchTask's nth plus source pins on the handler, preload and Needs you
+  const { hive } = await officeWith(t, 'md-dup-answer-');
+  hive.writeTasks([
+    card('d', { status: 'done', result: 'ok', humanQA: [{ q: 'Old?', a: 'Yes' }] }),
+    card('d', { title: 'Newer', status: 'blocked', createdAt: '2026-12-15T09:30:00Z', humanQA: [{ q: 'New?' }] })
+  ]);
+  assert.equal(hive.patchTask('d', { humanQA: [{ q: 'New?', a: 'Leave it' }] }, 1), true);
+  const [first, second] = hive.tasks().tasks;
+  assert.deepEqual(first.humanQA, [{ q: 'Old?', a: 'Yes' }], 'the older card is untouched');
+  assert.deepEqual(second.humanQA, [{ q: 'New?', a: 'Leave it' }]);
+  assert.equal(hive.patchTask('d', { status: 'doing' }, 2), false, 'no third card: nothing patched');
+  const { parseTasks } = loadTs('src/renderer/src/components/hiveTasks.ts');
+  assert.deepEqual(parseTasks({ tasks: [{ id: 'd' }, { id: 'd' }] }).map((x) => x.nth), [undefined, 1]);
+  assert.match(read('src/main/index.ts'), /\.filter\(\(t\) => t\?\.id === id\)\[nth\]\?\.humanQA \?\? \[\];[\s\S]{0,400}hive\.patchTask\(id, \{ humanQA: humanQA as HiveTask\['humanQA'\] \}, nth\)/);
+  assert.match(read('src/preload/index.ts'), /ipcRenderer\.invoke\('hive:patchTask', id, patch, index, nth\)/);
+  const askMe = read('src/renderer/src/components/AskMeTab.tsx');
+  assert.match(askMe, /if \(\(t\.key \?\? t\.id\) !== \(task\.key \?\? task\.id\)\) return t;/);
+  assert.match(askMe, /window\.cth\.hivePatchTask\(task\.id, \{ humanQA: updated\.humanQA \}, index, task\.nth \?\? 0\)/);
+});

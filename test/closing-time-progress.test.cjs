@@ -724,6 +724,26 @@ test('a team member stuck on a prompt is shown apart, not waited on, and Michael
   assert.equal(last(f.events).phase, 'complete', 'COMPLETE is accepted with only a stuck member left');
 });
 
+test('a stuck member going again after Michael heard everyone confirmed stops the repeats, and he hears it afresh once they confirm', (t) => {
+  // Value: protects=Michael never closes before a member who is working again saves its work; fails_when=the "everyone has confirmed (again)" repeats keep telling him not to wait after "wait for Nick after all", or no new all in note comes once Nick confirms; why_new=ship review 2026-12-15, the stuck path sends the all in note while Nick is stuck, and going again never reset it; seam=the stuck callback and the all in timer
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const stuck = new Set(['nick']);
+  const f = floor({ t, workers: ['pam', 'nick'], stuck });
+  f.ct.start();
+  f.route('pam', 'CLOSING-TIME-ACK');
+  const allIn = (again) => f.sent.filter((m) => m.to === 'god' && m.subject === (again ? 'Closing time: everyone has confirmed (again)' : 'Closing time: everyone has confirmed'));
+  assert.equal(allIn(false).length, 1);
+  stuck.delete('nick');
+  f.ct.refresh('nick');
+  assert.equal(f.sent.filter((m) => m.to === 'god' && m.subject === 'Closing time: wait for Nick after all').length, 1);
+  t.mock.timers.tick(ClosingTimeController.ALL_IN_REMIND_MS * (ClosingTimeController.ALL_IN_REMINDERS + 1));
+  assert.equal(allIn(true).length, 0, 'no repeat says not to wait while Nick works');
+  f.route('nick', 'CLOSING-TIME-ACK');
+  assert.equal(allIn(false).length, 2, 'told afresh once Nick confirmed');
+  // The repeats also stop on their own while anyone is waited on.
+  assert.match(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src/main/closingTime.ts'), 'utf8'), /if \(!this\.active \|\| this\.concluded \|\| left <= 0 \|\| this\.pendingIds\(\)\.length > 0\) return;/);
+});
+
 test('main wires the stuck check into closing time and refreshes it when a member gets stuck or going', () => {
   // Value: protects=the live app passes hooks' stuck state to closing time and wakes it on a change; fails_when=the callback or the refresh is dropped, so closing waits on a stuck member again; why_new=2026-12-14; seam=source pins (main wiring) and HookServer isStuck
   const fs = require('node:fs');

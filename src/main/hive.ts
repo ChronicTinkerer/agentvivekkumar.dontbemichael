@@ -4467,11 +4467,13 @@ export class HiveManager {
    *  cards and fields.
    *  The app closing a card (a mailbox fixed) withdraws its
    *  open questions, so none is left on Ask me for good. */
-  patchTask(id: string, patch: Partial<Omit<HiveTask, 'id'>>): boolean {
+  patchTask(id: string, patch: Partial<Omit<HiveTask, 'id'>>, nth = 0): boolean {
     const ledger = this.readLedger();
     if (!ledger) return false;
     const tasks = ledger.tasks as HiveTask[];
-    const index = tasks.findIndex((task) => task?.id === id);
+    // `nth`: which card with this id, from 0 in board order. Two cards can
+    // share an id until Michael splits them, and an answer belongs to its own.
+    const index = tasks.map((task, i) => (task?.id === id ? i : -1)).filter((i) => i >= 0)[nth] ?? -1;
     if (index < 0) return false;
     const next = tasks.slice();
     if (patch.status === 'done' && !('humanQA' in patch) && tasks[index].status !== 'done') {
@@ -4834,9 +4836,9 @@ export class HiveManager {
       sent++;
       return msg;
     };
-    const tell = (note: { subject: string; body: string }, cardId: string): void => {
-      if (!godId) return;
-      try { post({ to: godId, act: 'inform', subject: note.subject, body: note.body, conversation: cardConversation(cardId) }); } catch { /* the fix stands either way */ }
+    const tell = (note: { subject: string; body: string }, cardId: string): boolean => {
+      if (!godId) return false;
+      try { post({ to: godId, act: 'inform', subject: note.subject, body: note.body, conversation: cardConversation(cardId) }); return true; } catch { return false; /* the fix stands either way */ }
     };
     if (fixed.changed) {
       // Fix the board as it is now, not the copy read above: only the fixed
@@ -4855,8 +4857,10 @@ export class HiveManager {
     // the id is shared again after he split them.
     if (godId) {
       const told = new Set(this.guard.duplicateTold ?? []);
-      for (const d of fixed.duplicates) if (!told.has(d.id)) tell(duplicateIdNote(d.id, d.cards), d.id);
-      const nowTold = fixed.duplicates.map((d) => d.id);
+      // Recorded once it went out, so a failed note is tried on the next tick.
+      const nowTold = fixed.duplicates
+        .filter((d) => told.has(d.id) || tell(duplicateIdNote(d.id, d.cards), d.id))
+        .map((d) => d.id);
       if (nowTold.join('\n') !== [...told].join('\n')) {
         if (nowTold.length) this.guard.duplicateTold = nowTold; else delete this.guard.duplicateTold;
         this.saveGuard();

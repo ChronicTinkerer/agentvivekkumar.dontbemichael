@@ -75,6 +75,9 @@ export interface GuardState {
   /** Ids Michael was told two cards share, so he is told once while they do.
    *  Absent in older saves. */
   duplicateTold?: string[];
+  /** Ids two cards shared at the last look, so the split that follows is read
+   *  as a split, not as a reopen. Absent in older saves and with none shared. */
+  shared?: string[];
 }
 
 /** The state as it is saved, so a tick that changed nothing writes nothing.
@@ -131,6 +134,14 @@ export function restoreDone(was: GuardCard, live: GuardCard): GuardCard {
   return { ...dropped, ...was, ...(kept.length || added.length ? { humanQA: [...kept, ...added] } : {}), id: was.id, status: 'done' };
 }
 
+/** Whether a card is the one the app kept a copy of: by when it was made when
+ *  both say, since a reopen may retitle it, else by its title and first question. */
+const firstQ = (c: GuardCard): unknown => (Array.isArray(c.humanQA) && c.humanQA[0] && typeof c.humanQA[0] === 'object' ? (c.humanQA[0] as { q?: unknown }).q : undefined);
+const sameCard = (a: GuardCard, b: GuardCard): boolean =>
+  typeof a.createdAt === 'string' && typeof b.createdAt === 'string'
+    ? a.createdAt === b.createdAt
+    : (a.title ?? '') === (b.title ?? '') && firstQ(a) === firstQ(b);
+
 /** Where an open card last stood outside Triage, the old record being a bare status. */
 const placedOf = (id: string, p: Placed | string | undefined): Placed | undefined => (typeof p === 'string' ? { id, status: p } : p);
 
@@ -149,6 +160,9 @@ export function guardCards(raw: unknown[], before: GuardState, at = new Date().t
     // fixed, and Michael gives the newer one its own id.
     if (shared.has(t.id)) return t;
     const was = before.done[t.id];
+    // Just split, and the card left with the id is not the Done one (Michael
+    // gave the Done card the new id, or removed it): nothing was reopened.
+    if (was && t.status !== 'done' && before.shared?.includes(t.id) && !sameCard(was, t)) return t;
     if (was && t.status !== 'done') {
       fixes[t.id] = restoreDone(was, t);
       reopened.push({ card: t, to: String(t.status ?? ''), openAsk: openAskIndexes(fixes[t.id].humanQA as never).length > 0 });
@@ -171,7 +185,9 @@ export function guardCards(raw: unknown[], before: GuardState, at = new Date().t
   for (const id of shared) {
     if (before.done[id]) { state.done[id] = before.done[id]; state.doneAt![id] = before.doneAt?.[id] ?? at; }
     if (before.placed[id]) state.placed[id] = before.placed[id];
+    if (before.reminders[id]) state.reminders[id] = before.reminders[id];
   }
+  if (shared.size) state.shared = [...shared];
   for (const t of now) {
     if (shared.has(t.id)) continue;
     if (t.status === 'done') { state.done[t.id] = t; state.doneAt![t.id] = before.doneAt?.[t.id] ?? at; }
@@ -209,8 +225,12 @@ export function dueReminders(
   const backstop: GuardCard[] = [];
   const out = { ...reminders };
   const at = new Date(now).toISOString();
+  // An id two cards share wakes nobody until Michael splits them (he is told):
+  // one record can't hold two cards' times.
+  const seen = new Map<string, number>();
+  for (const t of tasks) if (isCard(t)) seen.set(t.id, (seen.get(t.id) ?? 0) + 1);
   for (const t of tasks) {
-    if (!isCard(t) || t.status !== 'todo' || !isNextAt(t.nextAt)) continue;
+    if (!isCard(t) || t.status !== 'todo' || !isNextAt(t.nextAt) || (seen.get(t.id) ?? 0) > 1) continue;
     const when = Date.parse(t.nextAt);
     if (when > now) continue;
     const r = out[t.id];
