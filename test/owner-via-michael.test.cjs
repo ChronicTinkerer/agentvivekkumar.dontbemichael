@@ -221,6 +221,33 @@ test('a restart that starts in time gets no follow up', async (t) => {
   assert.deepEqual(hive.inbox('god').map((m) => m.subject), ['Pam was restarted']);
 });
 
+test('isStuck holds from when Michael hears a member is stuck until they work again, and each change is reported', async (t) => {
+  // Value: protects=closing time stops waiting on a stuck member and waits again once it works; fails_when=isStuck is true before Michael heard (during the app's own restart), stays true after real work, or a change is not reported; why_new=2026-12-14, closing to switch business waited on a stuck Nick; seam=HookServer.isStuck and onStuckChange
+  const { server } = await office(t);
+  let clock = 1_000_000;
+  server.now = () => clock;
+  server.restartStuck = () => true;
+  const changes = [];
+  server.onStuckChange = (id) => changes.push([id, server.isStuck(id)]);
+  const prompt = { agent_id: 'pam', session_id: 's', hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Claude needs your permission to use WebFetch' };
+  await server.handle(prompt);
+  assert.equal(server.isStuck('pam'), false, 'the app restarts first: not stuck yet');
+  await server.handle({ agent_id: 'pam', session_id: 's2', hook_event_name: 'SessionStart', source: 'resume' });
+  await server.handle({ agent_id: 'pam', session_id: 's2', hook_event_name: 'UserPromptSubmit', prompt: 'check your inbox' });
+  assert.equal(server.isStuck('pam'), false, 'restarted and woken: not stuck');
+  clock += 18_000;
+  await server.handle(prompt);
+  assert.equal(server.isStuck('pam'), true, 'back after the restart: stuck');
+  assert.deepEqual(changes, [['pam', true]]);
+  await server.handle({ agent_id: 'pam', session_id: 's2', hook_event_name: 'UserPromptSubmit', prompt: 'a message' });
+  assert.equal(server.isStuck('pam'), true, 'a message arriving is not recovery');
+  clock += 60_000;
+  await server.handle({ agent_id: 'pam', session_id: 's2', hook_event_name: 'PostToolUse', tool_name: 'WebFetch' });
+  assert.equal(server.isStuck('pam'), false);
+  assert.deepEqual(changes, [['pam', true], ['pam', false]]);
+  assert.equal(server.isStuck('nobody'), false);
+});
+
 test('with no window to restart them, Michael is told the member is stuck', async (t) => {
   const { hive, server } = await office(t);
   server.restartStuck = () => false;

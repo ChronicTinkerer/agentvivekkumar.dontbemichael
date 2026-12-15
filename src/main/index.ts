@@ -6820,9 +6820,13 @@ const closingTime = new ClosingTimeController(
   control,
   // A member that isn't reporting has its mail held: closing time can't reach
   // it, so it is shown apart and not waited on (owner, 2026-10-17).
-  (agentId) => mailFor(silentWatch?.episode(agentId)) === 'hold'
+  (agentId) => mailFor(silentWatch?.episode(agentId)) === 'hold',
+  // A member stuck on a prompt only a person could answer can't confirm
+  // either: shown apart and not waited on (2026-12-14).
+  (agentId) => hookServer.isStuck(agentId)
 );
 closingTimeRef = closingTime;
+hookServer.onStuckChange = (agentId) => closingTime.refresh(agentId);
 hive.setRoutedObserver((msg, targets) => closingTime.onRouted(msg, targets));
 // A dev build quits instead of reopening, so the dialog must not say "Reopening".
 ipcMain.handle('app:startClosingTime', (_evt, opts?: { relaunch?: boolean }) =>

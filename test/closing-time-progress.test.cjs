@@ -44,7 +44,8 @@ function floor(opts = {}) {
     () => ({ send: (channel, ev) => { if (channel === 'app:closingTime') events.push(ev); } }),
     () => { concluded++; },
     control,
-    opts.silent ? (id) => opts.silent.has(id) : undefined
+    opts.silent ? (id) => opts.silent.has(id) : undefined,
+    opts.stuck ? (id) => opts.stuck.has(id) : undefined
   );
   const route = (from, subject, targets = ['god']) => ct.onRouted({ from, subject, to: targets[0] }, targets);
   // Closing time arms a 6-minute timer; cancel it so the test process ends.
@@ -141,7 +142,7 @@ test('COMPLETE closes the app after the grace, not before', (t) => {
 test('every update names who confirmed, who is still working, and Michael', (t) => {
   const f = floor({ t, workers: ['pam', 'dwight', 'jim'] });
   f.ct.start();
-  assert.deepEqual(last(f.events), { phase: 'started', acked: 0, total: 3, confirmed: [], waiting: ['pam', 'dwight', 'jim'], excused: [], notReporting: [], godId: 'god', godLive: true, relaunch: false });
+  assert.deepEqual(last(f.events), { phase: 'started', acked: 0, total: 3, confirmed: [], waiting: ['pam', 'dwight', 'jim'], excused: [], notReporting: [], stuck: [], godId: 'god', godLive: true, relaunch: false });
   f.route('dwight', 'CLOSING-TIME-ACK');
   assert.deepEqual(last(f.events).confirmed, ['dwight']);
   assert.deepEqual(last(f.events).waiting, ['pam', 'jim']);
@@ -688,6 +689,53 @@ test('a team member that is not reporting is shown apart, not waited on, and Mic
   assert.equal(f.sent.filter((m) => /still waiting on the team/.test(m.subject)).length, 0);
 });
 
+test('a team member stuck on a prompt is shown apart, not waited on, and Michael hears once and that everyone else confirmed', (t) => {
+  // Value: protects=closing time finishes when a member is stuck on a prompt only a person could answer (its turn never ends, so it can never confirm); fails_when=it stays in waiting, COMPLETE is refused over it, Michael is not told, is told twice, or never hears everyone else confirmed, or a member going again is not waited on; why_new=2026-12-14, closing to switch business waited 10 minutes on a stuck Nick after the other four confirmed; seam=the stuck callback (main passes hooks isStuck)
+  const stuck = new Set();
+  const f = floor({ t, workers: ['pam', 'nick'], stuck });
+  f.ct.start();
+  f.route('pam', 'CLOSING-TIME-ACK');
+  assert.deepEqual(last(f.events).waiting, ['nick'], 'waited on while working');
+  stuck.add('nick');
+  f.ct.refresh('nick');
+  const ev = last(f.events);
+  assert.deepEqual(ev.waiting, []);
+  assert.deepEqual(ev.stuck, ['nick']);
+  assert.deepEqual(ev.notReporting, []);
+  const told = () => f.sent.filter((m) => m.to === 'god' && m.subject === 'Closing time: Nick is stuck');
+  assert.equal(told().length, 1);
+  assert.match(told()[0].body, /stuck on a prompt only a person could answer, so no CLOSING-TIME-ACK will come from Nick\. Do not wait for it; send CLOSING-TIME-COMPLETE once everyone else has acknowledged\./);
+  assert.doesNotMatch(told()[0].body, /[–—]| - /, 'no dashes in what Michael reads');
+  const allIn = () => f.sent.filter((m) => m.to === 'god' && m.subject === 'Closing time: everyone has confirmed');
+  assert.equal(allIn().length, 1, 'Michael hears the rest are in, so he closes');
+  f.ct.refresh('nick');
+  assert.equal(told().length, 1, 'once');
+  // Going again before closing ends: waited on after all.
+  stuck.delete('nick');
+  f.ct.refresh('nick');
+  assert.deepEqual(last(f.events).waiting, ['nick']);
+  assert.equal(f.sent.filter((m) => m.to === 'god' && m.subject === 'Closing time: wait for Nick after all').length, 1);
+  f.route('god', 'CLOSING-TIME-COMPLETE', ['human']);
+  assert.notEqual(last(f.events).phase, 'complete', 'refused while Nick works again');
+  stuck.add('nick');
+  f.ct.refresh('nick');
+  assert.equal(told().length, 2, 'stuck again: Michael hears again');
+  f.route('god', 'CLOSING-TIME-COMPLETE', ['human']);
+  assert.equal(last(f.events).phase, 'complete', 'COMPLETE is accepted with only a stuck member left');
+});
+
+test('main wires the stuck check into closing time and refreshes it when a member gets stuck or going', () => {
+  // Value: protects=the live app passes hooks' stuck state to closing time and wakes it on a change; fails_when=the callback or the refresh is dropped, so closing waits on a stuck member again; why_new=2026-12-14; seam=source pins (main wiring) and HookServer isStuck
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  const main = read('src/main/index.ts');
+  assert.match(main, /\(agentId\) => hookServer\.isStuck\(agentId\)\n\);/);
+  assert.match(main, /hookServer\.onStuckChange = \(agentId\) => closingTime\.refresh\(agentId\);/);
+  const bar = read('src/renderer/src/components/ClosingTimeBar.tsx');
+  assert.match(bar, /\{stuck\.map\(\(id\) => \([\s\S]{0,200}t\('closingTime\.stuck'\)/);
+});
+
 test('the closing bar lists members that are not reporting, and its count opens the list', () => {
   // Value: protects=the owner sees who isn't reporting during closing time instead of "still working"; fails_when=the rows or the count pill drop them, or a language misses the words; why_new=owner report 2026-10-17; seam=source pins (no DOM harness)
   const fs = require('node:fs');
@@ -695,14 +743,14 @@ test('the closing bar lists members that are not reporting, and its count opens 
   const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   const bar = read('src/renderer/src/components/ClosingTimeBar.tsx');
   assert.match(bar, /\{c && !done && \(waiting > 0 \|\| silent > 0\) && \(/);
-  assert.match(bar, /: t\('closingBar\.notReporting', \{ count: silent \}\)/);
+  assert.match(bar, /: t\('closingBar\.notWaited', \{ count: silent \}\)/);
   assert.match(bar, /\{notReporting\.map\(\(id\) => \([\s\S]{0,200}t\('closingTime\.notReporting'\)/);
   const main = read('src/main/index.ts');
-  assert.match(main, /\(agentId\) => mailFor\(silentWatch\?\.episode\(agentId\)\) === 'hold'\n\);/);
+  assert.match(main, /\(agentId\) => mailFor\(silentWatch\?\.episode\(agentId\)\) === 'hold',\n/);
   assert.match(main, /try \{ closingTimeRef\?\.refresh\(\); \}/);
   for (const loc of ['en']) {
     const l = JSON.parse(read(`src/renderer/src/i18n/locales/${loc}.json`));
-    for (const v of [l.closingTime.notReporting, l.closingBar.notReporting]) {
+    for (const v of [l.closingTime.notReporting, l.closingBar.notReporting, l.closingBar.notWaited, l.closingTime.stuck]) {
       assert.equal(typeof v, 'string', loc);
       assert.doesNotMatch(v, /[–—]| - /, loc);
     }

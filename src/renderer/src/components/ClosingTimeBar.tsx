@@ -22,6 +22,8 @@ export interface ClosingTimeState {
   /** Team members whose engine isn't reporting: their mail is held, so they
    *  can't hear closing time and are not waited on. */
   notReporting?: string[];
+  /** Team members stuck on a prompt only a person could answer: not waited on. */
+  stuck?: string[];
   godId?: string;
   godLive?: boolean;
   /** The app reopens itself once closed (a Claude Code update). */
@@ -70,7 +72,8 @@ export function ClosingTimeBar({ closing, onCancel, onForceQuit, onRetry }: Clos
   const error = c?.phase === 'error';
   const done = c?.phase === 'complete';
   const waiting = c?.waiting?.length ?? 0;
-  const silent = c?.notReporting?.length ?? 0;
+  // Not reporting and stuck alike: shown apart, never waited on.
+  const silent = (c?.notReporting?.length ?? 0) + (c?.stuck?.length ?? 0);
   const pct = c && c.total > 0 ? Math.min(100, Math.round((c.acked / c.total) * 100)) : done ? 100 : 0;
   const force = async () => { setBusy(true); onForceQuit(); };
   // A switch of business (D20): the bar names both, and its buttons say switch.
@@ -130,7 +133,7 @@ export function ClosingTimeBar({ closing, onCancel, onForceQuit, onRetry }: Clos
                   <span style={linkBtn}>
                   {open ? t('closingBar.hideWho')
                     : waiting > 0 ? (waiting === 1 ? t('closingBar.left', { count: waiting }) : t('closingBar.leftPlural', { count: waiting }))
-                    : t('closingBar.notReporting', { count: silent })}
+                    : t('closingBar.notWaited', { count: silent })}
                   {/* The list opens upward from the bar: the chevron points up to open it, down to close it. */}
                   <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round"
                     style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 150ms var(--cth-ease)' }}>
@@ -191,7 +194,7 @@ function ClosingTimeRows({ closing }: { closing: ClosingTimeState }) {
   const { t } = useTranslation();
   // Only the agents on the list: the store changes on every burst of terminal
   // output from any agent, and the dialog need not re-render for the others.
-  const listed = new Set([...(closing.waiting ?? []), ...(closing.notReporting ?? []), ...(closing.excused ?? []), ...(closing.confirmed ?? []), closing.godId ?? '']);
+  const listed = new Set([...(closing.waiting ?? []), ...(closing.notReporting ?? []), ...(closing.stuck ?? []), ...(closing.excused ?? []), ...(closing.confirmed ?? []), closing.godId ?? '']);
   const agents = useStore(useShallow((s) => s.agents.filter((a) => listed.has(a.id))));
   const godName = useResolvedGodName();
   const [now, setNow] = useState(() => Date.now());
@@ -240,6 +243,7 @@ function ClosingTimeRows({ closing }: { closing: ClosingTimeState }) {
   const waiting = closing.waiting ?? [];
   const excused = closing.excused ?? [];
   const notReporting = closing.notReporting ?? [];
+  const stuck = closing.stuck ?? [];
   const confirmed = closing.confirmed ?? [];
   const byId = (id: string): Agent | undefined => agents.find((a) => a.id === id);
   const nameOf = (id: string): string => (id === godId ? godName : byId(id)?.name ?? id);
@@ -308,6 +312,11 @@ function ClosingTimeRows({ closing }: { closing: ClosingTimeState }) {
       {notReporting.map((id) => (
         <div key={id} role="listitem" style={row}>
           <span style={{ fontWeight: 600 }}>{nameOf(id)}</span> <span style={hint}>{t('closingTime.notReporting')}</span>
+        </div>
+      ))}
+      {stuck.map((id) => (
+        <div key={id} role="listitem" style={row}>
+          <span style={{ fontWeight: 600 }}>{nameOf(id)}</span> <span style={hint}>{t('closingTime.stuck')}</span>
         </div>
       ))}
       {excused.map((id) => (

@@ -226,6 +226,21 @@ export class HookServer {
   /** Restart a member whose session stopped on a prompt (the same restart as
    *  Restart & Continue, in the window). False when there is no window to do it. */
   restartStuck?: (agentId: string) => boolean;
+  /** Told when a member becomes stuck for good (Michael heard it) or gets
+   *  going again, so closing time stops or starts waiting on them. */
+  onStuckChange?: (agentId: string) => void;
+
+  /** A member stopped on a prompt only a person could answer, still there
+   *  after the app's restart (or with none possible): Michael heard it, and
+   *  no message reaches them until they move on. Closing time does not wait
+   *  on them (2026-12-14: closing to switch business hung on Nick). */
+  isStuck(agentId: string): boolean {
+    const ep = this.stuckEpisodes.get(agentId);
+    return !!ep && ep.escalated;
+  }
+  private stuckChanged(agentId: string): void {
+    try { this.onStuckChange?.(agentId); } catch (e) { console.error('[hooks] stuck change:', e); }
+  }
 
   /** When Michael's last turn ended, for the notes fallback (R8). Starts at
    *  launch, so his first turn never files words for an older question. */
@@ -1361,13 +1376,16 @@ export class HookServer {
     if (ep) {
       // The same prompt, still on screen while the restart runs.
       if (now - ep.at < STUCK_SETTLE_MS) return;
-      if (!ep.escalated) ep.escalated = this.relayStuckToMichael(agentId, text, ep.restarted);
+      if (!ep.escalated) {
+        ep.escalated = this.relayStuckToMichael(agentId, text, ep.restarted);
+        if (ep.escalated) this.stuckChanged(agentId);
+      }
       return;
     }
     const last = this.stuckRestartAt.get(agentId);
     if (last !== undefined && now - last < STUCK_AGAIN_MS) {
       // Restarted not long ago: no second restart, Michael asks the owner.
-      if (this.relayStuckToMichael(agentId, text, true)) this.stuckEpisodes.set(agentId, { at: now, text, restarted: true, confirmed: true, escalated: true });
+      if (this.relayStuckToMichael(agentId, text, true)) { this.stuckEpisodes.set(agentId, { at: now, text, restarted: true, confirmed: true, escalated: true }); this.stuckChanged(agentId); }
       return;
     }
     let restarted = false;
@@ -1375,7 +1393,7 @@ export class HookServer {
     if (!restarted) {
       // Stamped only once it went out, so a failed send is tried again on the
       // next prompt event (adversarial review, 2026-09-25).
-      if (this.relayStuckToMichael(agentId, text, false)) this.stuckEpisodes.set(agentId, { at: now, text, restarted: false, confirmed: false, escalated: true });
+      if (this.relayStuckToMichael(agentId, text, false)) { this.stuckEpisodes.set(agentId, { at: now, text, restarted: false, confirmed: false, escalated: true }); this.stuckChanged(agentId); }
       return;
     }
     this.stuckEpisodes.set(agentId, { at: now, text, restarted: true, confirmed: false, escalated: false });
@@ -1396,6 +1414,7 @@ export class HookServer {
     for (const [agentId, ep] of this.stuckEpisodes) {
       if (ep.restarted && !ep.confirmed && !ep.escalated && now - ep.at >= STUCK_CONFIRM_MS) {
         ep.escalated = ep.timedOut = this.relayStuckToMichael(agentId, ep.text, false);
+        if (ep.escalated) this.stuckChanged(agentId);
       }
     }
   }
@@ -1418,6 +1437,7 @@ export class HookServer {
       ep.confirmed = true;
       ep.escalated = false;
       this.relayedPrompts.delete(agentId);
+      this.stuckChanged(agentId);
       if (this.isGod(agentId)) { this.notify(agentId, MICHAEL_WORKING_AGAIN); return; }
       const name = this.displayName(agentId);
       this.tellMichael(agentId, `${name} was restarted after all`, `${name}'s session started again after all, so the restart went through and ${name} is not stuck. Leave ${name}'s open work with them, and if you asked the owner whether ${name} is stuck, withdraw that question.`);
@@ -1427,6 +1447,7 @@ export class HookServer {
       if (ep.escalated && event === 'UserPromptSubmit') return;
       this.stuckEpisodes.delete(agentId);
       if (!ep.escalated) return;
+      this.stuckChanged(agentId);
       // Michael heard the member is stuck: tell him it is over, or the card he
       // raised stays on Ask me long after the member got going (owner,
       // 2026-10-23: Pete answered at 05:27, the card went up at 05:30).

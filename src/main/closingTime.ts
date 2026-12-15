@@ -57,6 +57,9 @@ export interface ClosingTimeEvent {
   /** Team members whose engine isn't reporting to the app: their mail is held,
    *  so no CLOSING-TIME-ACK can come, and closing time does not wait on them. */
   notReporting: string[];
+  /** Team members stuck on a prompt only a person could answer: no message
+   *  reaches them, so closing time does not wait on them. Absent in older events. */
+  stuck?: string[];
   /** Michael's id, for his own row. */
   godId: string;
   /** False once Michael's terminal has ended: closing time cannot finish. */
@@ -119,6 +122,8 @@ export class ClosingTimeController {
   private toldEnded = new Set<string>();
   /** Team members Michael has been told aren't reporting, so he stops waiting. */
   private toldNotReporting = new Set<string>();
+  /** Team members Michael has been told are stuck, so he stops waiting. */
+  private toldStuck = new Set<string>();
   /** Team members reporting again whose "wait for them after all" note to
    *  Michael has not gone out yet. */
   private owedWaitNote = new Set<string>();
@@ -143,7 +148,11 @@ export class ClosingTimeController {
     /** True while a team member's engine isn't reporting and its mail is held
      *  for Michael (silentEngine mailFor 'hold'): it can't hear closing time,
      *  so it is not waited on. Optional so tests can omit it. */
-    private notReporting?: (agentId: string) => boolean
+    private notReporting?: (agentId: string) => boolean,
+    /** True while a team member is stuck on a prompt only a person could
+     *  answer (hooks isStuck): it can't confirm, so it is not waited on.
+     *  Optional so tests can omit it. */
+    private stuck?: (agentId: string) => boolean
   ) {}
 
   isActive(): boolean {
@@ -196,6 +205,7 @@ export class ClosingTimeController {
     this.timedOut = false;
     this.toldEnded = new Set();
     this.toldNotReporting = new Set();
+    this.toldStuck = new Set();
     this.owedWaitNote = new Set();
     this.active = true;
     this.relaunch = opts.relaunch === true;
@@ -450,11 +460,39 @@ export class ClosingTimeController {
       this.control?.steer(id, WORKER_STEER);
       this.owedWaitNote.add(id);
     }
+    // Stuck on a prompt only a person could answer: its turn never ends, so no
+    // ACK can come. Michael stops waiting on it, once (2026-12-14: closing to
+    // switch business waited on a stuck Nick after everyone else confirmed).
+    const stuck = this.stuckIds(reg);
+    for (const id of stuck) {
+      if (this.toldStuck.has(id)) continue;
+      const name = reg.agents[id]?.name ?? id;
+      try {
+        this.hive.send({
+          to: this.godId,
+          act: 'inform',
+          subject: `Closing time: ${name} is stuck`,
+          body: `${name} (${id}) is stuck on a prompt only a person could answer, so no CLOSING-TIME-ACK will come from ${name}. Do not wait for it; send CLOSING-TIME-COMPLETE once everyone else has acknowledged. ${name}'s open work stays on the board for tomorrow.`
+        }, 'human');
+        this.toldStuck.add(id);
+      } catch (e) { console.error('[closing-time] stuck mail:', e); }
+    }
+    // Going again: its session is the one that had the closing steps, so
+    // Michael waits for its ACK after all.
+    for (const id of [...this.toldStuck]) {
+      if (stuck.includes(id)) continue;
+      this.toldStuck.delete(id);
+      if (this.acked.has(id) || this.excused.has(id) || !live.has(id) || reg.agents[id]?.archived || silent.includes(id)) continue;
+      this.control?.removeSteer(id, WORKER_STEER);
+      this.control?.steer(id, WORKER_STEER);
+      this.owedWaitNote.add(id);
+    }
+    if (stuck.length) this.tellMichaelAllIn();
     // The note stays owed until it goes out, so a failed one is tried again on
     // the next row update. It is dropped once there is nothing left to wait for
     // (confirmed, closed without, quiet again or gone), which Michael hears anyway.
     for (const id of [...this.owedWaitNote]) {
-      if (silent.includes(id) || this.acked.has(id) || this.excused.has(id) || !live.has(id) || reg.agents[id]?.archived) {
+      if (silent.includes(id) || stuck.includes(id) || this.acked.has(id) || this.excused.has(id) || !live.has(id) || reg.agents[id]?.archived) {
         this.owedWaitNote.delete(id);
         continue;
       }
@@ -492,8 +530,21 @@ export class ClosingTimeController {
   private pendingIds(reg = this.hive.registry()): string[] {
     const liveNow = new Set(this.getLiveAgentIds());
     return [...this.workers].filter(
-      (id) => !this.acked.has(id) && !this.excused.has(id) && liveNow.has(id) && !reg.agents[id]?.archived && !this.isSilent(id)
+      (id) => !this.acked.has(id) && !this.excused.has(id) && liveNow.has(id) && !reg.agents[id]?.archived && !this.isSilent(id) && !this.isStuck(id)
     );
+  }
+
+  /** Team members not confirmed, not closed without, still running and
+   *  reporting, stuck on a prompt: shown apart and not waited on. */
+  private stuckIds(reg = this.hive.registry()): string[] {
+    const liveNow = new Set(this.getLiveAgentIds());
+    return [...this.workers].filter(
+      (id) => !this.acked.has(id) && !this.excused.has(id) && liveNow.has(id) && !reg.agents[id]?.archived && !this.isSilent(id) && this.isStuck(id)
+    );
+  }
+
+  private isStuck(id: string): boolean {
+    try { return this.stuck?.(id) === true; } catch { return false; }
   }
 
   /** Team members not confirmed, not closed without, still running, whose
@@ -623,6 +674,7 @@ export class ClosingTimeController {
   private emitState(phase: ClosingTimePhase): void {
     const waiting = this.active && !this.concluded ? this.pendingIds() : [];
     const notReporting = this.active && !this.concluded ? this.silentIds() : [];
+    const stuck = this.active && !this.concluded ? this.stuckIds() : [];
     const ev: ClosingTimeEvent = {
       phase,
       acked: this.acked.size,
@@ -631,6 +683,7 @@ export class ClosingTimeController {
       waiting,
       excused: [...this.excused],
       notReporting,
+      stuck,
       godId: this.godId,
       godLive: this.getLiveAgentIds().includes(this.godId),
       relaunch: this.relaunch,
