@@ -629,7 +629,7 @@ test('while two cards share an id, a parked step reminds nobody, and its record 
   assert.equal(dueReminders(fresh, {}, now).due.length, 0);
 });
 
-test('splitting a shared id by renaming or removing the Done card never turns the open card Done', () => {
+test('splitting a shared id by renaming or removing the Done card never turns the open card Done, and never loses the Done card', () => {
   // Value: protects=the open card with the owner's question stays open after Michael splits the ids either way; fails_when=the Done copy kept while the id was shared is read against the open card left with the id, so the guard sets it back to Done; why_new=ship review 2026-12-15, the split the note asks for was the only safe one; seam=guardCards across three ticks
   const { guardCards, emptyGuardState } = loadTs('src/shared/cardGuards.ts');
   const old = card('nick-stuck', { title: 'Nick is stuck', status: 'done', result: 'Left for now', createdAt: '2026-11-20T10:00:00Z' });
@@ -643,9 +643,18 @@ test('splitting a shared id by renaming or removing the Done card never turns th
   assert.equal(renamed.state.done['nick-stuck'], undefined, 'the open card is not guarded as Done');
   assert.ok(renamed.state.done['nick-stuck-nov'], 'the Done card is guarded under its new id');
   assert.equal(renamed.state.shared, undefined);
-  // The Done card removed: the open card stays open, and no copy comes back under its id.
+  // The Done card removed: the open card stays open, and the Done card comes
+  // back under an id of its own, never lost (ship review, 2026-12-15).
   const removed = guardCards([fresh], start);
-  assert.deepEqual([removed.fixes, removed.restored], [{}, []]);
+  assert.deepEqual(removed.fixes, {});
+  assert.deepEqual(removed.restored.map((c) => [c.id, c.status, c.result]), [['nick-stuck-done', 'done', 'Left for now']]);
+  assert.ok(removed.state.done['nick-stuck-done'], 'and is guarded there');
+  const { applyGuardFixes } = loadTs('src/shared/cardGuards.ts');
+  assert.deepEqual(applyGuardFixes([fresh], removed.fixes, removed.restored).map((c) => c.id), ['nick-stuck', 'nick-stuck-done']);
+  // A next tick brings back nothing more.
+  assert.deepEqual(guardCards(applyGuardFixes([fresh], removed.fixes, removed.restored), removed.state).restored, []);
+  // A renamed Done card is not copied back.
+  assert.deepEqual(renamed.restored, []);
   // The split the note asks for: the Done card keeps the id and is guarded as before.
   let st = guardCards([old, { ...fresh, id: 'nick-stuck-1214' }], start).state;
   const reopened = guardCards([{ ...old, status: 'todo' }, { ...fresh, id: 'nick-stuck-1214' }], st);

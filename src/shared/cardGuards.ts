@@ -155,6 +155,8 @@ export function guardCards(raw: unknown[], before: GuardState, at = new Date().t
   const reopened: GuardResult['reopened'] = [];
   const untriaged: GuardResult['untriaged'] = [];
   const fixes: GuardResult['fixes'] = {};
+  const ids = new Set(tasks.map((t) => t.id));
+  const splitLost: GuardCard[] = [];
   const now: GuardCard[] = tasks.map((t) => {
     // Which of two cards with one id is the Done one is unknown: neither is
     // fixed, and Michael gives the newer one its own id.
@@ -162,7 +164,18 @@ export function guardCards(raw: unknown[], before: GuardState, at = new Date().t
     const was = before.done[t.id];
     // Just split, and the card left with the id is not the Done one (Michael
     // gave the Done card the new id, or removed it): nothing was reopened.
-    if (was && t.status !== 'done' && before.shared?.includes(t.id) && !sameCard(was, t)) return t;
+    // A removed Done card comes back under an id of its own: a Done card is
+    // never lost (ship review, 2026-12-15).
+    if (was && t.status !== 'done' && before.shared?.includes(t.id) && !sameCard(was, t)) {
+      const renamed = tasks.some((c) => isCard(c) && c.id !== t.id && c.status === 'done' && sameCard(was, c));
+      if (!renamed) {
+        let id = `${t.id}-done`;
+        for (let n = 2; ids.has(id) || before.done[id]; n++) id = `${t.id}-done-${n}`;
+        ids.add(id);
+        splitLost.push({ ...was, id, status: 'done' });
+      }
+      return t;
+    }
     if (was && t.status !== 'done') {
       fixes[t.id] = restoreDone(was, t);
       reopened.push({ card: t, to: String(t.status ?? ''), openAsk: openAskIndexes(fixes[t.id].humanQA as never).length > 0 });
@@ -180,7 +193,7 @@ export function guardCards(raw: unknown[], before: GuardState, at = new Date().t
     return t;
   });
   const present = new Set(now.map((t) => t.id));
-  const restored = Object.values(before.done).filter((t) => !present.has(t.id));
+  const restored = [...Object.values(before.done).filter((t) => !present.has(t.id)), ...splitLost];
   now.push(...restored);
 
   const state: GuardState = { hive: before.hive, done: {}, doneAt: {}, placed: {}, reminders: {} };
