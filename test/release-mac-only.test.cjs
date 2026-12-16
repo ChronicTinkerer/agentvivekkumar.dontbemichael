@@ -60,7 +60,8 @@ test('RELEASE.md advertises the Mac DMG, and Windows only inside its strippable 
   }
   const win = (md.match(/<!-- windows -->([\s\S]*?)<!-- \/windows -->/) ?? [])[1] ?? '';
   assert.match(win, /`Dont-Be-Michael-[^`]+-win-x64-setup\.exe`\]\(https:\/\/github\.com\/agentvivekkumar\/dontbemichael\/releases\/download\/v/, 'tag pinned');
-  assert.match(win, /More info\*\*, then \*\*Run anyway/);
+  assert.match(win, /More info\*\*, check the publisher reads Vivek Kumar, then click \*\*Run anyway/, 'signed: check the publisher, and the reputation prompt still has its way past');
+  assert.doesNotMatch(win, /not yet signed/, 'signing is on: never say unsigned again');
   assert.match(win, /ARM PCs aren't supported/);
 });
 
