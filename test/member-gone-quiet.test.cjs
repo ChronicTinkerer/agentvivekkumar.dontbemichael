@@ -171,6 +171,12 @@ test('through the real tick: Michael is told once, lists Nick, and the roster sa
   hive.refreshOwnerRequests();
   assert.deepEqual(hive.stuckCards().filter((c) => c.issue === 'member-quiet'), []);
   assert.match(hive.teamRoster().status, /Nick busy \(Kenneth's asks\)/);
+
+  // When the cover ends (the owner resumes Nick), the silence counts from then, not from before it.
+  covered.delete('nick');
+  hive.refreshOwnerRequests();
+  assert.deepEqual(hive.stuckCards().filter((c) => c.issue === 'member-quiet'), [], 'no note the moment a cover ends');
+  assert.equal(inbox('god').filter((m) => m.subject === 'Nick has gone quiet').length, 1);
 });
 
 test('main feeds the watch only work events, skips covered members, and pauses the clock while the office is stopped or closing', () => {

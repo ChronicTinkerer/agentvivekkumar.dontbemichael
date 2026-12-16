@@ -104,7 +104,8 @@ test('Windows signing signs in to Azure with GitHub\'s identity, never a stored 
   assert.ok(!/AZURE_CLIENT_SECRET|secrets\.AZURE/.test(yml), 'no Azure secret anywhere');
   assert.match(yml, /\n    environment: release\n    permissions:\n      contents: write\n      id-token: write\n/);
   const login = stepText('Sign in to Azure for Windows signing');
-  assert.match(login, /if: matrix\.os == 'windows-2022' && vars\.WIN_SIGN_ACCOUNT != ''/);
+  assert.match(login, /if: matrix\.os == 'windows-2022' && vars\.WIN_SIGN_ACCOUNT != '' && startsWith\(github\.ref, 'refs\/tags\/v'\)\n/, 'only a release tag signs in');
+  assert.match(yml, /WIN_SIGN_ACCOUNT: \$\{\{ startsWith\(github\.ref, 'refs\/tags\/v'\) && vars\.WIN_SIGN_ACCOUNT \|\| '' \}\}/, 'a manual run builds unsigned');
   assert.match(login, /uses: azure\/login@v2/);
   for (const k of ['client-id: ${{ vars.AZURE_CLIENT_ID }}', 'tenant-id: ${{ vars.AZURE_TENANT_ID }}', 'subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}']) assert.ok(login.includes(k), k);
   const warm = stepText('Check the Windows signing sign in');
@@ -116,8 +117,10 @@ test('Windows signing signs in to Azure with GitHub\'s identity, never a stored 
 test('with signing on, an installer not signed by the publisher fails before upload', () => {
   // Value: protects=a silently unsigned or wrongly signed installer never ships; fails_when=the check is dropped, runs with signing off, or skips the publisher; why_new=Windows signing wiring; seam=source pins (PowerShell, Windows only); no_claim=Windows' download filter reputation
   const check = stepText('Check the Windows signature');
-  assert.match(check, /if: matrix\.os == 'windows-2022' && vars\.WIN_SIGN_ACCOUNT != ''/);
+  assert.match(check, /if: matrix\.os == 'windows-2022' && vars\.WIN_SIGN_ACCOUNT != '' && startsWith\(github\.ref, 'refs\/tags\/v'\)\n/);
   assert.match(check, /Get-AuthenticodeSignature/);
   assert.match(check, /\$sig\.Status -ne 'Valid' -or \$who -ne \$env:WIN_SIGN_PUBLISHER/);
+  // An empty dist must fail too, or the check passes having looked at nothing.
+  assert.match(check, /if \(\$files\.Count -eq 0\) \{[^}]*exit 1 \}/);
   assert.ok(yml.indexOf('- name: Check the Windows signature') < yml.indexOf('- name: Upload build artifacts'));
 });

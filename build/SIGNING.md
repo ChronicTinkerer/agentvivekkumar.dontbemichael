@@ -113,6 +113,11 @@ Repository **variables** (Settings, Secrets and variables, Actions, Variables):
 No secrets: the build signs in with GitHub's own identity token, which Azure
 trusts for the `release` environment only. There is no password to renew.
 
+Only a `v*` release tag signs; a manual run builds unsigned. Limit the `release`
+environment to those tags too (Settings, Environments, `release`, Deployment
+branches and tags: selected, tag rule `v*`), so no branch can get a token Azure
+accepts.
+
 Set `WIN_SIGN_ACCOUNT` last. Once it is set, a missing value fails the Windows leg
 (the Mac release still goes out), and a built `.exe` not signed by
 `WIN_SIGN_PUBLISHER` fails it too. Never turn signing off again after a signed

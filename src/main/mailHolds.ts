@@ -2,7 +2,8 @@
  * Keeps the flagged emails that hold replies (shared/mailHolds.ts) in the
  * office's data folder, so a restart never lets a held reply through.
  */
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync } from 'node:fs';
+import { writeFileAtomic } from './atomicFile';
 import { heldBy, withFlagged, type FlaggedEmail, type OutgoingShape } from '../shared/mailHolds';
 
 export interface MailHoldDeps {
@@ -23,20 +24,26 @@ export class MailHoldStore {
 
   private load(): void {
     if (this.loaded) return;
-    try {
-      const raw = JSON.parse(readFileSync(this.deps.path, 'utf8')) as { flagged?: unknown };
-      if (Array.isArray(raw.flagged)) {
-        this.list = raw.flagged.filter((f): f is FlaggedEmail => !!f && typeof f === 'object'
-          && typeof (f as FlaggedEmail).mailbox === 'string' && typeof (f as FlaggedEmail).id === 'string' && typeof (f as FlaggedEmail).at === 'number');
+    let text: string | null = null;
+    try { text = readFileSync(this.deps.path, 'utf8'); } catch { /* no file yet */ }
+    if (text !== null) {
+      try {
+        const raw = JSON.parse(text) as { flagged?: unknown };
+        if (Array.isArray(raw.flagged)) {
+          this.list = raw.flagged.filter((f): f is FlaggedEmail => !!f && typeof f === 'object'
+            && typeof (f as FlaggedEmail).mailbox === 'string' && typeof (f as FlaggedEmail).id === 'string' && typeof (f as FlaggedEmail).at === 'number');
+        }
+      } catch {
+        // Kept beside it, never written over: the next save starts a new list
+        // (adversarial review: a bad file was silently replaced).
+        try { renameSync(this.deps.path, `${this.deps.path}.unreadable-${this.now()}`); } catch { /* the new list still saves */ }
       }
-    } catch { /* no file yet */ }
+    }
     this.loaded = true;
   }
 
   private save(): void {
-    const tmp = `${this.deps.path}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ flagged: this.list }, null, 2), { mode: 0o600 });
-    renameSync(tmp, this.deps.path);
+    writeFileAtomic(this.deps.path, JSON.stringify({ flagged: this.list }, null, 2));
   }
 
   /** An email a member read had lines aimed at an AI. */
@@ -47,27 +54,39 @@ export class MailHoldStore {
   }
 
   /** The flagged email holding this send, or null to send. `first` is true
-   *  the first time this member is held by it, so Michael is told once. */
+   *  until Michael has been told about this member's hold (`told`). */
   check(agentId: string, out: OutgoingShape): { held: FlaggedEmail; first: boolean } | null {
     this.load();
     const f = heldBy(this.list, out, this.now());
     if (!f) return null;
-    const first = !f.heldFor?.includes(agentId);
-    if (first) {
-      f.heldFor = [...(f.heldFor ?? []), agentId];
-      try { this.save(); } catch { /* the hold stands */ }
-    }
-    return { held: { ...f }, first };
+    return { held: { ...f }, first: !f.heldFor?.includes(agentId) };
   }
 
-  /** Michael's release: replies to it go from now on. Returns the members told. */
+  /** Michael was told this member is held, so the next try tells him no more,
+   *  and the member hears when he releases it. Recorded only after the notice
+   *  went, so a lost notice is sent again (adversarial review). */
+  told(agentId: string, held: Pick<FlaggedEmail, 'mailbox' | 'id'>): void {
+    this.load();
+    const f = this.list.find((x) => x.mailbox === held.mailbox && x.id === held.id);
+    if (!f || f.heldFor?.includes(agentId)) return;
+    f.heldFor = [...(f.heldFor ?? []), agentId];
+    try { this.save(); } catch { /* Michael is told again next time */ }
+  }
+
+  /** Michael's release: replies to it go from now on. It covers every email
+   *  from that sender flagged so far, so one decision is one release, and a
+   *  repeat tells nobody again (red team). Returns the members told. */
   release(mailbox: string, id: string, why: string): { found: boolean; told: string[] } {
     this.load();
     const f = this.list.find((x) => x.mailbox === mailbox && x.id === id);
     if (!f) return { found: false, told: [] };
-    f.releasedAt = this.now();
-    this.save();
-    const told = f.heldFor ?? [];
+    if (f.releasedAt) return { found: true, told: [] };
+    const group = this.list.filter((x) => !x.releasedAt && (x === f || (!!f.from && x.from === f.from)));
+    const at = this.now();
+    for (const x of group) x.releasedAt = at;
+    // Unsaved means not released: the hold stands and Michael hears the error.
+    try { this.save(); } catch (e) { for (const x of group) delete x.releasedAt; throw e; }
+    const told = [...new Set(group.flatMap((x) => x.heldFor ?? []))];
     for (const agentId of told) {
       try {
         this.deps.tell?.(agentId, 'Reply released', `${this.deps.michael?.() ?? 'Michael'} released your reply about the email${f.from ? ` from ${f.from}` : ''}${f.subject ? ` (subject ${JSON.stringify(f.subject.slice(0, 120))})` : ''}. You can send it now.${why ? ` Their note: ${why.slice(0, 500)}` : ''}`);

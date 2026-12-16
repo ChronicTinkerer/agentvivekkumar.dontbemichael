@@ -4315,7 +4315,9 @@ export class HiveManager {
           // A release for a reply held for a flagged email (shared/mailHolds.ts):
           // only Michael's counts; anyone else is told so. Never mail.
           const release = (partial as { release?: unknown }).release;
-          if (msg.to === 'mail-hold' && this.mailHoldHandler && !research) {
+          // A plain reply to mail-hold carries no release: it falls through to the
+          // quiet drop, so an answer never bounces back and forth (adversarial review).
+          if (msg.to === 'mail-hold' && release !== undefined && this.mailHoldHandler && !research) {
             if (!journal?.delivered) {
               let reply: string;
               try {
@@ -5060,14 +5062,18 @@ export class HiveManager {
     for (const [id, a] of Object.entries(reg.agents ?? {})) {
       if (id === godId || !a || a.isAssistant || a.closedByOwner || a.archived || a.onHold) continue;
       const live = this.memberLiveness(id);
-      if (!live || live.covered) continue;
+      if (!live) continue;
+      // Covered time (paused, stuck, in a silent episode) is not silence: the
+      // clock starts again when the cover ends (adversarial review).
+      if (live.covered) { this.quietCoveredAt.set(id, now); continue; }
+      const coveredAt = this.quietCoveredAt.get(id) ?? 0;
       const unread = this.listMessages(join(this.agentDir(id), 'inbox'))
         .map((m) => ({ at: Date.parse(m.created_at), from: fromWords(m.from), subject: typeof m.subject === 'string' ? m.subject : undefined }))
         .filter((u) => Number.isFinite(u.at));
       const doing = cards
         .filter((t) => t && t.status === 'doing' && t.assignee === id && typeof t.id === 'string')
         .map((t) => ({ id: t.id as string, title: String(t.title ?? t.id).trim() || (t.id as string) }));
-      members.push({ id, name: nameOf(id), lastActiveAt: live.lastActiveAt, unread, doing });
+      members.push({ id, name: nameOf(id), lastActiveAt: Math.max(live.lastActiveAt, coveredAt), unread, doing });
     }
     // Michael's messages to a member since a time: his sent copies and any
     // still in his outbox, addressed by id or by name.
@@ -5598,6 +5604,8 @@ export class HiveManager {
    *  running, not reporting, stuck on a prompt, paused by the owner). Null
    *  leaves the member out. Set by index.ts. */
   memberLiveness: ((agentId: string) => { lastActiveAt: number; covered: boolean } | null) | null = null;
+  /** When each member was last covered by another watch, for the quiet clock. */
+  private quietCoveredAt = new Map<string, number>();
   /** The whole office is stopped (an account limit) or closing: silence then
    *  does not count. Set by index.ts. */
   officePaused: (() => boolean) | null = null;

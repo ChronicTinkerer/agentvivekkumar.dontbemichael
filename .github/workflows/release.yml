@@ -122,7 +122,9 @@ jobs:
         shell: bash
         env:
           WIN_SIGN_ENDPOINT: ${{ vars.WIN_SIGN_ENDPOINT }}
-          WIN_SIGN_ACCOUNT: ${{ vars.WIN_SIGN_ACCOUNT }}
+          # Only a release tag signs: a manual run builds unsigned, so no branch
+          # can get the publisher's signature (ship review).
+          WIN_SIGN_ACCOUNT: ${{ startsWith(github.ref, 'refs/tags/v') && vars.WIN_SIGN_ACCOUNT || '' }}
           WIN_SIGN_PROFILE: ${{ vars.WIN_SIGN_PROFILE }}
           WIN_SIGN_PUBLISHER: ${{ vars.WIN_SIGN_PUBLISHER }}
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
@@ -148,7 +150,7 @@ jobs:
       # identity token is fresh, so signing minutes later needs no new sign in;
       # it also fails here, early, when the role or the trust is wrong.
       - name: Sign in to Azure for Windows signing
-        if: matrix.os == 'windows-2022' && vars.WIN_SIGN_ACCOUNT != ''
+        if: matrix.os == 'windows-2022' && vars.WIN_SIGN_ACCOUNT != '' && startsWith(github.ref, 'refs/tags/v')
         uses: azure/login@v2
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
@@ -156,7 +158,7 @@ jobs:
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
       - name: Check the Windows signing sign in
-        if: matrix.os == 'windows-2022' && vars.WIN_SIGN_ACCOUNT != ''
+        if: matrix.os == 'windows-2022' && vars.WIN_SIGN_ACCOUNT != '' && startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: az account get-access-token --resource https://codesigning.azure.net --query expiresOn -o tsv
 
@@ -198,13 +200,15 @@ jobs:
       # With signing on, every .exe must carry a valid signature from the
       # publisher named above, or the Windows leg fails before upload.
       - name: Check the Windows signature
-        if: matrix.os == 'windows-2022' && vars.WIN_SIGN_ACCOUNT != ''
+        if: matrix.os == 'windows-2022' && vars.WIN_SIGN_ACCOUNT != '' && startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
           WIN_SIGN_PUBLISHER: ${{ vars.WIN_SIGN_PUBLISHER }}
         run: |
+          $files = @(Get-ChildItem dist -Filter *.exe)
+          if ($files.Count -eq 0) { Write-Host "::error::no installer in dist to check"; exit 1 }
           $bad = 0
-          foreach ($f in Get-ChildItem dist -Filter *.exe) {
+          foreach ($f in $files) {
             $sig = Get-AuthenticodeSignature $f.FullName
             $who = if ($sig.SignerCertificate) { $sig.SignerCertificate.GetNameInfo('SimpleName', $false) } else { '' }
             Write-Host "$($f.Name): $($sig.Status), $who"

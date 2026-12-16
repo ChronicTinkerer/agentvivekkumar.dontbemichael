@@ -291,7 +291,8 @@ export const StudioStage = memo(function StudioStage({ config: initialConfig, bl
       for (const el of host.querySelectorAll<HTMLElement | SVGElement>(`[data-seat="${CSS.escape(key)}"]`)) {
         // Inside the stage's own drawing a unit is a stage pixel; elsewhere it is scaled.
         const f = el.closest('svg[viewBox]') ? 1 : k;
-        const kept = el.style.transition;
+        // A slide still running is not kept, so the restore leaves no stale one.
+        const kept = el.style.transition.split(',').map((t) => t.trim()).filter((t) => t && !t.startsWith('translate')).join(', ');
         el.style.transition = 'none';
         el.style.translate = `${(was.x - slot.x) * f}px ${(was.y - slot.y) * f}px`;
         void el.getBoundingClientRect();
@@ -301,7 +302,7 @@ export const StudioStage = memo(function StudioStage({ config: initialConfig, bl
       }
     }
   // Only a new plan slides; k and paused are read as they are at that moment.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- diff-guard-ok: the slide must fire on a new plan only, never on zoom or pause
   }, [plan]);
   const svgRef = useRef<SVGSVGElement | null>(null);
   useEffect(() => {

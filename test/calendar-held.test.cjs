@@ -110,13 +110,14 @@ test('Find another time is refused on a card that asks no new time', async () =>
   try {
     await google.handleGoogleRequest(o.deps, 'pam', 'calendar_delete_event', { event_id: 'ev1', notify_attendees: true });
     await google.handleGoogleRequest(o.deps, 'pam', 'calendar_update_event', { account: 'hello@acme.example', event_id: 'ev1', description: 'New notes', notify_attendees: true });
+    await google.handleGoogleRequest(o.deps, 'pam', 'calendar_create_event', { title: 'Demo', start: '2026-12-14T10:00:00-06:00', end: '2026-12-14T10:30:00-06:00', attendees: ['lee@other.example'], notify_attendees: true });
     const held = o.store.waiting();
-    assert.deepEqual(held.map((h) => h.kind), ['cancel', 'change']);
+    assert.deepEqual(held.map((h) => h.kind), ['cancel', 'change', 'invite']);
     for (const h of held) {
       assert.equal(asksNewTime(h), false);
       assert.deepEqual(await o.store.decide(h.id, 'retime'), { ok: false });
     }
-    assert.equal(o.store.waiting().length, 2, 'both cards stay');
+    assert.equal(o.store.waiting().length, 3, 'every card stays');
     assert.equal(o.told.length, 0);
   } finally { o.done(); }
 });

@@ -1078,15 +1078,19 @@ export class MailService {
   /** One attachment's bytes, by its place in the list `read` gave (from 1).
    *  The size is checked before anything downloads, and again on what arrives,
    *  since a sender's declared size proves nothing. */
-  async attachment(id: string, messageId: string, position: number): Promise<{ name: string; bytes: Buffer }> {
+  async attachment(id: string, messageId: string, position: number): Promise<{ name: string; bytes: Buffer; from?: string; messageId?: string }> {
     const { key, uid } = parseMessageId(messageId);
     return this.inFolder(id, MailService.folderOf(key), async (c) => {
-      const m = await c.fetchOne(uid, { uid: true, flags: true, bodyStructure: true }, { uid: true });
+      const m = await c.fetchOne(uid, { uid: true, flags: true, bodyStructure: true, envelope: true }, { uid: true });
       MailService.checkReadable(m, uid, key);
       const nodes = m.bodyStructure ? attachmentNodes(m.bodyStructure) : [];
       const node = nodes[position - 1];
       if (!node) throw new MailError('bad-request', `That email has ${nodes.length} attachment${nodes.length === 1 ? '' : 's'}; there is no number ${position}.`);
-      return { name: attachmentName(node), bytes: await MailService.downloadAttachment(c, uid, node) };
+      const sender = m.envelope?.from?.[0]?.address;
+      return {
+        name: attachmentName(node), bytes: await MailService.downloadAttachment(c, uid, node),
+        ...(sender ? { from: sender } : {}), ...(m.envelope?.messageId ? { messageId: m.envelope.messageId } : {})
+      };
     }, 'Fetching the attachment', false, ATTACHMENT_TIMEOUT_MS);
   }
 
@@ -1720,7 +1724,7 @@ async function keptRefs(svc: MailService, mailbox: string, input: ComposeInput):
 
 type MailRequestDeps = Pick<MailDeps, 'getConfig' | 'log'> & { outgoing?: Pick<OutgoingFiles, 'read' | 'keep' | 'settled' | 'drop' | 'load'>; memberFolder?: (agentId: string) => string | undefined; documentText?: (path: string) => Promise<string | null>; audit?: (event: Record<string, unknown>) => void; organized?: (moved: OrganizedMove) => void; proposals?: ProposalStore; fitCheck?: StandingFitCheck; present?: (agentId: string) => boolean; tellMichael?: (subject: string, body: string) => void;
   /** Flagged emails that hold replies (mailHolds.ts); Michael is never held. */
-  holds?: Pick<MailHoldStore, 'flagged' | 'check'>; isMichael?: (agentId: string) => boolean; michaelName?: () => string; agentName?: (agentId: string) => string };
+  holds?: Pick<MailHoldStore, 'flagged' | 'check' | 'told'>; isMichael?: (agentId: string) => boolean; michaelName?: () => string; agentName?: (agentId: string) => string };
 
 /** Messages Michael has already heard were flagged, so a re-read does not tell him twice. */
 const flaggedTold = new Set<string>();
@@ -1915,7 +1919,9 @@ async function runMailRequest(
       const address = mailboxAddress(cfg, mailbox!);
       if (hold.first) {
         const n = heldNotice(deps.agentName?.(agentId) ?? agentId, address, hold.held);
-        try { deps.tellMichael?.(n.subject, n.body); } catch { /* the hold stands */ }
+        try {
+          if (deps.tellMichael) { deps.tellMichael(n.subject, n.body); deps.holds.told(agentId, hold.held); }
+        } catch { /* the hold stands; Michael is told on the next try */ }
       }
       try { deps.audit?.({ kind: 'mail-held', agentId, mailbox }); } catch { /* the hold stands */ }
       return { status: 409, body: { error: heldReason(address, hold.held, deps.michaelName?.() ?? 'Michael') } };
@@ -2165,7 +2171,7 @@ async function runMailRequest(
       const flags = text === null ? [] : flagInstructionLike(text.slice(0, ATTACHMENT_SCREEN_CHARS));
       if (flags.length) {
         tellMichaelFlagged(deps, cfg, agentId, mailbox!, `${id}#${position}`, { subject: label, instruction_like: flags }, 'attachment');
-        try { deps.holds?.flagged({ mailbox: mailbox!, id, subject: label }); } catch (e) { deps.log?.(`[mail] hold list not saved: ${e instanceof Error ? e.message : String(e)}`); }
+        try { deps.holds?.flagged({ mailbox: mailbox!, id, subject: label, messageId: got.messageId, from: addressOf(got.from) }); } catch (e) { deps.log?.(`[mail] hold list not saved: ${e instanceof Error ? e.message : String(e)}`); }
       }
       const how = ['docx', 'xlsx', 'pptx'].includes(kind.id) ? ' Read it with the doc-text command.' : '';
       return { status: 200, body: {

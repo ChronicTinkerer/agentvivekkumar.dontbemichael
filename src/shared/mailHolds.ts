@@ -54,9 +54,11 @@ export interface OutgoingShape {
 /** The flagged email an outgoing one touches and that is still held, or null. */
 export function heldBy(list: readonly FlaggedEmail[], out: OutgoingShape, now: number): FlaggedEmail | null {
   const recipients = new Set([...addressesIn(out.to), ...addressesIn(out.cc)]);
-  const live = (f: FlaggedEmail) => f.mailbox === out.mailbox && !f.releasedAt && now - f.at <= HOLD_DAYS * 86_400_000;
+  const live = (f: FlaggedEmail) => !f.releasedAt && now - f.at <= HOLD_DAYS * 86_400_000;
+  // Ids are per mailbox; the sender and Message-ID hold from any mailbox the
+  // member can send from (specialist review: Also sends from got around it).
   return list.find((f) => live(f) && (
-    out.refIds.includes(f.id)
+    (f.mailbox === out.mailbox && out.refIds.includes(f.id))
     || (!!f.messageId && f.messageId === out.answers)
     || (!!f.from && recipients.has(f.from))
   )) ?? null;
@@ -67,7 +69,12 @@ export function withFlagged(list: readonly FlaggedEmail[], f: FlaggedEmail): Fla
   const rest = list.filter((x) => !(x.mailbox === f.mailbox && x.id === f.id));
   const prev = list.find((x) => x.mailbox === f.mailbox && x.id === f.id);
   // Released stays released: reading it again does not hold it once more.
-  return [...rest, { ...prev, ...f, heldFor: prev?.heldFor, releasedAt: prev?.releasedAt }].slice(-HOLD_MAX);
+  const all = [...rest, { ...prev, ...f, heldFor: prev?.heldFor, releasedAt: prev?.releasedAt }];
+  if (all.length <= HOLD_MAX) return all;
+  // Over the cap, released and expired entries go first, so a live hold is
+  // never lifted early just because many emails were flagged.
+  const spent = (x: FlaggedEmail) => !!x.releasedAt || f.at - x.at > HOLD_DAYS * 86_400_000;
+  return all.filter((x) => !spent(x)).slice(-HOLD_MAX);
 }
 
 /** What the member reads when its send is held. */
