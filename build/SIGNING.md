@@ -89,8 +89,11 @@ Windows shows "Windows protected your PC" (README: More info, Run anyway).
    complete (US or Canada only for individuals).
 5. Create a **certificate profile** of type Public Trust on that validation. Note
    its name and the subject name it shows (your name as Windows will show it).
-6. Create an **app registration** in Microsoft Entra ID with a client secret, and
-   give it the **Artifact Signing Certificate Profile Signer** role on the account.
+6. Create an **app registration** in Microsoft Entra ID (no client secret). Under
+   Certificates & secrets, Federated credentials, add one for GitHub Actions:
+   organization `agentvivekkumar`, repository `dontbemichael`, entity type
+   Environment, environment `release`. Give the app registration the **Artifact
+   Signing Certificate Profile Signer** role on the account.
 
 ## CI setup
 
@@ -103,15 +106,18 @@ Repository **variables** (Settings, Secrets and variables, Actions, Variables):
 | `WIN_SIGN_PROFILE` | the certificate profile name |
 | `WIN_SIGN_PUBLISHER` | the certificate's subject name, exactly |
 
-Repository **secrets**: `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`
-from the app registration.
+| `AZURE_TENANT_ID` | the directory (tenant) ID of the app registration |
+| `AZURE_CLIENT_ID` | the app registration's application (client) ID |
+| `AZURE_SUBSCRIPTION_ID` | the subscription that holds the signing account |
+
+No secrets: the build signs in with GitHub's own identity token, which Azure
+trusts for the `release` environment only. There is no password to renew.
 
 Set `WIN_SIGN_ACCOUNT` last. Once it is set, a missing value fails the Windows leg
 (the Mac release still goes out), and a built `.exe` not signed by
 `WIN_SIGN_PUBLISHER` fails it too. Never turn signing off again after a signed
 release: a signed install only accepts updates signed by the same publisher, so an
-unsigned release would leave those installs unable to update. Renew the client
-secret before it expires for the same reason.
+unsigned release would leave those installs unable to update.
 
 ## Verify a Windows build
 

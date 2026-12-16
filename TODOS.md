@@ -1181,7 +1181,7 @@ A live end-to-end run is required before adding an engine: Gemini has never been
 
 ### Sign the Windows installer
 
-**What:** Open the Microsoft Artifact Signing account (owner picked it 2026-12-16), then set the repository variables and secrets in `build/SIGNING.md`. The workflow side is built: `release.yml` signs once `WIN_SIGN_ACCOUNT` is set and stays unsigned until then. After the first signed release, change the README's Windows install steps (More info, Run anyway).
+**What:** Open the Microsoft Artifact Signing account (owner picked it 2026-12-16), then set the repository variables in `build/SIGNING.md` (no secrets: the build signs in with GitHub's identity token). The workflow side is built: `release.yml` signs once `WIN_SIGN_ACCOUNT` is set and stays unsigned until then. After the first signed release, change the README's Windows install steps (More info, Run anyway).
 
 **Why:** Unsigned installers show "Windows protected your PC"; people must click More info, then Run anyway. Some small business owners stop there.
 

@@ -43,7 +43,7 @@ const FULL = {
   WIN_SIGN_ACCOUNT: 'office-signing',
   WIN_SIGN_PROFILE: 'public-trust',
   WIN_SIGN_PUBLISHER: 'Jane Doe',
-  AZURE_TENANT_ID: 't', AZURE_CLIENT_ID: 'c', AZURE_CLIENT_SECRET: 's'
+  AZURE_TENANT_ID: 't', AZURE_CLIENT_ID: 'c', AZURE_SUBSCRIPTION_ID: 's'
 };
 
 function runSetup(env) {
@@ -62,7 +62,7 @@ const posixOnly = { skip: process.platform === 'win32' ? 'runs the workflow step
 test('without WIN_SIGN_ACCOUNT the installer is built unsigned and the leg does not fail', posixOnly, () => {
   // Value: protects=a release before the owner's account exists; fails_when=unset signing stops the Windows leg or passes signing options; why_new=Windows signing wiring; seam=the step's own bash; no_claim=Artifact Signing itself
   const { WIN_SIGN_ACCOUNT, ...rest } = FULL;
-  const r = runSetup({ ...rest, AZURE_CLIENT_SECRET: '' });
+  const r = runSetup({ ...rest, AZURE_SUBSCRIPTION_ID: '' });
   assert.equal(r.status, 0, r.out);
   assert.equal(r.args, null);
   assert.match(r.out, /built unsigned/);
@@ -70,9 +70,9 @@ test('without WIN_SIGN_ACCOUNT the installer is built unsigned and the leg does 
 
 test('with WIN_SIGN_ACCOUNT set, any missing value fails the Windows leg and names it', posixOnly, () => {
   // Value: protects=signed installs never get an unsigned update they would refuse; fails_when=a half set up account builds unsigned; why_new=electron-updater checks the publisher of a signed install; seam=the step's own bash; no_claim=the Mac leg (continue-on-error is pinned in release-mac-only)
-  const r = runSetup({ ...FULL, WIN_SIGN_PROFILE: '', AZURE_CLIENT_SECRET: '' });
+  const r = runSetup({ ...FULL, WIN_SIGN_PROFILE: '', AZURE_SUBSCRIPTION_ID: '' });
   assert.equal(r.status, 1, r.out);
-  assert.match(r.out, /missing: WIN_SIGN_PROFILE AZURE_CLIENT_SECRET/);
+  assert.match(r.out, /missing: WIN_SIGN_PROFILE AZURE_SUBSCRIPTION_ID/);
   assert.equal(r.args, null);
 });
 
@@ -90,16 +90,27 @@ test('with everything set, the signing options reach electron-builder intact', p
   } } });
 });
 
-test('the package step passes the options, and the Azure sign in reaches Windows only', () => {
-  // Value: protects=the signer gets its options and credentials, the Mac leg gets neither; fails_when=the args file is not read or the secrets leak to the Mac leg; why_new=Windows signing wiring; seam=source pins; no_claim=none beyond protects
+test('the package step passes the options to electron-builder', () => {
+  // Value: protects=the signer gets its options; fails_when=the args file is not read or the options are not passed; why_new=Windows signing wiring; seam=source pins; no_claim=none beyond protects
   const pack = stepText('Package installers');
   assert.match(pack, /while IFS= read -r a; do SIGN\+=\("\$a"\); done < "\$RUNNER_TEMP\/win-sign\.args"/);
   assert.match(pack, /npx electron-builder \$\{\{ matrix\.args \}\} --publish never "\$\{SIGN\[@\]\}"/);
-  for (const k of ['AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET']) {
-    assert.match(pack, new RegExp(`${k}: \\$\\{\\{ matrix\\.os == 'windows-2022' && secrets\\.${k} \\|\\| '' \\}\\}`));
-  }
   assert.match(stepText('Set up Windows signing'), /if: matrix\.os == 'windows-2022'/);
   assert.ok(!/azureSignOptions/.test(fs.readFileSync(path.join(root, 'electron-builder.yml'), 'utf8')), 'signing is turned on only by the workflow');
+});
+
+test('Windows signing signs in to Azure with GitHub\'s identity, never a stored password', () => {
+  // Value: protects=no Azure password to leak or expire and break updates of signed installs; fails_when=a client secret comes back, the job loses id-token or its environment, or sign in runs with signing off or after packaging; why_new=owner 2026-12-16 chose no password; seam=source pins; no_claim=Azure's federated trust itself (set up in the portal)
+  assert.ok(!/AZURE_CLIENT_SECRET|secrets\.AZURE/.test(yml), 'no Azure secret anywhere');
+  assert.match(yml, /\n    environment: release\n    permissions:\n      contents: write\n      id-token: write\n/);
+  const login = stepText('Sign in to Azure for Windows signing');
+  assert.match(login, /if: matrix\.os == 'windows-2022' && vars\.WIN_SIGN_ACCOUNT != ''/);
+  assert.match(login, /uses: azure\/login@v2/);
+  for (const k of ['client-id: ${{ vars.AZURE_CLIENT_ID }}', 'tenant-id: ${{ vars.AZURE_TENANT_ID }}', 'subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}']) assert.ok(login.includes(k), k);
+  const warm = stepText('Check the Windows signing sign in');
+  assert.match(warm, /az account get-access-token --resource https:\/\/codesigning\.azure\.net/);
+  const order = ['Set up Windows signing', 'Sign in to Azure for Windows signing', 'Check the Windows signing sign in', 'Package installers'].map((n) => yml.indexOf(`- name: ${n}`));
+  assert.deepEqual([...order].sort((a, b) => a - b), order);
 });
 
 test('with signing on, an installer not signed by the publisher fails before upload', () => {

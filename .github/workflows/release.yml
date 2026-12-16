@@ -19,6 +19,13 @@ jobs:
   build:
     name: Build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # Windows signing signs in to Azure with GitHub's own identity token, no
+    # stored password (owner, 2026-12-16). Azure trusts this repository's
+    # "release" environment only, so the job runs in it.
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
     # Windows is a beta: its failure never blocks the Mac release (R1).
     continue-on-error: ${{ matrix.os == 'windows-2022' }}
     strategy:
@@ -106,8 +113,10 @@ jobs:
       #            WIN_SIGN_ACCOUNT    the Artifact Signing account name
       #            WIN_SIGN_PROFILE    the certificate profile name
       #            WIN_SIGN_PUBLISHER  the certificate's subject name, exactly as Windows shows it
-      #   secrets: AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET (an app
-      #            registration with the Artifact Signing Certificate Profile Signer role)
+      #            AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_SUBSCRIPTION_ID  an app
+      #            registration with the Artifact Signing Certificate Profile Signer
+      #            role and a federated credential for this repository's "release"
+      #            environment. No secret: none of these are passwords.
       - name: Set up Windows signing
         if: matrix.os == 'windows-2022'
         shell: bash
@@ -116,13 +125,13 @@ jobs:
           WIN_SIGN_ACCOUNT: ${{ vars.WIN_SIGN_ACCOUNT }}
           WIN_SIGN_PROFILE: ${{ vars.WIN_SIGN_PROFILE }}
           WIN_SIGN_PUBLISHER: ${{ vars.WIN_SIGN_PUBLISHER }}
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
         run: |
           if [ -z "$WIN_SIGN_ACCOUNT" ]; then echo "::notice::Windows signing is not set up (WIN_SIGN_ACCOUNT): the installer is built unsigned."; exit 0; fi
           missing=""
-          for v in WIN_SIGN_ENDPOINT WIN_SIGN_PROFILE WIN_SIGN_PUBLISHER AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET; do
+          for v in WIN_SIGN_ENDPOINT WIN_SIGN_PROFILE WIN_SIGN_PUBLISHER AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_SUBSCRIPTION_ID; do
             if [ -z "${!v}" ]; then missing="$missing $v"; fi
           done
           if [ -n "$missing" ]; then echo "::error::Windows signing is on (WIN_SIGN_ACCOUNT is set) but these are missing:$missing"; exit 1; fi
@@ -133,6 +142,23 @@ jobs:
             echo "-c.win.azureSignOptions.certificateProfileName=$WIN_SIGN_PROFILE"
           } > "$RUNNER_TEMP/win-sign.args"
           echo "Windows signing on: $WIN_SIGN_PUBLISHER, account $WIN_SIGN_ACCOUNT, profile $WIN_SIGN_PROFILE"
+
+      # The signer (Invoke-TrustedSigning) finds this Azure CLI sign in. The
+      # second command fetches the signing service's token now, while GitHub's
+      # identity token is fresh, so signing minutes later needs no new sign in;
+      # it also fails here, early, when the role or the trust is wrong.
+      - name: Sign in to Azure for Windows signing
+        if: matrix.os == 'windows-2022' && vars.WIN_SIGN_ACCOUNT != ''
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Check the Windows signing sign in
+        if: matrix.os == 'windows-2022' && vars.WIN_SIGN_ACCOUNT != ''
+        shell: bash
+        run: az account get-access-token --resource https://codesigning.azure.net --query expiresOn -o tsv
 
       - name: Package installers
         shell: bash
@@ -168,10 +194,6 @@ jobs:
           APPLE_ID: ${{ matrix.os == 'macos-latest' && secrets.APPLE_ID || '' }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.os == 'macos-latest' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
           APPLE_TEAM_ID: ${{ matrix.os == 'macos-latest' && secrets.APPLE_TEAM_ID || '' }}
-          # Windows signing: read by Artifact Signing's own sign in, Windows only.
-          AZURE_TENANT_ID: ${{ matrix.os == 'windows-2022' && secrets.AZURE_TENANT_ID || '' }}
-          AZURE_CLIENT_ID: ${{ matrix.os == 'windows-2022' && secrets.AZURE_CLIENT_ID || '' }}
-          AZURE_CLIENT_SECRET: ${{ matrix.os == 'windows-2022' && secrets.AZURE_CLIENT_SECRET || '' }}
 
       # With signing on, every .exe must carry a valid signature from the
       # publisher named above, or the Windows leg fails before upload.
