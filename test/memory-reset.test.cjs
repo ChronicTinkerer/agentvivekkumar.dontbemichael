@@ -574,7 +574,8 @@ test('every reader of handled messages has its after reset behavior stated here'
       fileOwnerNotes: 'files into a fresh folder',
       ownerAnswersWithoutRequest: 'only waiting messages count (pinned above)',
       awaitingReplies: 'zero (pinned above)',
-      messageHistory: 'only waiting messages show (pinned above)'
+      messageHistory: 'only waiting messages show (pinned above)',
+      watchQuietMembers: 'counts Michael\'s messages to a quiet member from outbox/.sent; none after a reset, so his second note waits for two new ones'
     },
     'src/main/index.ts': {
       isFloorQuiet: 'a missing folder is skipped; inbox, log and terminals still judge',

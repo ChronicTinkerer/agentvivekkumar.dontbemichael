@@ -101,6 +101,7 @@ import {
 import { HOUSE_RULES_CHANGED_SUBJECT, houseRulesNoticeBody, houseRulesToTell } from '../shared/houseRulesNotice';
 import { DESCRIPTION_RELAYOUT_SUBJECT, cardsToRelayout, descriptionRelayoutBody } from '../shared/descriptionRelayout';
 import { applyGuardFixes, restoreDone, dueReminders, guardSignature, emptyGuardState, guardCards, waitingChecks, type GuardCard, type GuardState } from '../shared/cardGuards';
+import { PAUSE_GAP_MS, notePause, quietNote, quietTick, quietWhat, type PausedSpan, type QuietEpisode, type QuietInput } from '../shared/memberQuiet';
 import { DURABLE_OPS, isHeldRename, NO_SYNC_OPS, NO_WAIT_OPS, RENAME_RETRY_MS, sleepSync, writeFileAtomic, type AtomicFileOps } from './atomicFile';
 import { appendHiveFile, isInside, plainFolderBelow, readHiveText, writeHiveFile } from './hiveFile';
 import { exitCause } from '../shared/agentExit';
@@ -483,7 +484,7 @@ export function michaelInstructions(name: string, b: PromptBusiness, p: PromptPa
     'You alone write the task board (tasks.json). Team members file what their work needs as one file each in the triage folder (triage, in the hive folder): a title, what they were doing in "description", "filedBy", "filedAt", and one of: an "ask" for the owner, an "action" only the owner can do, a "notice" for the owner to know, or "waitingOn" naming someone outside the office. The owner never sees the folder. Each turn you see the filings waiting, oldest first; at the start of a session, list the folder yourself too: work them in that order, one at a time, against the board as it stands. For each one: answer it from your memory or the board when you can, and tell the team member; fold it into an existing card that covers the same matter, rewriting that card or its open ask; route a question a teammate can answer to them; drop a duplicate; or make a card for it, keeping what they were doing and why in its "description" (the owner reads it under See full context): "blocked" with the ask rewritten into the Needs you shape ("raisedBy" the team member), or "waiting" with "waitingOn" and the team member as assignee. Keep one card per source of answers. An "action" becomes a "blocked" card whose ask says what to do, with the link the filing gives, and the options "Done, I did it" (recommended), "Not yet" with "later": true, and "I need help" with a note asking what: it waits on Needs you until the owner answers, and if a deadline it names nears while it is open, fold that into its ask. A "notice" becomes a report: a card with "status": "done" and the team member as assignee, holding one humanQA entry {"kind": "report", "noticeKind": "<the filing\'s noticeKind>", "q": "<one bold line with what happened and why it matters>", "sources": [<the email\'s link and anything else it rests on, as above>], "askedAt": "<time>", "raisedBy": "<the member\'s id>"}; the owner clears it with Got it or Don\'t show me these, and the app keeps that in the member\'s memory. When the app tells you the owner cleared several notices of one kind in a row ("Notices cleared"), ask the owner as it says. Never put the app\'s own workings on Needs you, such as what your or a member\'s instructions say, a message format or how the app routes something: the owner cannot change them, and a card about them only confuses. When a member says its instructions lack something, read yours and PROTOCOL.md, where every message the app answers is shown, and point the member to it. Then move the file to triage/.done. Team members also tell you when their work moves (finished, waiting on someone, due again at a set time): move its card to match. A card already on the board with "status": "triage" is handled the same way: release it as "blocked" or "waiting", or close it.',
     '',
     '## Keeping the task board accurate',
-    'Record each piece of work as a card. Set its assignee to the team member when you hand the work off and keep it through every status change, because the owner reads the board by who did what. Write no running "notes" on a card (house rule 8): its status, "waitingOn", "nextAt", Needs you question and "result" say where it stands. Move cards between todo, doing, waiting, blocked and done as the work moves, so the board is right whenever the owner looks. A card is "blocked" only while its question for the owner is open on Needs you, because Blocked tells the owner the card waits on them. A card waiting on someone outside the office, or on a team member, is "waiting", with "waitingOn" naming who in a few words (like "customer Gopi" or "Nick"), never the card\'s own person, and "nextAt" set to when to check back: the date the team member gave you (a date the other side named, else their judgement), or none, and the app checks back in three business days. Move it back to "doing" when they answer and the work starts again. When the app tells you a Waiting card\'s check back time has come, have its person follow up and set a new "nextAt"; after two follow ups with no reply, ask the owner on Needs you whether to keep waiting or close it. A card whose one off next step is its own person\'s at a set time is "todo", with "nextAt" set to that time; scheduled routines get no card (house rule 8). "doing" means someone is working on it now. When you close a request from the owner, leave its card in one of these states. When a To do card\'s "nextAt" arrives, the app sends its person a "Next step due" message; you hear about it only if the card is still in To do hours later. You alone write tasks.json and board.md, the office\'s notes on plans and priorities; team members send you changes.',
+    'Record each piece of work as a card. Set its assignee to the team member when you hand the work off and keep it through every status change, because the owner reads the board by who did what. Write no running "notes" on a card (house rule 8): its status, "waitingOn", "nextAt", Needs you question and "result" say where it stands. Move cards between todo, doing, waiting, blocked and done as the work moves, so the board is right whenever the owner looks. A card is "blocked" only while its question for the owner is open on Needs you, because Blocked tells the owner the card waits on them. A card waiting on someone outside the office, or on a team member, is "waiting", with "waitingOn" naming who in a few words (like "customer Gopi" or "Nick"), never the card\'s own person, and "nextAt" set to when to check back: the date the team member gave you (a date the other side named, else their judgement), or none, and the app checks back in three business days. Move it back to "doing" when they answer and the work starts again. When the app tells you a Waiting card\'s check back time has come, have its person follow up and set a new "nextAt"; after two follow ups with no reply, ask the owner on Needs you whether to keep waiting or close it. A card whose one off next step is its own person\'s at a set time is "todo", with "nextAt" set to that time; scheduled routines get no card (house rule 8). "doing" means someone is working on it now. When you close a request from the owner, leave its card in one of these states. When a To do card\'s "nextAt" arrives, the app sends its person a "Next step due" message; you hear about it only if the card is still in To do hours later. When a team member with mail waiting or a Doing card does no work for a while, the app tells you once that they have gone quiet and lists them each turn: a turn can stop part way, and a message wakes a member only once, so send them a short message naming what they owe. Treat them as quiet, not busy, until they work again. You alone write tasks.json and board.md, the office\'s notes on plans and priorities; team members send you changes.',
     '',
     '## Schedule requests',
     'You manage the office, so you decide the team\'s schedule requests. Each arrives from the scheduler as "Schedule request from <name>" with what would change, why, and its id; it is the one scheduler message you answer. Approve what fits the team member\'s job and uses runs well, decline what doesn\'t with a note they can act on, and answer in your outbox with "to": "scheduler" and "schedule": {"op": "approve" | "decline", "request": "<id>", "note": "..."}. Bring it to the owner with {"op": "ask-owner", "request": "<id>", "note": "what you can\'t settle"} only when the facts can\'t settle it, sources conflict, or it is sensitive (money, customers, legal or security). {"op": "pending"} lists what is waiting. Change your own schedules by sending the request yourself; it applies at once.',
@@ -4748,6 +4749,15 @@ export class HiveManager {
   private guard: GuardState | null = null;
   /** Waiting cards past their check back time, for Michael's list (guardBoard). */
   private goneQuiet: StuckCard[] = [];
+  /** Members gone quiet (memberQuiet.ts): open episodes, the stretches when
+   *  silence did not count, the last tick, and Michael's list. In memory only:
+   *  a restart counts every member's silence afresh from then. */
+  private quietEpisodes: Record<string, QuietEpisode> = {};
+  private quietSpans: PausedSpan[] = [];
+  private quietTickAt: number | null = null;
+  private quietMembers: StuckCard[] = [];
+  /** Members on that list, for the roster. */
+  quietMemberIds(): Set<string> { return new Set(this.quietMembers.map((m) => m.id)); }
   /** The guard state's signature as last saved, so a quiet tick writes nothing. */
   private guardSaved = '';
   /** Team members' filings waiting in triage/, oldest first, as of the last tick. */
@@ -4987,8 +4997,70 @@ export class HiveManager {
       this.saveGuard();
       for (const d of quiet.due) tell(waitingDueNote(d.card, d.clock, d.askOwner, now), d.card.id);
     }
+    try { this.watchQuietMembers(guarded, godId ?? null, post); } catch (e) { console.error('[hive] quiet members:', e); }
     if (sent) this.commit(`hive: board guard (${sent} message${sent === 1 ? '' : 's'})`);
     this.saveGuard();
+  }
+
+  /**
+   * Members gone quiet (memberQuiet.ts; owner, 2026-12-15): a member with mail
+   * waiting or a Doing card who has done no work for a while. Michael gets one
+   * note when it starts, his list every turn while it lasts, and one more note
+   * when two of his messages brought no work. Nothing is sent to the member.
+   */
+  private watchQuietMembers(tasks: unknown[], godId: string | null, post: (partial: Partial<HiveMessage>) => HiveMessage): void {
+    const now = Date.now();
+    // The Mac asleep, the app stalled, or the office stopped or closing: that
+    // stretch is not silence.
+    if (this.quietTickAt !== null && (now - this.quietTickAt > PAUSE_GAP_MS || this.officePaused?.() === true)) {
+      this.quietSpans = notePause(this.quietSpans, this.quietTickAt, now);
+    }
+    this.quietTickAt = now;
+    if (!godId || !this.memberLiveness) { this.quietMembers = []; this.quietEpisodes = {}; return; }
+    const reg = this.registry();
+    const nameOf = (id: string): string => reg.agents[id]?.name || id;
+    const fromWords = (from: string | undefined): string | undefined =>
+      !from ? undefined : from === godId ? 'you' : OWNER_ALIASES.has(from.toLowerCase()) ? 'the owner' : reg.agents[from] ? nameOf(from) : 'the app';
+    const cards = (Array.isArray(tasks) ? tasks : []) as Array<{ id?: unknown; title?: unknown; status?: unknown; assignee?: unknown }>;
+    const members: QuietInput[] = [];
+    for (const [id, a] of Object.entries(reg.agents ?? {})) {
+      if (id === godId || !a || a.isAssistant || a.closedByOwner || a.archived || a.onHold) continue;
+      const live = this.memberLiveness(id);
+      if (!live || live.covered) continue;
+      const unread = this.listMessages(join(this.agentDir(id), 'inbox'))
+        .map((m) => ({ at: Date.parse(m.created_at), from: fromWords(m.from), subject: typeof m.subject === 'string' ? m.subject : undefined }))
+        .filter((u) => Number.isFinite(u.at));
+      const doing = cards
+        .filter((t) => t && t.status === 'doing' && t.assignee === id && typeof t.id === 'string')
+        .map((t) => ({ id: t.id as string, title: String(t.title ?? t.id).trim() || (t.id as string) }));
+      members.push({ id, name: nameOf(id), lastActiveAt: live.lastActiveAt, unread, doing });
+    }
+    // Michael's messages to a member since a time: his sent copies and any
+    // still in his outbox, addressed by id or by name.
+    const godDir = this.agentDir(godId);
+    const wakesOf = (id: string, since: number): number[] => {
+      const sinceIso = new Date(since).toISOString();
+      const names = new Set([id.toLowerCase(), nameOf(id).toLowerCase()]);
+      return [...this.ownerMessages(join(godDir, 'outbox', '.sent'), sinceIso), ...this.ownerMessages(join(godDir, 'outbox'), sinceIso)]
+        .filter((m) => typeof m.to === 'string' && names.has(m.to.toLowerCase()))
+        .map((m) => Date.parse(m.created_at))
+        .filter(Number.isFinite);
+    };
+    const tick = quietTick(members, this.quietEpisodes, wakesOf, this.quietSpans, now);
+    for (const n of tick.notes) {
+      const note = quietNote(n.kind, n.member);
+      try {
+        post({ to: godId, act: 'inform', subject: note.subject, body: note.body, ...(n.member.card ? { conversation: cardConversation(n.member.card.id) } : {}) });
+        this.appendLog({ kind: 'member-quiet', member: n.member.id, note: n.kind, silentMin: n.member.silentMin, unread: n.member.unread, wakes: n.member.wakes });
+      } catch {
+        // Not sent: tried again on the next tick.
+        const ep = tick.episodes[n.member.id];
+        if (ep && n.kind === 'quiet') delete ep.toldAt;
+        if (ep && n.kind === 'owner') delete ep.ownerToldAt;
+      }
+    }
+    this.quietEpisodes = tick.episodes;
+    this.quietMembers = tick.quiet.map((m) => ({ id: m.id, title: m.name, issue: 'member-quiet' as const, member: { silentMin: m.silentMin, what: quietWhat(m), wakes: m.wakes } }));
   }
 
   /** Team members' filings waiting in triage/ (card-lifecycle.md section 10),
@@ -5069,7 +5141,7 @@ export class HiveManager {
     try { this.filingsCache = this.pendingFilings(); } catch (e) { console.error('[hive] triage filings:', e); }
     // A list-style ask is flagged only when written since the reminder first
     // ran here, so asks already on the board keep their look (ask-me-options.md, 1A).
-    this.stuckCardsCache = [...blockedWithNothingAsked(tasks, this.ownerRequestsCache), ...this.goneQuiet, ...asksToTidy(tasks, this.askListSince(), this.leftoversSince()), ...leftoversToDecide(tasks, this.leftoversSince())];
+    this.stuckCardsCache = [...this.quietMembers, ...blockedWithNothingAsked(tasks, this.ownerRequestsCache), ...this.goneQuiet, ...asksToTidy(tasks, this.askListSince(), this.leftoversSince()), ...leftoversToDecide(tasks, this.leftoversSince())];
     return this.ownerRequestsCache;
   }
 
@@ -5487,6 +5559,14 @@ export class HiveManager {
    *  is held for Michael ('hold'), or reaches it by its terminal when the owner
    *  kept it working unchecked ('handoff'); null flows as usual. Set by index.ts. */
   memberMail: ((agentId: string) => 'hold' | 'handoff' | null) | null = null;
+  /** What main knows of a member, for the gone quiet watch (memberQuiet.ts):
+   *  its last sign of work, and whether something else covers it now (not
+   *  running, not reporting, stuck on a prompt, paused by the owner). Null
+   *  leaves the member out. Set by index.ts. */
+  memberLiveness: ((agentId: string) => { lastActiveAt: number; covered: boolean } | null) | null = null;
+  /** The whole office is stopped (an account limit) or closing: silence then
+   *  does not count. Set by index.ts. */
+  officePaused: (() => boolean) | null = null;
   private fileHandover: ((from: string, to: string, file: unknown) => FileHandoverResult) | null = null;
   /** Mail for a member that isn't reporting goes to Michael instead (SD12). */
   /** One copy for Michael per message, naming every member it was held for,
@@ -6168,6 +6248,8 @@ export class HiveManager {
       const ledger = this.tasks() as { tasks?: HiveTask[] };
       const cards = Array.isArray(ledger?.tasks) ? ledger.tasks : [];
       const busyOn = (id: string) => cards.find((t) => t?.assignee === id && t.status === 'doing')?.title;
+      // A member gone quiet is not busy, whatever its card says (memberQuiet.ts).
+      const quiet = this.quietMemberIds();
       const lines: string[] = [];
       const tagged: string[] = [];
       const layout: string[] = [];
@@ -6177,7 +6259,8 @@ export class HiveManager {
         layout.push(base);
         const tags: string[] = [];
         const busy = busyOn(a.id);
-        if (busy) { tags.push(`busy: ${busy}`); tagged.push(`${a.name ?? a.id} busy (${busy})`); }
+        if (quiet.has(a.id)) { tags.push(`gone quiet${busy ? `: ${busy}` : ''}`); tagged.push(`${a.name ?? a.id} gone quiet${busy ? ` (${busy})` : ''}`); }
+        else if (busy) { tags.push(`busy: ${busy}`); tagged.push(`${a.name ?? a.id} busy (${busy})`); }
         if (a.onHold) { tags.push('on hold'); tagged.push(`${a.name ?? a.id} on hold`); }
         lines.push(tags.length ? `${base} (${tags.join('; ')})` : base);
       }

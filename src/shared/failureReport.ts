@@ -188,6 +188,9 @@ export const LOG_KIND_CLASS: Readonly<Record<string, FailureClass>> = {
   'agent-hold': 'none', 'app-start': 'none', 'archive': 'none', 'card-reopen': 'none', 'clear': 'none',
   'clear-cancelled': 'none', 'clear-handoff-asked': 'none', 'closed-by-owner': 'none', 'compact': 'none',
   'distinct-check': 'none', 'drain': 'none', 'file-handed-over': 'none', 'files-handed-over': 'none', 'foundations': 'none', 'ontology': 'none', 'member-deleted': 'none', 'job-change-ask-invalid': 'none',
+  // A member gone quiet goes to Michael, who wakes them (memberQuiet.ts); a
+  // turn cut off by sleep or an error is the office's, not a bug of the app.
+  'member-quiet': 'none',
   'memory-read': 'none', 'memory-reset': 'none', 'memory-reset-start': 'none', 'memory-tidy': 'none',
   'memory-tidy-abort': 'none', 'message': 'none', 'message-held-for-trust-layer': 'none',
   'message-held-not-reporting': 'none', 'outbox-repair': 'none', 'owner-reply-unmatched': 'none',

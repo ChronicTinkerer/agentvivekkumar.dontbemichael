@@ -285,7 +285,7 @@ test('what agents are told names the owner\'s panel Needs you, as the app labels
   assert.match(cfg.OPS_STANDUP_FOCUS, /on Needs you/);
   assert.match(cfg.FOUNDATIONS_CHECK_FOCUS, /top of Needs you/);
   // An office still on the Ask me wording gets the new one at launch.
-  assert.ok(cfg.OPS_STANDUP_BUILT_IN_FOCUSES.some((t) => t === cfg.OPS_STANDUP_FOCUS.replace('ask it on Needs you', 'ask its question on Ask me')));
+  assert.ok(cfg.OPS_STANDUP_BUILT_IN_FOCUSES.some((t) => /ask its question on Ask me/.test(t) && !/on Needs you/.test(t)));
   assert.ok(cfg.FOUNDATIONS_CHECK_BUILT_IN_FOCUSES.some((t) => t === cfg.FOUNDATIONS_CHECK_FOCUS.replace('top of Needs you', 'top of Ask me')));
 });
 

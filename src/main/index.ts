@@ -622,6 +622,12 @@ const promptSubmits = new PromptSubmits();
 let silentWatch: SilentWatch | null = null;
 /** Closing time, once built further down: the silent watch refreshes its rows. */
 let closingTimeRef: ClosingTimeController | null = null;
+/** Each member's last sign of work, for the gone quiet watch (shared/memberQuiet.ts).
+ *  Only events that mean work: a Claude status tick also comes while idle. A
+ *  member with none since launch counts from launch, so a restart never flags. */
+const QUIET_WORK_EVENTS = new Set(['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop', 'SubagentStop', 'PreCompact', 'PostCompact']);
+const lastQuietWorkAt = new Map<string, number>();
+const quietWatchFrom = Date.now();
 const hookServer = new HookServer(
   hive,
   () => liveWebContents(),
@@ -641,6 +647,7 @@ const hookServer = new HookServer(
     // the event name tells it when a long tool call starts and ends.
     silentWatch?.noteHook(agentId, event);
     clearStopped(agentId);
+    if (agentId && QUIET_WORK_EVENTS.has(event)) lastQuietWorkAt.set(agentId, Date.now());
     // Compactions in the log, so a member that stops taking mail after one
     // (Claude Code's idle compaction, 2026-11-26) can be traced.
     if (agentId && !subagent && (event === 'PreCompact' || event === 'PostCompact')) console.log(`[compact] ${agentId} ${event === 'PreCompact' ? 'started' : 'finished'}`);
@@ -900,6 +907,16 @@ function silentBeat(): void {
 }
 // Its mail: held for Michael, or by terminal when kept (SD12).
 hive.memberMail = (agentId) => mailFor(silentWatch?.episode(agentId));
+// The gone quiet watch (shared/memberQuiet.ts): a member counts only while its
+// engine runs and nothing else covers it, so Michael never hears twice.
+hive.memberLiveness = (agentId) => {
+  const ptyId = ptyForAgent(agentId);
+  const running = !!ptyId && ptyManager.list().some((s) => s.id === ptyId);
+  const covered = !running || !!silentWatch?.episode(agentId) || hookServer.isStuck(agentId)
+    || control.shouldHalt(agentId) || control.isAutoDeliveryPaused(agentId) || control.toolDecision(agentId, '').deny;
+  return { lastActiveAt: lastQuietWorkAt.get(agentId) ?? quietWatchFrom, covered };
+};
+hive.officePaused = () => officeStopped() || closingTimeRef?.isActive() === true;
 ipcMain.handle('silent:list', () => silentWatch?.list() ?? []);
 ipcMain.handle('silent:restart', (_evt, ids: unknown) => { if (Array.isArray(ids)) silentWatch?.restart(ids.filter((x): x is string => typeof x === 'string')); });
 ipcMain.handle('silent:keep', (_evt, ids: unknown) => { if (Array.isArray(ids)) silentWatch?.keep(ids.filter((x): x is string => typeof x === 'string')); });
