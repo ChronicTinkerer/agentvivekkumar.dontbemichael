@@ -59,6 +59,7 @@ export { ATTACHMENT_MAX_BYTES };
 import { emailLinkFor, readEmailLink, type OriginalEmail } from '../shared/emailLink';
 import { OWN_SENDS_ONLY, GROUP_BODY_MAX, blankProblem, readPeople, approvedFiles, approvedThread, readPromises, proposalSendProblem, standingProblem, standingTooLong, threadFrom, STANDING_KIND_MAX, type GroupPerson, type MailProposal, type SendRecord, type StandingApproval, type StandingCheckEmail, type ThreadHeaders } from '../shared/mailProposals';
 import { unfoundedMoneyReason } from '../shared/standingFacts';
+import { resolve as resolvePath } from 'node:path';
 import { OUTGOING_HELD_MAX, OutgoingFileError, contentTypeOf, parseAttachPaths, type OutgoingFile, type OutgoingFiles } from './outgoingFiles';
 
 // Limits (eng review E6 left these to the implementer).
@@ -1914,7 +1915,10 @@ async function runMailRequest(
   // 2026-12-16, shared/mailHolds.ts). Drafts and proposals go to the owner, and
   // an approved proposal was seen by the owner, so only a send of its own.
   if (op === 'send' && !proposalId && deps.holds && !deps.isMichael?.(agentId)) {
-    const hold = deps.holds.check(agentId, { mailbox: mailbox!, to: input.to, cc: input.cc, refIds: refs.map((r) => r.id), answers: answersLink?.messageId });
+    const folder = deps.memberFolder?.(agentId);
+    const parsed = parseAttachPaths(body.attach_files);
+    const files = folder && parsed.ok ? parsed.paths.map((x) => resolvePath(folder, x)) : [];
+    const hold = deps.holds.check(agentId, { mailbox: mailbox!, to: input.to, cc: input.cc, refIds: refs.map((r) => r.id), answers: answersLink?.messageId, files });
     if (hold) {
       const address = mailboxAddress(cfg, mailbox!);
       if (hold.first) {
@@ -2171,7 +2175,7 @@ async function runMailRequest(
       const flags = text === null ? [] : flagInstructionLike(text.slice(0, ATTACHMENT_SCREEN_CHARS));
       if (flags.length) {
         tellMichaelFlagged(deps, cfg, agentId, mailbox!, `${id}#${position}`, { subject: label, instruction_like: flags }, 'attachment');
-        try { deps.holds?.flagged({ mailbox: mailbox!, id, subject: label, messageId: got.messageId, from: addressOf(got.from) }); } catch (e) { deps.log?.(`[mail] hold list not saved: ${e instanceof Error ? e.message : String(e)}`); }
+        try { deps.holds?.flagged({ mailbox: mailbox!, id, subject: label, messageId: got.messageId, from: addressOf(got.from), files: [resolvePath(folder, path)] }); } catch (e) { deps.log?.(`[mail] hold list not saved: ${e instanceof Error ? e.message : String(e)}`); }
       }
       const how = ['docx', 'xlsx', 'pptx'].includes(kind.id) ? ' Read it with the doc-text command.' : '';
       return { status: 200, body: {

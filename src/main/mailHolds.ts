@@ -25,13 +25,19 @@ export class MailHoldStore {
   private load(): void {
     if (this.loaded) return;
     let text: string | null = null;
-    try { text = readFileSync(this.deps.path, 'utf8'); } catch { /* no file yet */ }
+    try { text = readFileSync(this.deps.path, 'utf8'); } catch (e) {
+      // No file yet is an empty list. Any other failure holds every send until
+      // it can be read (ship review: an unreadable list must not let sends through).
+      if ((e as NodeJS.ErrnoException)?.code !== 'ENOENT') throw e;
+    }
     if (text !== null) {
       try {
         const raw = JSON.parse(text) as { flagged?: unknown };
         if (Array.isArray(raw.flagged)) {
+          const strings = (v: unknown): string[] | undefined => Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined;
           this.list = raw.flagged.filter((f): f is FlaggedEmail => !!f && typeof f === 'object'
-            && typeof (f as FlaggedEmail).mailbox === 'string' && typeof (f as FlaggedEmail).id === 'string' && typeof (f as FlaggedEmail).at === 'number');
+            && typeof (f as FlaggedEmail).mailbox === 'string' && typeof (f as FlaggedEmail).id === 'string' && typeof (f as FlaggedEmail).at === 'number')
+            .map((f) => ({ ...f, heldFor: strings(f.heldFor), files: strings(f.files) }));
         }
       } catch {
         // Kept beside it, never written over: the next save starts a new list

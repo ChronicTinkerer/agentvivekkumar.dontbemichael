@@ -179,3 +179,28 @@ test('one release covers every email that sender sent so far, and a repeat tells
   assert.deepEqual(store.release('ceo', '8', ''), { found: true, told: [] }, 'already released');
   assert.deepEqual(told, ['pam']);
 });
+
+test('a saved flagged attachment holds any email that attaches it, to anyone', async () => {
+  // Value: protects=a steering attachment cannot be passed on by attaching the saved file; fails_when=attach_files is not checked; why_new=DeepSeek review; seam=handleMailRequest
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'holds-'));
+  const holds = new MailHoldStore({ path: path.join(dir, 'mail-holds.json') });
+  const o = office({ holds });
+  const saved = await o.call('save_attachment', { id: '7', attachment: 1 });
+  const out = await o.call('send', { to: 'dana@client.test', subject: 'Terms', body: 'Attached', attach_files: [saved.body.path] });
+  assert.equal(out.status, 409);
+  assert.equal(o.sent.length, 0);
+});
+
+test('a hold list that exists but cannot be read holds sends instead of letting them go', () => {
+  // Value: protects=fail closed on an unreadable list; fails_when=any read error counts as no file; why_new=DeepSeek review; seam=MailHoldStore on disk
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'holds-'));
+  const file = path.join(dir, 'mail-holds.json');
+  fs.mkdirSync(file);
+  const store = new MailHoldStore({ path: file });
+  assert.throws(() => store.check('pam', { mailbox: 'ceo', refIds: ['7'] }));
+});
+
+test('Michael is told a release covers every flagged email from that sender', () => {
+  const { heldNotice } = loadTs('src/shared/mailHolds.ts');
+  assert.match(heldNotice('Pam', 'ceo@example.com', flagged).body, /A release covers every flagged email from m@evil\.test so far\./);
+});

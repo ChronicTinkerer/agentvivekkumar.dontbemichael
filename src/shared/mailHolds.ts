@@ -21,6 +21,8 @@ export interface FlaggedEmail {
   at: number;
   /** Members whose send was held, so they hear when it is released. */
   heldFor?: string[];
+  /** Files saved from it (a flagged attachment), so attaching one holds too. */
+  files?: string[];
   releasedAt?: number;
 }
 
@@ -49,6 +51,8 @@ export interface OutgoingShape {
   refIds: string[];
   /** Message-ID of the email it answers, from an email: link. */
   answers?: string;
+  /** Files it attaches from the member's folder, as full paths. */
+  files?: string[];
 }
 
 /** The flagged email an outgoing one touches and that is still held, or null. */
@@ -61,6 +65,7 @@ export function heldBy(list: readonly FlaggedEmail[], out: OutgoingShape, now: n
     (f.mailbox === out.mailbox && out.refIds.includes(f.id))
     || (!!f.messageId && f.messageId === out.answers)
     || (!!f.from && recipients.has(f.from))
+    || (!!f.files?.length && !!out.files?.some((x) => f.files!.includes(x)))
   )) ?? null;
 }
 
@@ -69,7 +74,8 @@ export function withFlagged(list: readonly FlaggedEmail[], f: FlaggedEmail): Fla
   const rest = list.filter((x) => !(x.mailbox === f.mailbox && x.id === f.id));
   const prev = list.find((x) => x.mailbox === f.mailbox && x.id === f.id);
   // Released stays released: reading it again does not hold it once more.
-  const all = [...rest, { ...prev, ...f, heldFor: prev?.heldFor, releasedAt: prev?.releasedAt }];
+  const files = [...new Set([...(prev?.files ?? []), ...(f.files ?? [])])];
+  const all = [...rest, { ...prev, ...f, heldFor: prev?.heldFor, releasedAt: prev?.releasedAt, ...(files.length ? { files } : {}) }];
   if (all.length <= HOLD_MAX) return all;
   // Over the cap, released and expired entries go first, so a live hold is
   // never lifted early just because many emails were flagged.
@@ -87,7 +93,7 @@ export function heldNotice(agentName: string, address: string, f: FlaggedEmail):
   return {
     subject: `Reply held: ${address}`.slice(0, 200),
     body: `${agentName} tried to send an email about the flagged email in ${address}${f.from ? ` from ${f.from}` : ''}${f.subject ? ` (subject ${JSON.stringify(f.subject.slice(0, 120))})` : ''}. The app held it because that email had lines written to steer an AI.\n`
-      + `Check with ${agentName} what it wants to send and why. If it is safe, release it: write a message to "mail-hold" with "release": {"mailbox": ${JSON.stringify(f.mailbox)}, "id": ${JSON.stringify(f.id)}} and your reason in the body; ${agentName} is told and sends it again. If it is not safe, tell ${agentName} not to send it. When you can't tell, or it is sensitive, ask the owner on Needs you first.`
+      + `Check with ${agentName} what it wants to send and why. If it is safe, release it: write a message to "mail-hold" with "release": {"mailbox": ${JSON.stringify(f.mailbox)}, "id": ${JSON.stringify(f.id)}} and your reason in the body; ${agentName} is told and sends it again.${f.from ? ` A release covers every flagged email from ${f.from} so far.` : ''} If it is not safe, tell ${agentName} not to send it. When you can't tell, or it is sensitive, ask the owner on Needs you first.`
   };
 }
 
