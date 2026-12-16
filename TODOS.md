@@ -1181,17 +1181,13 @@ A live end-to-end run is required before adding an engine: Gemini has never been
 
 ### Sign the Windows installer
 
-**What:** Choose a Windows signing service (Microsoft Trusted Signing, or a vendor cloud key such as DigiCert KeyLocker or SSL.com eSigner), then wire `release.yml` so the Windows leg signs when its secrets exist and builds unsigned, without failing, when they don't.
+**What:** Open the Microsoft Artifact Signing account (owner picked it 2026-12-16), then set the repository variables in `build/SIGNING.md` (no secrets: the build signs in with GitHub's identity token). The workflow side is built: `release.yml` signs once `WIN_SIGN_ACCOUNT` is set and stays unsigned until then. After the first signed release, change the README's Windows install steps (More info, Run anyway).
 
 **Why:** Unsigned installers show "Windows protected your PC"; people must click More info, then Run anyway. Some small business owners stop there.
 
-**Pros:** Removes or shortens the warning; the publisher name shows in the install prompt.
+**Context:** E1 in `docs/designs/windows-11-installer.md`. Only the owner can create the account, pay ($9.99 a month, Basic) and pass the identity check (individuals: US or Canada). A new signature can still warn until Windows' reputation system trusts it.
 
-**Cons:** A paid account and a one-time identity check; a new signature can still warn until Windows' reputation system trusts it.
-
-**Context:** Accepted as E1 in `docs/designs/windows-11-installer.md` (CEO review 2026-10-04), with wiring deferred by R5 until the owner picks a service at sign up. New certificates must keep their key in hardware or a cloud vault, so a certificate file in CI secrets is not an option. Mirror the Mac notarize step: absent secrets mean an unsigned build and no failure.
-
-**Effort:** human M / CC S
+**Effort:** human M (account and identity check) / CC done
 **Priority:** P2
 **Depends on / blocked by:** the owner choosing a service and passing its identity check.
 

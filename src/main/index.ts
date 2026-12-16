@@ -13,7 +13,7 @@ import {
 import { promises as fsPromises } from 'node:fs';
 import { randomBytes, createHash } from 'node:crypto';
 import { join, resolve, sep, basename, dirname, isAbsolute } from 'node:path';
-import { homedir, tmpdir, constants as osConstants } from 'node:os';
+import { homedir, tmpdir, totalmem, constants as osConstants } from 'node:os';
 import { PtyManager, type ProcessLaunch, type PtyExitInfo, type SpawnOptions } from './pty';
 import { resolveCommand as resolveCliCommand, userShellPath, userShellDoNotTrack } from './shellEnv';
 import { buildPtyEnv } from './ptyEnv';
@@ -117,6 +117,9 @@ import { backupFileName, checkBackupPassword, inspectBackup, restoreBackup, writ
 import { MIN_BACKUP_PASSWORD } from './backupSecrets';
 import { photonQueryUrl, readPhoton, type AddressSuggestion } from '../shared/photon';
 import { dntSet } from './doNotTrack';
+import { MailHoldStore } from './mailHolds';
+import { readRelease } from '../shared/mailHolds';
+import { createMemorySampler } from './memorySampler';
 import { createFailureReporter, FLUSH_MS } from './failureReport';
 import { agoBucket, breakerArm, crashContextFor, EXIT_OTHERS_WINDOW_MS, exitOthers, hiddenFailReason, loopAgentContext, loopAgentDetail, textSizeBucket } from '../shared/failureReport';
 import { createFailureSender, SEND_EVERY_MS } from './failureSender';
@@ -295,6 +298,8 @@ const failures = createFailureReporter({
   engineVersionFor: (agentId) => (failureEngineFor(agentId) === 'claude' ? lastClaudeCliVersion() : null),
   roleFor: (agentId) => (agentId === RESEARCH_ID ? 'research' : agentId === (hive.registry().godId ?? 'god') ? 'michael' : 'member'),
   uptimeMs: () => Date.now() - appStartedAt,
+  // Declared below the reporter: a failure before then reports without it.
+  memory: () => memorySampler.context(),
   officeBreakActive: () => { try { return officeBreak.current() !== null; } catch { return false; } },
   doNotTrack: () => dntSet() || shellDnt === true,
   // Nothing is sent until the shell has been read: an opt out never fails open.
@@ -339,6 +344,22 @@ process.on('unhandledRejection', (reason) => {
 });
 
 const ptyManager = new PtyManager();
+
+// How much memory the office uses, for failure reports and Report a problem
+// (shared/officeMemory.ts, owner 2026-12-16): sampled a minute after start,
+// then every five minutes.
+const memorySampler = createMemorySampler({
+  platform: process.platform,
+  mainPid: process.pid,
+  ramBytes: totalmem,
+  appMetrics: () => app.getAppMetrics().map((m) => ({ pid: m.pid, kb: m.memory.workingSetSize })),
+  memberPids: () => ptyManager.list().map((p) => p.pid),
+  run: (file, args, timeoutMs) => new Promise((resolve, reject) => {
+    execFile(file, args, { timeout: timeoutMs, windowsHide: true }, (err, out) => (err ? reject(err) : resolve(String(out ?? ''))));
+  }),
+  warn: (what, e) => console.warn(`[memory] ${what} failed:`, e)
+});
+memorySampler.start();
 ptyManager.onFailure = (kind, detail) => failures.reportFailure(kind, undefined, { detail });
 
 function runCodexDaemonCommand(
@@ -622,6 +643,12 @@ const promptSubmits = new PromptSubmits();
 let silentWatch: SilentWatch | null = null;
 /** Closing time, once built further down: the silent watch refreshes its rows. */
 let closingTimeRef: ClosingTimeController | null = null;
+/** Each member's last sign of work, for the gone quiet watch (shared/memberQuiet.ts).
+ *  Only events that mean work: a Claude status tick also comes while idle. A
+ *  member with none since launch counts from launch, so a restart never flags. */
+const QUIET_WORK_EVENTS = new Set(['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop', 'SubagentStop', 'PreCompact', 'PostCompact']);
+const lastQuietWorkAt = new Map<string, number>();
+const quietWatchFrom = Date.now();
 const hookServer = new HookServer(
   hive,
   () => liveWebContents(),
@@ -641,6 +668,7 @@ const hookServer = new HookServer(
     // the event name tells it when a long tool call starts and ends.
     silentWatch?.noteHook(agentId, event);
     clearStopped(agentId);
+    if (agentId && QUIET_WORK_EVENTS.has(event)) lastQuietWorkAt.set(agentId, Date.now());
     // Compactions in the log, so a member that stops taking mail after one
     // (Claude Code's idle compaction, 2026-11-26) can be traced.
     if (agentId && !subagent && (event === 'PreCompact' || event === 'PostCompact')) console.log(`[compact] ${agentId} ${event === 'PreCompact' ? 'started' : 'finished'}`);
@@ -900,6 +928,16 @@ function silentBeat(): void {
 }
 // Its mail: held for Michael, or by terminal when kept (SD12).
 hive.memberMail = (agentId) => mailFor(silentWatch?.episode(agentId));
+// The gone quiet watch (shared/memberQuiet.ts): a member counts only while its
+// engine runs and nothing else covers it, so Michael never hears twice.
+hive.memberLiveness = (agentId) => {
+  const ptyId = ptyForAgent(agentId);
+  const running = !!ptyId && ptyManager.list().some((s) => s.id === ptyId);
+  const covered = !running || !!silentWatch?.episode(agentId) || hookServer.isStuck(agentId)
+    || control.shouldHalt(agentId) || control.isAutoDeliveryPaused(agentId) || control.toolDecision(agentId, '').deny;
+  return { lastActiveAt: lastQuietWorkAt.get(agentId) ?? quietWatchFrom, covered };
+};
+hive.officePaused = () => officeStopped() || closingTimeRef?.isActive() === true;
 ipcMain.handle('silent:list', () => silentWatch?.list() ?? []);
 ipcMain.handle('silent:restart', (_evt, ids: unknown) => { if (Array.isArray(ids)) silentWatch?.restart(ids.filter((x): x is string => typeof x === 'string')); });
 ipcMain.handle('silent:keep', (_evt, ids: unknown) => { if (Array.isArray(ids)) silentWatch?.keep(ids.filter((x): x is string => typeof x === 'string')); });
@@ -1545,6 +1583,13 @@ if (SHOW_GOOGLE) {
 const repoVisibility = new RepoVisibilityCache({
   changed: () => { try { liveWebContents()?.send('github:visibility'); } catch { /* window gone */ } }
 });
+// Replies held for an email that tried to steer an AI, until Michael
+// releases it (shared/mailHolds.ts, owner 2026-12-16).
+const mailHolds = new MailHoldStore({
+  path: officeDataPath('mail-holds.json'),
+  tell: (to, subject, body) => { try { if (hive.enabled()) hive.send({ to, act: 'inform', subject, body }, 'mail-hold'); } catch (e) { console.error('[mail] hold tell', e); } },
+  michael: () => foundationsNameOf(hive.registry().godId ?? 'god')
+});
 const githubHeld = new GitHubHeldStore({
   path: officeDataPath('github-held.json'),
   tell: (to, subject, body) => { try { if (hive.enabled()) hive.send({ to, act: 'inform', subject, body }, 'system'); } catch (e) { console.error('[github] tell', e); } },
@@ -1836,7 +1881,7 @@ const integrationBroker = new IntegrationBroker({
     log: (line) => console.log(line)
   }, agentId, op, body) : undefined,
   google: SHOW_GOOGLE ? (agentId, op, body) => handleGoogleRequest(googleRequestDeps(), agentId, op, body) : undefined,
-  mail: SHOW_MAILBOXES ? (agentId, op, body) => handleMailRequest(mailService, { outgoing: outgoingFiles, memberFolder: attachmentFolder, documentText: attachmentText, getConfig: () => readConfig(), audit: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }, organized: (moved) => hive.recordOrganized(moved), proposals: mailApprovals, fitCheck: standingFit, present: memberPresent, log: (line) => console.log(line), tellMichael: (subject, text) => { if (hive.enabled()) hive.send({ to: hiveGodId(), act: 'inform', subject, body: text }, 'mail'); } }, agentId, op, body) : undefined
+  mail: SHOW_MAILBOXES ? (agentId, op, body) => handleMailRequest(mailService, { outgoing: outgoingFiles, memberFolder: attachmentFolder, documentText: attachmentText, getConfig: () => readConfig(), audit: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }, organized: (moved) => hive.recordOrganized(moved), proposals: mailApprovals, fitCheck: standingFit, present: memberPresent, log: (line) => console.log(line), tellMichael: (subject, text) => { if (hive.enabled()) hive.send({ to: hiveGodId(), act: 'inform', subject, body: text }, 'mail'); }, holds: mailHolds, isMichael: (id) => id === hiveGodId() || id === 'god', michaelName: () => foundationsNameOf(hiveGodId()), agentName: (id) => foundationsNameOf(id) }, agentId, op, body) : undefined
 });
 
 /** Absolute path to the bundled md-git MCP server (same place as md-mail's). */
@@ -3660,7 +3705,8 @@ const reporter = createReporter<BrowserWindow>({
   urlInputs: () => ({
     appVersion: app.getVersion(), platform: process.platform, arch: process.arch,
     osVersion: typeof process.getSystemVersion === 'function' ? process.getSystemVersion() : '',
-    fingerprints: failures.recentFingerprints()
+    fingerprints: failures.recentFingerprints(),
+    memory: memorySampler.line()
   }),
   warn: (step, error) => console.warn(`[report] ${step} failed:`, error)
 });
@@ -5617,7 +5663,7 @@ ipcMain.handle('github:setRepos', (_evt, agentId: unknown, cap: unknown) => {
 });
 ipcMain.handle('calendarHeld:list', () => (SHOW_GOOGLE ? calendarHeld.waiting().filter((h) => memberPresent(h.agentId)) : []));
 ipcMain.handle('calendarHeld:decide', async (evt, id: unknown, decision: unknown) => {
-  if (!fromAppPage(evt) || typeof id !== 'string' || (decision !== 'approve' && decision !== 'decline')) return { ok: false };
+  if (!fromAppPage(evt) || typeof id !== 'string' || (decision !== 'approve' && decision !== 'decline' && decision !== 'retime')) return { ok: false };
   try { return await calendarHeld.decide(id, decision); } catch (e) { console.error('[calendar] decide', e); return { ok: false }; }
 });
 ipcMain.handle('githubHeld:list', () => githubHeld.waiting().filter((h) => memberPresent(h.agentId)));
@@ -7698,6 +7744,13 @@ function bootstrapHiveServices(): void {
     return { count: parsed.paths.length, coming };
   });
   hive.onFoundations((actor, payload) => foundations.handle(actor, payload));
+  hive.onMailHold((_actor, release, why) => {
+    const r = readRelease(release);
+    if (!r) return 'Not released: give "release": {"mailbox": "...", "id": "..."} as the held notice shows.';
+    const done = mailHolds.release(r.mailbox, r.id, why.trim());
+    if (!done.found) return 'Not released: no held email matches that mailbox and id. Copy them from the held notice.';
+    return done.told.length ? `Released. ${done.told.map((id) => foundationsNameOf(id)).join(', ')} ${done.told.length === 1 ? 'was' : 'were'} told and can send now.` : 'Released. Nobody was waiting on it; replies to it now send.';
+  });
   try { foundations.seed(); } catch (e) { console.error('[foundations] seed', e); }
   hive.onOntology((actor, payload) => ontology.handle(actor, payload));
   try { ontology.seed(); } catch (e) { console.error('[ontology] seed', e); }

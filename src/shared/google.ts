@@ -243,3 +243,6 @@ export interface HeldCalendarChange {
   state: 'waiting' | 'making';
   created: number;
 }
+
+/** The card asks for a new time, so Find another time can answer it (owner, 2026-12-15). */
+export const asksNewTime = (h: Pick<HeldCalendarChange, 'kind' | 'what'>): boolean => h.kind === 'change' && !!(h.what.start || h.what.end);

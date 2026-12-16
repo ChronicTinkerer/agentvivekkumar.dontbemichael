@@ -116,8 +116,26 @@ export const WINDOWS_STALLS: Readonly<Record<string, string>> = {
   // ...with what its screen showed when time ran out (issue 803).
   'hidden session timed out: overloaded': 'timed-out-overloaded',
   'hidden session timed out: retrying': 'timed-out-retrying',
-  'hidden session never took the prompt (signed out, or a screen is waiting)': 'prompt-not-taken'
+  'hidden session never took the prompt (signed out, or a screen is waiting)': 'prompt-not-taken',
+  // ...with what its screen showed when the check gave up (issue 826). A sign
+  // in screen is reported here, unlike at a timeout: these checks borrow the
+  // owner's sign in from their own settings folder, so a sign in screen at
+  // the start can be that borrowing failing, not the owner signed out.
+  'hidden session never took the prompt (signed out, or a screen is waiting): blank': 'prompt-not-taken-blank',
+  'hidden session never took the prompt (signed out, or a screen is waiting): signed-out': 'prompt-not-taken-signed-out',
+  'hidden session never took the prompt (signed out, or a screen is waiting): trust-folder': 'prompt-not-taken-trust-folder',
+  'hidden session never took the prompt (signed out, or a screen is waiting): bypass-warning': 'prompt-not-taken-bypass-warning',
+  'hidden session never took the prompt (signed out, or a screen is waiting): overloaded': 'prompt-not-taken-overloaded',
+  'hidden session never took the prompt (signed out, or a screen is waiting): retrying': 'prompt-not-taken-retrying',
+  'hidden session never took the prompt (signed out, or a screen is waiting): unknown-option': 'prompt-not-taken-unknown-option',
+  'hidden session never took the prompt (signed out, or a screen is waiting): not-found': 'prompt-not-taken-not-found',
+  'hidden session never took the prompt (signed out, or a screen is waiting): command-not-found': 'prompt-not-taken-command-not-found',
+  'hidden session never took the prompt (signed out, or a screen is waiting): file-not-found': 'prompt-not-taken-file-not-found',
+  'hidden session never took the prompt (signed out, or a screen is waiting): engine-crash': 'prompt-not-taken-engine-crash',
+  'hidden session never took the prompt (signed out, or a screen is waiting): stopped': 'prompt-not-taken-stopped'
 };
+
+const NOT_TAKEN = 'hidden session never took the prompt (signed out, or a screen is waiting)';
 
 const TIMED_OUT = 'hidden session timed out';
 /** A limit or a sign in on screen at the timeout is the owner's, never a report. */
@@ -128,7 +146,7 @@ const TIMED_OUT_OWNERS = new Set(['rate-limited', 'signed-out']);
  *  803). Every other error is logged exactly as before. */
 export function hiddenFailReason(result: { ok: boolean; error?: string; exitCause?: string }): string {
   const error = result.error ?? 'failed';
-  return error === TIMED_OUT && result.exitCause && result.exitCause !== 'other' ? `${TIMED_OUT}: ${result.exitCause}` : error;
+  return (error === TIMED_OUT || error === NOT_TAKEN) && result.exitCause && result.exitCause !== 'other' ? `${error}: ${result.exitCause}` : error;
 }
 
 const CODE_SIDE: readonly string[] = [...new Set([
@@ -142,6 +160,9 @@ export function hiddenErrorClass(reason: unknown, platform?: string): string | n
   // A timeout whose screen named something not listed above still reports as
   // a stall, unless the owner can fix it (issue 803).
   if (platform === 'win32' && reason.startsWith(`${TIMED_OUT}: `)) return TIMED_OUT_OWNERS.has(reason.slice(TIMED_OUT.length + 2)) ? null : 'timed-out';
+  // A usage limit at the start is the owner's; any other word not listed
+  // above still reports as the bare stall (issue 826).
+  if (platform === 'win32' && reason.startsWith(`${NOT_TAKEN}: `)) return reason.slice(NOT_TAKEN.length + 2) === 'rate-limited' ? null : 'prompt-not-taken';
   return Object.prototype.hasOwnProperty.call(HIDDEN_ERRORS, reason) ? HIDDEN_ERRORS[reason] : null;
 }
 
@@ -187,7 +208,10 @@ export const LOG_KIND_CLASS: Readonly<Record<string, FailureClass>> = {
   'case-study-draft': 'none', 'case-study-logo': 'none', 'case-study-pdf': 'none', 'case-study-send': 'none', 'case-study-sent': 'none',
   'agent-hold': 'none', 'app-start': 'none', 'archive': 'none', 'card-reopen': 'none', 'clear': 'none',
   'clear-cancelled': 'none', 'clear-handoff-asked': 'none', 'closed-by-owner': 'none', 'compact': 'none',
-  'distinct-check': 'none', 'drain': 'none', 'file-handed-over': 'none', 'files-handed-over': 'none', 'foundations': 'none', 'ontology': 'none', 'member-deleted': 'none', 'job-change-ask-invalid': 'none',
+  'distinct-check': 'none', 'drain': 'none', 'file-handed-over': 'none', 'files-handed-over': 'none', 'foundations': 'none', 'mail-hold': 'none', 'mail-held': 'none', 'ontology': 'none', 'member-deleted': 'none', 'job-change-ask-invalid': 'none',
+  // A member gone quiet goes to Michael, who wakes them (memberQuiet.ts); a
+  // turn cut off by sleep or an error is the office's, not a bug of the app.
+  'member-quiet': 'none',
   'memory-read': 'none', 'memory-reset': 'none', 'memory-reset-start': 'none', 'memory-tidy': 'none',
   'memory-tidy-abort': 'none', 'message': 'none', 'message-held-for-trust-layer': 'none',
   'message-held-not-reporting': 'none', 'outbox-repair': 'none', 'owner-reply-unmatched': 'none',
@@ -359,11 +383,22 @@ const oneOf = (...xs: readonly string[]) => (v: string) => xs.includes(v);
 const whole = (max: number) => (v: string) => /^\d{1,8}$/.test(v) && Number(v) <= max;
 const ago = oneOf(...AGO);
 
-/** Keys any kind may carry: which kind of member it was and how long the app
- *  had been running. */
+/** Keys any kind may carry: which kind of member it was, how long the app
+ *  had been running, and how much memory the office used (shared/officeMemory.ts,
+ *  owner 2026-12-16): whole megabytes for the app, the members' sessions (how
+ *  many, together and the largest), helpers and the highest total since
+ *  opening, and the computer's memory in gigabytes. */
+const MB = whole(4_000_000);
 const CONTEXT_ANY: Readonly<Record<string, (v: string) => boolean>> = {
   role: oneOf('michael', 'member', 'research'),
-  uptime: ago
+  uptime: ago,
+  memApp: MB,
+  members: whole(1000),
+  memMembers: MB,
+  memMemberMax: MB,
+  memHelpers: MB,
+  memPeak: MB,
+  ram: whole(65_536)
 };
 
 /** An agent's exit (issue 806: a Research stop in the app's first minute

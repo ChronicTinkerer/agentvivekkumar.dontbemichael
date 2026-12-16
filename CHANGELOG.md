@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format is based on
 
 Don't Be Michael keeps its own version line, starting at 0.0.1.
 
+## [0.6.3] (2026-12-16)
+
+### Added
+- **Michael hears when a team member has gone quiet.** A member idle 20 minutes with mail waiting, or silent 2 hours on a Doing card, shows as gone quiet instead of busy on Michael's roster, and Michael gets one note so he can wake them. If two wake ups don't work, he brings it to you on Needs you.
+- **Find another time on a held calendar change.** When you block the time yourself after a change comes up, the card for a change that asks a new time has a Find another time button that sends the member back to pick another slot.
+- **Failure reports and Report a problem say how much memory the office uses:** the app, the team member sessions and their helpers, and how much memory the computer has. Never program names or what they were started with.
+- **The Windows installer is signed,** so Windows shows Vivek Kumar as its publisher.
+
+### Changed
+- **A team member stops and checks when facts disagree.** When an email, its own notes, a teammate's record or its past work don't agree, a member asks the teammate who keeps that fact, then Michael, before it acts or writes, whatever its Sending setting.
+- **A reply to an email that tried to steer the AI waits for Michael,** even for a member on Can send. One release from Michael covers every email from that sender so far, and the member is told it can send.
+- **Whoever holds the first mailbox sits in the mail corner.** When that changes, the two desk groups slide to swap places.
+- **Michael throws jabs at Toby on paper planes** from his office.
+
+### Fixed
+- **A background check whose prompt was never taken says what Claude's screen showed** in its failure report (#826).
+
 ## [0.6.2] (2026-12-14)
 
 ### Changed

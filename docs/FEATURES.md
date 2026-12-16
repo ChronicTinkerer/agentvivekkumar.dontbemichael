@@ -1,6 +1,6 @@
 # Don't Be Michael: features and changes
 
-Everything the app does today, and every release that got it here (0.0.1 to 0.6.2). Part 1 is
+Everything the app does today, and every release that got it here (0.0.1 to 0.6.3). Part 1 is
 written to be lifted onto the GitHub page and the website as it is; Part 2 is the full list, release
 by release.
 
@@ -424,6 +424,27 @@ moving, and brings you only the decisions that need you.
   as a picture, and a part you select pastes as clean as the whole, in light or dark mode.
 
 ## Part 2: Every change, release by release
+
+### 0.6.3 (2026-12-16)
+- Michael's roster says a member has gone quiet, not busy, when it sits idle 20 minutes with mail
+  waiting or silent 2 hours on a Doing card; Michael gets one note and wakes them, and brings it to
+  the owner on Needs you if two wake ups don't work. Time a member is paused, stuck on a prompt or
+  already watched does not count.
+- A held calendar change that asks a new time has Find another time, for when the owner blocked
+  the time themselves; the member is told to pick another slot.
+- Failure reports and Report a problem carry the office's memory use: the app, the team member
+  sessions, their helpers and the computer's memory, measured every five minutes.
+- House rule 13: a member that finds facts that disagree (an email, its notes, a teammate's record,
+  its past work) stops that piece and asks the fact's keeper, then Michael, before acting or writing,
+  whatever its Sending setting.
+- A send about an email or attachment that tried to steer an AI waits for Michael's release, even
+  on Can send; one release covers every email from that sender so far, and the list survives a
+  restart.
+- Whoever holds the first mailbox sits in the mail corner; the two desk groups slide to swap.
+- Michael throws jabs at Toby on paper planes from his office.
+- The Windows installer is signed with Microsoft Artifact Signing, by Vivek Kumar; only a release
+  tag signs.
+- A background check whose prompt was never taken reports what Claude's screen showed (#826).
 
 ### 0.6.2 (2026-12-14)
 - Michael routes each part of a message by where the person stands, not by who has their open card:

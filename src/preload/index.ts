@@ -1461,7 +1461,7 @@ const api = {
   },
   /** Calendar changes held for the owner; Approve makes them at Google. */
   listCalendarHeld: (): Promise<HeldCalendarChange[]> => ipcRenderer.invoke('calendarHeld:list'),
-  decideCalendarHeld: (id: string, decision: 'approve' | 'decline'): Promise<{ ok: boolean; reason?: string }> => ipcRenderer.invoke('calendarHeld:decide', id, decision),
+  decideCalendarHeld: (id: string, decision: 'approve' | 'decline' | 'retime'): Promise<{ ok: boolean; reason?: string }> => ipcRenderer.invoke('calendarHeld:decide', id, decision),
   onCalendarHeldUpdated: (cb: () => void): (() => void) => {
     const listener = (): void => cb();
     ipcRenderer.on('calendarHeld:updated', listener);

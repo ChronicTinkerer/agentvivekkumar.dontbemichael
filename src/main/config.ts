@@ -37,15 +37,24 @@ export const OPS_STANDUP_FOCUS =
   'First close your open requests from the owner: route each answer and reply done to it. ' +
   'Fix each blocked card with nothing asked: ask it on Needs you, ' +
   'move it to waiting naming who in waitingOn, or to done. ' +
-  'Check the floor in fleet.json: who does what, whether each member still runs, ' +
+  'Check the floor in fleet.json: who does what, ' +
   'whether in-flight cards are on track, and whether any card has nobody on it. ' +
   'A doing card held on someone outside the office or a teammate goes to waiting, naming who in waitingOn; ' +
   'a waiting card returns to doing when they answer; else work the gone quiet list. ' +
-  'Re-engage anyone stalled; keep the board right.';
+  'Message each member gone quiet, naming what they owe; keep the board right.';
 
 /** Standup focus texts the app shipped before. An office still carrying one
  *  word for word gets the current one at launch; the owner's own text stays. */
 export const OPS_STANDUP_BUILT_IN_FOCUSES: readonly string[] = [
+  // 2026-12-01 to 2026-12-15: no team members gone quiet list (memberQuiet.ts).
+  'First close your open requests from the owner: route each answer and reply done to it. ' +
+  'Fix each blocked card with nothing asked: ask it on Needs you, ' +
+  'move it to waiting naming who in waitingOn, or to done. ' +
+  'Check the floor in fleet.json: who does what, whether each member still runs, ' +
+  'whether in-flight cards are on track, and whether any card has nobody on it. ' +
+  'A doing card held on someone outside the office or a teammate goes to waiting, naming who in waitingOn; ' +
+  'a waiting card returns to doing when they answer; else work the gone quiet list. ' +
+  'Re-engage anyone stalled; keep the board right.',
   // 2026-10-17 to 2026-12-01: named the owner's panel Ask me, its old name.
   'First close your open requests from the owner: route each answer and reply done to it. ' +
   'Fix each blocked card with nothing asked: ask its question on Ask me, ' +

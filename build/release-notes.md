@@ -1,3 +1,4 @@
-- **When a lead becomes a customer, Customer Support takes them over.**
-- Closing time no longer waits on a team member stuck on a prompt.
-- Two cards that share an id on the board stay apart.
+- **Michael hears when a team member has gone quiet.**
+- A team member stops and checks with a teammate, then Michael, when facts disagree.
+- The Windows installer is signed.
+- Find another time on a held calendar change.
