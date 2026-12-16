@@ -24,7 +24,7 @@ import type { OfficeBreakView } from '@shared/officeBreak';
 import { useMissions } from '@/components/triggers/ScheduleList';
 import { parseTasks } from '@/components/TasksKanban';
 import { missionsFor, nextRunAt } from '@shared/missions';
-import { createBanter, createIdleLines } from '@/scene/office/cafeteriaLines';
+import { createBanter, createIdleLines, createJabs } from '@/scene/office/cafeteriaLines';
 import { browserStorage, markWelcomed, welcomeArmed } from '@/scene/office/peteWelcome';
 import { getNeedsYouFeed, newestAskFor, shownQuestions, useNeedsYou, useNeedsYouCount } from '@/shell/useNeedsYou';
 import { chatCandidates, stillIn } from '@/shell/closingFloor';
@@ -331,7 +331,7 @@ export const StudioStage = memo(function StudioStage({ config: initialConfig, bl
   });
   // Closing time first: banter never flies to or from someone gone home.
   const closing = useClosingLights();
-  const quote = useIdleQuote(plan.pods, paused || !!closing?.all, life.throwNote, accentOf, closing?.out ?? NOBODY);
+  const quote = useIdleQuote(plan.pods, paused || !!closing?.all, life.throwNote, accentOf, closing?.out ?? NOBODY, god);
   const godBusy = !!god && ['working', 'thinking', 'looping', 'compacting'].includes(god.status);
   // Opening (DESIGN.md 8.12): a desk's light comes on as its person clocks in,
   // a pod's when the first of its people is in, Michael's office when he is.
@@ -1189,14 +1189,16 @@ function useIdleQuote(
   pods: PodPlan<Agent>[], paused: boolean,
   throwNote: (fromId: string, toId: string) => boolean,
   accentOf: (id: string) => string,
-  gone: ReadonlySet<string>
+  gone: ReadonlySet<string>,
+  god?: Agent
 ): Quote | null {
   const [quote, setQuote] = useState<Quote | null>(null);
-  const live = useRef({ pods, throwNote, accentOf, gone });
-  live.current = { pods, throwNote, accentOf, gone };
+  const live = useRef({ pods, throwNote, accentOf, gone, god });
+  live.current = { pods, throwNote, accentOf, gone, god };
   // One deck of lines and one of exchanges, so nothing repeats until it must.
   const [lines] = useState(() => createIdleLines());
   const [banter] = useState(() => createBanter());
+  const [jabs] = useState(() => createJabs());
   const lastSpeaker = useRef('');
   useEffect(() => {
     if (paused || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { setQuote(null); return; }
@@ -1245,6 +1247,21 @@ function useIdleQuote(
       const pick = banter(a.character, partners.map((x) => x.character));
       if (!pick) return false;
       talk(a, partners[pick.partner], pick.beats);
+      return true;
+    };
+
+    // Michael can't stand Toby (owner, 2026-12-16): while Michael is idle and
+    // in, a jab flies from his office to Toby's desk and shows there under
+    // Michael's name. One way: Toby never answers, so nothing lands on Michael.
+    const jab = (): boolean => {
+      const m = live.current.god;
+      if (!m || m.status !== 'idle' || m.action === ACTION_CLOCKING_IN || live.current.gone.has(m.id)) return false;
+      const toby = quietPeople().find((a) => a.character === 'toby');
+      if (!toby || !live.current.throwNote(m.id, toby.id)) return false;
+      const text = jabs();
+      const hold = Math.min(3600, Math.max(2000, 1200 + text.length * 50));
+      busyUntil = Date.now() + FLIGHT_MS + hold + 3600;
+      later(FLIGHT_MS, () => show({ agentId: toby.id, text, from: { name: m.name, acc: live.current.accentOf(m.id) }, ms: hold + 1600 }));
       return true;
     };
 
@@ -1298,11 +1315,13 @@ function useIdleQuote(
     };
 
     // The first comes soon after the office opens, then every 15 to 30 s:
+    // Michael's jab at Toby about a third of the time when both are idle, else
     // a conversation a little over half the time, when two people are free.
     let first = true;
     const tick = () => {
       if (Date.now() < busyUntil) return;
       if (welcomeChat()) return;
+      if (Math.random() < 0.3 && jab()) return;
       if (Math.random() < 0.55 && chat()) return;
       say();
     };
