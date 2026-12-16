@@ -75,18 +75,22 @@ Windows shows "Windows protected your PC" (README: More info, Run anyway).
 
 ## One-time Azure setup (owner)
 
-1. Create an Azure account whose billing account type is **Individual**. Your name
-   and address there go into the certificate, so check them first.
-2. In the Azure portal, create an **Artifact Signing account** (Basic plan, billed
-   monthly from creation). Note its name and its region endpoint, for example
-   `https://eus.codesigning.azure.net/`.
-3. In that account, start an **identity validation** for an individual and wait for
-   it to complete (US or Canada only for individuals).
-4. Create a **certificate profile** of type Public Trust on that validation. Note
+1. Create an Azure account whose billing account type is **Individual**. The legal
+   name and sold-to address on it must match your government ID: they go into the
+   certificate, so check them before step 4.
+2. In the subscription, Settings, **Resource providers**: register
+   `Microsoft.CodeSigning`.
+3. Create an **Artifact Signing account** (Basic plan, billed monthly from
+   creation). Note its name and its region endpoint, for example
+   `https://eus.codesigning.azure.net` for East US.
+4. On that account, Access control (IAM): give yourself the **Artifact Signing
+   Identity Verifier** role (without it New identity stays greyed out). Then start
+   an **identity validation** for an Individual Developer and wait for it to
+   complete (US or Canada only for individuals).
+5. Create a **certificate profile** of type Public Trust on that validation. Note
    its name and the subject name it shows (your name as Windows will show it).
-5. Create an **app registration** in Microsoft Entra ID with a client secret, and
-   give it the **Artifact Signing Certificate Profile Signer** role on the account
-   (called Trusted Signing Certificate Profile Signer where the portal has the old name).
+6. Create an **app registration** in Microsoft Entra ID with a client secret, and
+   give it the **Artifact Signing Certificate Profile Signer** role on the account.
 
 ## CI setup
 
