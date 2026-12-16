@@ -116,8 +116,26 @@ export const WINDOWS_STALLS: Readonly<Record<string, string>> = {
   // ...with what its screen showed when time ran out (issue 803).
   'hidden session timed out: overloaded': 'timed-out-overloaded',
   'hidden session timed out: retrying': 'timed-out-retrying',
-  'hidden session never took the prompt (signed out, or a screen is waiting)': 'prompt-not-taken'
+  'hidden session never took the prompt (signed out, or a screen is waiting)': 'prompt-not-taken',
+  // ...with what its screen showed when the check gave up (issue 826). A sign
+  // in screen is reported here, unlike at a timeout: these checks borrow the
+  // owner's sign in from their own settings folder, so a sign in screen at
+  // the start can be that borrowing failing, not the owner signed out.
+  'hidden session never took the prompt (signed out, or a screen is waiting): blank': 'prompt-not-taken-blank',
+  'hidden session never took the prompt (signed out, or a screen is waiting): signed-out': 'prompt-not-taken-signed-out',
+  'hidden session never took the prompt (signed out, or a screen is waiting): trust-folder': 'prompt-not-taken-trust-folder',
+  'hidden session never took the prompt (signed out, or a screen is waiting): bypass-warning': 'prompt-not-taken-bypass-warning',
+  'hidden session never took the prompt (signed out, or a screen is waiting): overloaded': 'prompt-not-taken-overloaded',
+  'hidden session never took the prompt (signed out, or a screen is waiting): retrying': 'prompt-not-taken-retrying',
+  'hidden session never took the prompt (signed out, or a screen is waiting): unknown-option': 'prompt-not-taken-unknown-option',
+  'hidden session never took the prompt (signed out, or a screen is waiting): not-found': 'prompt-not-taken-not-found',
+  'hidden session never took the prompt (signed out, or a screen is waiting): command-not-found': 'prompt-not-taken-command-not-found',
+  'hidden session never took the prompt (signed out, or a screen is waiting): file-not-found': 'prompt-not-taken-file-not-found',
+  'hidden session never took the prompt (signed out, or a screen is waiting): engine-crash': 'prompt-not-taken-engine-crash',
+  'hidden session never took the prompt (signed out, or a screen is waiting): stopped': 'prompt-not-taken-stopped'
 };
+
+const NOT_TAKEN = 'hidden session never took the prompt (signed out, or a screen is waiting)';
 
 const TIMED_OUT = 'hidden session timed out';
 /** A limit or a sign in on screen at the timeout is the owner's, never a report. */
@@ -128,7 +146,7 @@ const TIMED_OUT_OWNERS = new Set(['rate-limited', 'signed-out']);
  *  803). Every other error is logged exactly as before. */
 export function hiddenFailReason(result: { ok: boolean; error?: string; exitCause?: string }): string {
   const error = result.error ?? 'failed';
-  return error === TIMED_OUT && result.exitCause && result.exitCause !== 'other' ? `${TIMED_OUT}: ${result.exitCause}` : error;
+  return (error === TIMED_OUT || error === NOT_TAKEN) && result.exitCause && result.exitCause !== 'other' ? `${error}: ${result.exitCause}` : error;
 }
 
 const CODE_SIDE: readonly string[] = [...new Set([
@@ -142,6 +160,9 @@ export function hiddenErrorClass(reason: unknown, platform?: string): string | n
   // A timeout whose screen named something not listed above still reports as
   // a stall, unless the owner can fix it (issue 803).
   if (platform === 'win32' && reason.startsWith(`${TIMED_OUT}: `)) return TIMED_OUT_OWNERS.has(reason.slice(TIMED_OUT.length + 2)) ? null : 'timed-out';
+  // A usage limit at the start is the owner's; any other word not listed
+  // above still reports as the bare stall (issue 826).
+  if (platform === 'win32' && reason.startsWith(`${NOT_TAKEN}: `)) return reason.slice(NOT_TAKEN.length + 2) === 'rate-limited' ? null : 'prompt-not-taken';
   return Object.prototype.hasOwnProperty.call(HIDDEN_ERRORS, reason) ? HIDDEN_ERRORS[reason] : null;
 }
 

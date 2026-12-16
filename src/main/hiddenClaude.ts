@@ -141,7 +141,7 @@ export function setHiddenClaudeAuthEnv(source: () => Record<string, string>): vo
 /** Why a session ended before it answered, from the screen it left, as a
  *  closed word for the office log and the failure report: a startup question
  *  it stopped on, or what agentExit reads from its last lines. */
-export type HiddenExitCause = 'trust-folder' | 'bypass-warning' | 'overloaded' | 'rate-limited' | 'retrying' | ReturnType<typeof exitCause>;
+export type HiddenExitCause = 'trust-folder' | 'bypass-warning' | 'overloaded' | 'rate-limited' | 'retrying' | 'blank' | ReturnType<typeof exitCause>;
 export function hiddenExitCause(tail: string): HiddenExitCause {
   // Claude Code draws words with cursor moves, so the plain text has no spaces.
   const text = plainLines(tail).slice(-30).join('\n').toLowerCase().replace(/\s+/g, '');
@@ -156,6 +156,14 @@ export function hiddenExitCause(tail: string): HiddenExitCause {
   if (/rate_limit_error|apierror\(429|usagelimitreached/.test(text)) return 'rate-limited';
   if (/retryingin\d/.test(text)) return 'retrying';
   return 'other';
+}
+
+/** What the screen showed when a prompt was never taken (issue 826): the
+ *  same words as a timeout, or `blank` when Claude never drew anything, so a
+ *  report can tell a waiting screen from a session that never started. */
+export function notTakenCause(tail: string): HiddenExitCause {
+  if (!plainLines(tail).some((l) => l.trim())) return 'blank';
+  return hiddenExitCause(tail);
 }
 
 /** What to do about a prompt not yet seen in the session's transcript: keep
@@ -492,7 +500,14 @@ export function runHiddenClaude(prompt: string, opts: HiddenClaudeOptions): Prom
             if (promptTimer) { clearInterval(promptTimer); promptTimer = null; }
             return;
           }
-          if (wait.verdict === 'give-up') { finish({ ok: false, error: 'hidden session never took the prompt (signed out, or a screen is waiting)' }); return; }
+          if (wait.verdict === 'give-up') {
+            // What the screen showed instead, so the report names it (issue 826).
+            const cause = notTakenCause(tail);
+            finish(cause === 'other'
+              ? { ok: false, error: 'hidden session never took the prompt (signed out, or a screen is waiting)' }
+              : { ok: false, error: 'hidden session never took the prompt (signed out, or a screen is waiting)', exitCause: cause });
+            return;
+          }
           ptyProc.write('\r');
         }, ENTER_AGAIN_MS);
       }, afterImages + 140);
