@@ -383,11 +383,22 @@ const oneOf = (...xs: readonly string[]) => (v: string) => xs.includes(v);
 const whole = (max: number) => (v: string) => /^\d{1,8}$/.test(v) && Number(v) <= max;
 const ago = oneOf(...AGO);
 
-/** Keys any kind may carry: which kind of member it was and how long the app
- *  had been running. */
+/** Keys any kind may carry: which kind of member it was, how long the app
+ *  had been running, and how much memory the office used (shared/officeMemory.ts,
+ *  owner 2026-12-16): whole megabytes for the app, the members' sessions (how
+ *  many, together and the largest), helpers and the highest total since
+ *  opening, and the computer's memory in gigabytes. */
+const MB = whole(4_000_000);
 const CONTEXT_ANY: Readonly<Record<string, (v: string) => boolean>> = {
   role: oneOf('michael', 'member', 'research'),
-  uptime: ago
+  uptime: ago,
+  memApp: MB,
+  members: whole(1000),
+  memMembers: MB,
+  memMemberMax: MB,
+  memHelpers: MB,
+  memPeak: MB,
+  ram: whole(65_536)
 };
 
 /** An agent's exit (issue 806: a Research stop in the app's first minute

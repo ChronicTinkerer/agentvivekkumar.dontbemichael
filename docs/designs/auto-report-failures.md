@@ -309,6 +309,16 @@ so a new engine cannot be missed; or `none`; `engineVersion`
 `^\d+(\.\d+){0,3}$` or `unknown`; `count` an integer 1 to 1000000;
 `fingerprint` `^[0-9a-f]{12}$`.
 
+**Office memory (2026-12-16, owner).** Every report also carries how much
+memory the office used, from a sample taken a minute after start and every
+five minutes (`src/main/memorySampler.ts`, `src/shared/officeMemory.ts`): whole
+megabytes for the app, the team member sessions (count, total, largest), the
+helpers they started and the highest total since opening, and the computer's
+memory in gigabytes (context keys `memApp`, `members`, `memMembers`,
+`memMemberMax`, `memHelpers`, `memPeak`, `ram`). The process table is read as
+process id, parent id and memory only. Report a problem adds the same numbers
+as one line in its Logs field.
+
 **Context (2026-10-29, after issue 661).** An optional `context` map of closed
 facts that tell one cause of a kind from another. Issue 661 read only
 `error-storm:constrained` with `engineVersion` `unknown`, which fits an owner's

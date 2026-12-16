@@ -13,7 +13,7 @@ import {
 import { promises as fsPromises } from 'node:fs';
 import { randomBytes, createHash } from 'node:crypto';
 import { join, resolve, sep, basename, dirname, isAbsolute } from 'node:path';
-import { homedir, tmpdir, constants as osConstants } from 'node:os';
+import { homedir, tmpdir, totalmem, constants as osConstants } from 'node:os';
 import { PtyManager, type ProcessLaunch, type PtyExitInfo, type SpawnOptions } from './pty';
 import { resolveCommand as resolveCliCommand, userShellPath, userShellDoNotTrack } from './shellEnv';
 import { buildPtyEnv } from './ptyEnv';
@@ -117,6 +117,7 @@ import { backupFileName, checkBackupPassword, inspectBackup, restoreBackup, writ
 import { MIN_BACKUP_PASSWORD } from './backupSecrets';
 import { photonQueryUrl, readPhoton, type AddressSuggestion } from '../shared/photon';
 import { dntSet } from './doNotTrack';
+import { createMemorySampler } from './memorySampler';
 import { createFailureReporter, FLUSH_MS } from './failureReport';
 import { agoBucket, breakerArm, crashContextFor, EXIT_OTHERS_WINDOW_MS, exitOthers, hiddenFailReason, loopAgentContext, loopAgentDetail, textSizeBucket } from '../shared/failureReport';
 import { createFailureSender, SEND_EVERY_MS } from './failureSender';
@@ -295,6 +296,8 @@ const failures = createFailureReporter({
   engineVersionFor: (agentId) => (failureEngineFor(agentId) === 'claude' ? lastClaudeCliVersion() : null),
   roleFor: (agentId) => (agentId === RESEARCH_ID ? 'research' : agentId === (hive.registry().godId ?? 'god') ? 'michael' : 'member'),
   uptimeMs: () => Date.now() - appStartedAt,
+  // Declared below the reporter: a failure before then reports without it.
+  memory: () => memorySampler.context(),
   officeBreakActive: () => { try { return officeBreak.current() !== null; } catch { return false; } },
   doNotTrack: () => dntSet() || shellDnt === true,
   // Nothing is sent until the shell has been read: an opt out never fails open.
@@ -339,6 +342,22 @@ process.on('unhandledRejection', (reason) => {
 });
 
 const ptyManager = new PtyManager();
+
+// How much memory the office uses, for failure reports and Report a problem
+// (shared/officeMemory.ts, owner 2026-12-16): sampled a minute after start,
+// then every five minutes.
+const memorySampler = createMemorySampler({
+  platform: process.platform,
+  mainPid: process.pid,
+  ramBytes: totalmem,
+  appMetrics: () => app.getAppMetrics().map((m) => ({ pid: m.pid, kb: m.memory.workingSetSize })),
+  memberPids: () => ptyManager.list().map((p) => p.pid),
+  run: (file, args, timeoutMs) => new Promise((resolve, reject) => {
+    execFile(file, args, { timeout: timeoutMs, windowsHide: true }, (err, out) => (err ? reject(err) : resolve(String(out ?? ''))));
+  }),
+  warn: (what, e) => console.warn(`[memory] ${what} failed:`, e)
+});
+memorySampler.start();
 ptyManager.onFailure = (kind, detail) => failures.reportFailure(kind, undefined, { detail });
 
 function runCodexDaemonCommand(
@@ -3677,7 +3696,8 @@ const reporter = createReporter<BrowserWindow>({
   urlInputs: () => ({
     appVersion: app.getVersion(), platform: process.platform, arch: process.arch,
     osVersion: typeof process.getSystemVersion === 'function' ? process.getSystemVersion() : '',
-    fingerprints: failures.recentFingerprints()
+    fingerprints: failures.recentFingerprints(),
+    memory: memorySampler.line()
   }),
   warn: (step, error) => console.warn(`[report] ${step} failed:`, error)
 });
