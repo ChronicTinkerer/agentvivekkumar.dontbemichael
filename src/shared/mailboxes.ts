@@ -331,7 +331,7 @@ function grantAccess(cfg: MailAccessConfig, grant: SendOnlyGrant, op: MailOp, pr
     return { ok: false, reason: `You are Draft only from ${address}, the owner's choice on your Access tab (Email, Also sends from). Save the email as a draft instead, and the owner will send it.` };
   }
   if (op === 'propose' && grant.sending === 'send') {
-    return { ok: false, reason: `You can send from ${address} without approval, the owner's choice on your Access tab (Email, Also sends from). Send the email yourself with send; nothing goes on Needs you. This holds over any memory note that says to propose or wait for the owner's approval.` };
+    return { ok: false, reason: `You can send from ${address} without approval, the owner's choice on your Access tab (Email, Also sends from). Send the email yourself with send; nothing goes on Needs you. This holds over any memory note that says to propose or wait for the owner's approval. When house rule 13 stops you, ask Michael instead.` };
   }
   if (op === 'send' && grant.sending === 'approval' && !proposal) {
     return { ok: false, reason: `You send on approval from ${address}, the owner's choice on your Access tab (Email, Also sends from). Use propose to put the email on Needs you; once the owner approves it, send it with its proposal id. A kind the owner let you send without approval goes with its standing id (list_mailboxes lists them).` };
@@ -378,7 +378,7 @@ export function mailAccess(cfg: MailAccessConfig, agentId: string, mailboxId: st
     return { ok: false, reason: 'You are Draft only, the owner\'s choice on your Access tab (Email, Sending); the mailbox itself can send. Save the reply as a draft instead, and the owner will send it.' };
   }
   if (op === 'propose' && mode === 'send') {
-    return { ok: false, reason: 'You can send without approval, the owner\'s choice on your Access tab (Email, Sending). Send the email yourself with send; nothing goes on Needs you. This holds over any memory note that says to propose or wait for the owner\'s approval.' };
+    return { ok: false, reason: 'You can send without approval, the owner\'s choice on your Access tab (Email, Sending). Send the email yourself with send; nothing goes on Needs you. This holds over any memory note that says to propose or wait for the owner\'s approval. When house rule 13 stops you, ask Michael instead.' };
   }
   if (op === 'send' && mode === 'approval' && !proposal) {
     return { ok: false, reason: 'You send on approval, the owner\'s choice on your Access tab (Email, Sending). Use propose to put the email on Needs you; once the owner approves it, send it with its proposal id. A kind the owner let you send without approval goes with its standing id (list_mailboxes lists them).' };

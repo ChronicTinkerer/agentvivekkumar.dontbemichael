@@ -117,6 +117,8 @@ import { backupFileName, checkBackupPassword, inspectBackup, restoreBackup, writ
 import { MIN_BACKUP_PASSWORD } from './backupSecrets';
 import { photonQueryUrl, readPhoton, type AddressSuggestion } from '../shared/photon';
 import { dntSet } from './doNotTrack';
+import { MailHoldStore } from './mailHolds';
+import { readRelease } from '../shared/mailHolds';
 import { createMemorySampler } from './memorySampler';
 import { createFailureReporter, FLUSH_MS } from './failureReport';
 import { agoBucket, breakerArm, crashContextFor, EXIT_OTHERS_WINDOW_MS, exitOthers, hiddenFailReason, loopAgentContext, loopAgentDetail, textSizeBucket } from '../shared/failureReport';
@@ -1581,6 +1583,13 @@ if (SHOW_GOOGLE) {
 const repoVisibility = new RepoVisibilityCache({
   changed: () => { try { liveWebContents()?.send('github:visibility'); } catch { /* window gone */ } }
 });
+// Replies held for an email that tried to steer an AI, until Michael
+// releases it (shared/mailHolds.ts, owner 2026-12-16).
+const mailHolds = new MailHoldStore({
+  path: officeDataPath('mail-holds.json'),
+  tell: (to, subject, body) => { try { if (hive.enabled()) hive.send({ to, act: 'inform', subject, body }, 'mail-hold'); } catch (e) { console.error('[mail] hold tell', e); } },
+  michael: () => foundationsNameOf(hive.registry().godId ?? 'god')
+});
 const githubHeld = new GitHubHeldStore({
   path: officeDataPath('github-held.json'),
   tell: (to, subject, body) => { try { if (hive.enabled()) hive.send({ to, act: 'inform', subject, body }, 'system'); } catch (e) { console.error('[github] tell', e); } },
@@ -1872,7 +1881,7 @@ const integrationBroker = new IntegrationBroker({
     log: (line) => console.log(line)
   }, agentId, op, body) : undefined,
   google: SHOW_GOOGLE ? (agentId, op, body) => handleGoogleRequest(googleRequestDeps(), agentId, op, body) : undefined,
-  mail: SHOW_MAILBOXES ? (agentId, op, body) => handleMailRequest(mailService, { outgoing: outgoingFiles, memberFolder: attachmentFolder, documentText: attachmentText, getConfig: () => readConfig(), audit: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }, organized: (moved) => hive.recordOrganized(moved), proposals: mailApprovals, fitCheck: standingFit, present: memberPresent, log: (line) => console.log(line), tellMichael: (subject, text) => { if (hive.enabled()) hive.send({ to: hiveGodId(), act: 'inform', subject, body: text }, 'mail'); } }, agentId, op, body) : undefined
+  mail: SHOW_MAILBOXES ? (agentId, op, body) => handleMailRequest(mailService, { outgoing: outgoingFiles, memberFolder: attachmentFolder, documentText: attachmentText, getConfig: () => readConfig(), audit: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }, organized: (moved) => hive.recordOrganized(moved), proposals: mailApprovals, fitCheck: standingFit, present: memberPresent, log: (line) => console.log(line), tellMichael: (subject, text) => { if (hive.enabled()) hive.send({ to: hiveGodId(), act: 'inform', subject, body: text }, 'mail'); }, holds: mailHolds, isMichael: (id) => id === hiveGodId() || id === 'god', michaelName: () => foundationsNameOf(hiveGodId()), agentName: (id) => foundationsNameOf(id) }, agentId, op, body) : undefined
 });
 
 /** Absolute path to the bundled md-git MCP server (same place as md-mail's). */
@@ -7735,6 +7744,13 @@ function bootstrapHiveServices(): void {
     return { count: parsed.paths.length, coming };
   });
   hive.onFoundations((actor, payload) => foundations.handle(actor, payload));
+  hive.onMailHold((_actor, release, why) => {
+    const r = readRelease(release);
+    if (!r) return 'Not released: give "release": {"mailbox": "...", "id": "..."} as the held notice shows.';
+    const done = mailHolds.release(r.mailbox, r.id, why.trim());
+    if (!done.found) return 'Not released: no held email matches that mailbox and id. Copy them from the held notice.';
+    return done.told.length ? `Released. ${done.told.map((id) => foundationsNameOf(id)).join(', ')} ${done.told.length === 1 ? 'was' : 'were'} told and can send now.` : 'Released. Nobody was waiting on it; replies to it now send.';
+  });
   try { foundations.seed(); } catch (e) { console.error('[foundations] seed', e); }
   hive.onOntology((actor, payload) => ontology.handle(actor, payload));
   try { ontology.seed(); } catch (e) { console.error('[ontology] seed', e); }

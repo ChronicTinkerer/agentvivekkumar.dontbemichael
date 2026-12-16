@@ -98,6 +98,7 @@ export const APP_DATA_ENTRIES = [
   'mail-proposals.json',
   // GitHub writes held for the owner (github-connector-modes.md).
   'github-held.json',
+  'mail-holds.json',
   // Calendar changes held for the owner (calendarHeld.ts).
   'calendar-held.json',
   // Attachments the owner opened from an email tab (source-attachments.md).
