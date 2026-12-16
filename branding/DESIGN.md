@@ -1909,7 +1909,8 @@ one tag (§7.18).
   1.3 from one spot's last object to the next spot, the same after a shared spot as after a
   single one (owner, 2026-12-06), plus 0.5 after a spot whose tag has the broken line;
   shrinking evenly when it would pass the end (`channelSpots` in `scene/studio/layout.ts`).
-  A tag sits under its spot's first object.
+  A tag sits under its spot's first object. The first spot's holder sits in the pod by the
+  corner (§8.9).
 - Broken: that object alone is coral tinted (the stand's screen blank) with a blinking red
   "!" above it (there is no path to carry it, §8.6).
 - None in the compact grid (§8.9).
@@ -1967,6 +1968,13 @@ someone still clocking in.
   slot every day (front desk, marketing, support, sales, finance, IT, people, then
   operations front left and the team pod front, its card toward Michael; owner,
   2026-10-03). A second pod for a busy department takes any free slot.
+- The mail corner (owner, 2026-12-16, `docs/designs/mailbox-corner-seat.md`): whoever holds
+  the first spot in the channel row (§8.7) sits in the far left slot, where that row
+  starts. Their pod swaps spots with the pod that sat there; nobody else moves. Worked out
+  from Settings on every draw, never saved. No swap when nobody or Michael holds it, or in
+  the compact grid. When the corner changes while the floor shows, the two pods slide to
+  each other's spots over a second, cards and chips with them; reduced motion, a hidden
+  floor and the first draw show the new spots at once.
 - More pods than slots, or more than 28 people, switches the Office view to a compact grid
   of label cards grouped by department, with the same states and badges.
 - A department is read from the job card a person was hired with, then their character's
