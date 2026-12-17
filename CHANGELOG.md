@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format is based on
 
 Don't Be Michael keeps its own version line, starting at 0.0.1.
 
+## [0.6.4] (2026-12-17)
+
+### Added
+- **Today on Needs you.** With a Google account signed in with Calendar, a card at the top of Needs you shows the rest of your day from your own calendar and the shared ones you can edit, and adds tomorrow once fewer than 3 meetings or bookings are left today. It shows 3 events with the rest behind one link, counts down to the next one, has Join for Meet, Zoom, Teams, Webex and GoTo calls from 10 minutes before, opens an event in Google on a click, and says how many cards wait on you about its guests. The app reads your calendars itself about every 15 minutes, keeps them in memory only, and never counts them in Needs you.
+- **A next event chip in the bottom bar,** and tomorrow's first three events on the closing time bar.
+
+### Changed
+- **Needs you opens by itself when the Today card has events,** tomorrow's included, and a click elsewhere no longer closes it while they show. **Nothing needs you** opens it on the card.
+
+### Fixed
+- **A job change no longer fails when Claude's answer leaves out the line that says what kind of answer it is** (#830). A question still reads as a question, and when part of the new job is missing, the failure report says which part.
+
 ## [0.6.3] (2026-12-16)
 
 ### Added

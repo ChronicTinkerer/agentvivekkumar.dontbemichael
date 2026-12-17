@@ -43,8 +43,8 @@ runs on your computer.
 > brings you only the calls that need you.
 
 > [!TIP]
-> **New in 0.6.3: Michael hears when a team member has gone quiet.** A member that finds facts
-> that disagree stops and checks before it acts, and the Windows installer is signed.
+> **New in 0.6.4: your day on Needs you.** With Google Calendar signed in, the Today card shows
+> the rest of your day, tomorrow when it thins out, and Join for the next call.
 
 ## Contents
 

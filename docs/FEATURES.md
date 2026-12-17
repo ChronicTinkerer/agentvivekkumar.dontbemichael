@@ -1,6 +1,6 @@
 # Don't Be Michael: features and changes
 
-Everything the app does today, and every release that got it here (0.0.1 to 0.6.3). Part 1 is
+Everything the app does today, and every release that got it here (0.0.1 to 0.6.4). Part 1 is
 written to be lifted onto the GitHub page and the website as it is; Part 2 is the full list, release
 by release.
 
@@ -433,13 +433,15 @@ moving, and brings you only the decisions that need you.
 
 ## Part 2: Every change, release by release
 
-### 0.6.4 (not yet released)
+### 0.6.4 (2026-12-17)
 - Today on Needs you: the day from your Google calendars, tomorrow when fewer than 3 meetings or
   bookings are left, a countdown and Join for the next call, a click to the event in Google, and
   "N waiting on you" for cards about its guests. A next event chip in the bottom bar, and tomorrow's
   first three on the closing bar. Read about every 15 minutes, kept in memory only, never counted.
 - Needs you opens by itself when the Today card has events, tomorrow's meetings included, and
   stays open on a click outside while they show; "Nothing needs you" opens it on the card.
+- A job change no longer fails when Claude's answer leaves out the line that says what kind of
+  answer it is (#830); when part of the new job is missing, the failure report says which part.
 
 ### 0.6.3 (2026-12-16)
 - Michael's roster says a member has gone quiet, not busy, when it sits idle 20 minutes with mail
