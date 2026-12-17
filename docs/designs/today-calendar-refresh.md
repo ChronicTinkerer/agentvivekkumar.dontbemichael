@@ -307,8 +307,17 @@ traces to D1, D6, E1, E2, E3 or E4 (ledger), or to a spec review fix inside them
 ### Refresh button (`TodayCard.tsx` header) — D1, E2
 - A circular arrow icon button (the memory graph glyph, `MemoryGraphPanel.tsx:354`) before the
   InfoTip, 28 px target, `ink-3` icon, hover `card-2`, `indigo` focus ring. No spin (6A).
-- While reading: `aria-disabled="true"`, `aria-busy`, presses ignored, tooltip "Reading…". Never the
-  `disabled` attribute, so keyboard focus stays on it.
+- While reading: `aria-disabled="true"`, `aria-busy`, presses ignored, tooltip "Reading…", and the icon
+  turns `ink-4` with a default pointer until the read ends (design DR1, owner chose 2A). Never the
+  `disabled` attribute, so keyboard focus stays on it. Nothing else in the header moves.
+- The 28 px target sits in the 18 px header row with `margin-block: -5px`, so the card does not grow
+  (design DR3, decided).
+- When a press or Try again ends with no failure, a visually hidden `role="status"` line in the card
+  says "Calendar read" (`today.refreshDone`); never after open, return, closing or tick reads (design
+  DR2, owner chose A).
+- `today.info` is corrected to stay true: "Events from the Google calendars signed in under Settings,
+  Connections, Google. Read on this computer when you open it and about every 15 minutes, never
+  stored." (design DR4, decided).
 - Tooltip and spoken label (E2) from the oldest `readAt` among accounts with a `readAt` and no
   `failure` in the view: "Refresh, read just now" (under a minute), "Refresh, read 4 min ago", "Refresh,
   read 2 h ago". "Refresh" when no account qualifies (outside voice 8: no yesterday or dated forms). A pure helper `refreshAge(view, now)` in
@@ -1281,6 +1290,113 @@ _No new tasks from Performance._ E4 stays CEO T7 (probe) and T8 (second PR).
 
 PLAN_REALITY: phase=eng rows=7/7 missing=none unverified=0 verdict=complete
 
+
+# Design review (/plan-design-review, 2026-12-17)
+
+Target: this plan (named path). DESIGN.md points to `branding/DESIGN.md`; the plan's tokens are the
+app's (`src/renderer/src/design/tokens.css`). UI scope: the Today card header button, its Reading
+state, Try again on a failure line, the column focus move, one status phrase. Initial impression 7/10.
+Focus: all 7 passes (owner). Mockups: HTML and CSS with the app's tokens (owner rule, no image
+designer): `~/.gstack/projects/agentvivekkumar-dontbemichael/designs/today-refresh-20261217/today-refresh-states.html`
+(idle with tooltip, 2A, 2B, focus ring, failure line with Try again and a long address at 300 px).
+Outside design voice: declined by the owner.
+
+## Design passes
+
+**Pass 1, information architecture: 8 → 9.** Header order: clock, Today, date, Refresh, info tip;
+rows; failure lines. The info tip text said "about every 15 minutes", untrue once reads happen on open
+and on return: corrected (DR4, a fact fix, no behavior change).
+
+**Pass 2, states: 6 → 9.**
+```
+  ELEMENT        | IDLE                 | READING (press)        | FAILED                      | DONE
+  ---------------|----------------------|------------------------|-----------------------------|-----------------------
+  Refresh button | ink-3 arrow, tooltip | ink-4 arrow, tooltip   | ready again; the line shows  | ready; "Calendar read"
+                 | "Refresh, read 4 min | "Reading…", aria-busy  | at once (D6)                 | spoken (DR2)
+                 | ago"                 |                        |                             |
+  Try again      | on a connected       | aria-disabled          | stays on the line           | line gone
+                 | account's failed line|                        |                             |
+  Card           | as shipped           | old list stays         | old list plus the line      | new list; hidden if
+                 |                      |                        |                             | empty, focus to column
+```
+The gap was a mouse user seeing nothing after a press: DR1 (owner chose 2A, the icon dims).
+
+**Pass 3, journey: 7 → 9.**
+```
+  STEP | OWNER DOES                       | FEELS              | PLAN SPECIFIES
+  1    | moves a meeting in Google        | "is the app stale?"| return read (O2) updates on coming back
+  2    | presses Refresh                  | wants an answer    | icon dims (DR1), Reading tooltip
+  3    | read ends, nothing changed       | "did it work?"     | icon back, tooltip "read just now" (E2)
+  4    | offline press                    | annoyed            | line at once with Try again (D6, E1)
+  5    | closes the office                | wants tomorrow     | fresh closing read (E3)
+```
+
+**Pass 4, AI slop: 10 → 10.** No new card, section or layout; one icon button in an existing header.
+No issues found.
+
+**Pass 5, design system: 8 → 9.** Tokens: `ink-3` idle, `ink-4` reading, `card-2` hover, `indigo`
+focus ring, `r-md` corner, the memory graph glyph (`MemoryGraphPanel.tsx:354`); Try again reuses
+`linkBtn` (`TodayCard.tsx:51`) like Sign in again. The header height gap: DR3 (decided, a negative
+block margin, no visible change but no jump).
+
+**Pass 6, responsive and accessibility: 6 → 9.** Desktop only (Electron); the column is narrow
+(about 300 px): the failure line already wraps with Try again pushed to the end (mockup state 4).
+Target 28 px, as the app's other icon buttons (desktop, pointer). Keyboard: Tab reaches the button,
+Enter and Space press it, focus stays while reading (`aria-disabled`, never `disabled`), indigo ring.
+Screen readers: label carries the read age; failure lines are status; success was silent: DR2.
+Contrast: `ink-3` on white is 5.3:1; `ink-4` reading is decorative (state also in `aria-busy`).
+
+**Pass 7, unresolved decisions.** None left. Checked: Try again and Sign in again never share a line
+(`retry` only when `signIn` false); the column focus target exists after the eng fix.
+
+## Design decisions
+- DR1 (owner, "2A: icon dims (recommended)"): the icon dims to `ink-4` while a press reads.
+- DR2 (owner, "Say \"Calendar read\" (recommended)"): a hidden status phrase after a successful press.
+- DR3 (decided under the owner's rule on small mechanics): negative block margin keeps the header
+  18 px.
+- DR4 (decided, a fact fix): the info tip says reads happen on open and about every 15 minutes.
+
+### NOT in scope (design)
+- A spinning icon: no motion (CEO 6A); DR1 gives the busy sign.
+- "Reading…" in the header text (2B): declined by the owner (DR1).
+- 44 px targets: desktop app with pointer input; matches the app's icon buttons.
+
+### What already exists (design)
+The memory graph refresh glyph and icon button shape, `linkBtn`, the failure line, the card's
+existing "Reading your calendar" first read state, InfoTip.
+
+### Implementation tasks (design)
+DR1 to DR4 belong to eng T4 (Today card): add `today.refreshDone` and the corrected `today.info` to
+`en.json`; a source check in `test/today-card.test.cjs` that the hidden status line is only set by the
+press path. No new task.
+
+## Design Review Completion Summary
+```
+  +====================================================================+
+  |         DESIGN PLAN REVIEW — COMPLETION SUMMARY                    |
+  +====================================================================+
+  | System Audit         | DESIGN.md -> branding/DESIGN.md; UI: header  |
+  |                      | button, Try again, status phrase             |
+  | Step 0               | 7/10 initial; all 7 passes                   |
+  | Pass 1  (Info Arch)  | 8/10 → 9/10 after fixes                      |
+  | Pass 2  (States)     | 6/10 → 9/10 after fixes                      |
+  | Pass 3  (Journey)    | 7/10 → 9/10 after fixes                      |
+  | Pass 4  (AI Slop)    | 10/10 → 10/10 after fixes                    |
+  | Pass 5  (Design Sys) | 8/10 → 9/10 after fixes                      |
+  | Pass 6  (Responsive) | 6/10 → 9/10 after fixes                      |
+  | Pass 7  (Decisions)  | 2 resolved, 0 deferred                       |
+  +--------------------------------------------------------------------+
+  | NOT in scope         | written (3 items)                            |
+  | What already exists  | written                                      |
+  | TODOS.md updates     | 0 items proposed                             |
+  | Approved Mockups     | 1 HTML board (5 states), 2A approved         |
+  | Decisions made       | 4 added to plan                              |
+  | Decisions deferred   | 0                                            |
+  | Overall design score | 6/10 → 9/10                                  |
+  +====================================================================+
+```
+Unresolved decisions: none.
+
 ## GSTACK REVIEW REPORT
 
 | Review | Trigger | Why | Runs | Status | Findings |
@@ -1288,11 +1404,11 @@ PLAN_REALITY: phase=eng rows=7/7 missing=none unverified=0 verdict=complete
 | CEO Review | `/plan-ceo-review` | Scope & strategy | 1 | CLEAR | 5 proposals, 5 accepted, 0 deferred |
 | Outside Review | native Claude Plan subagent, after CEO and Eng (Codex not run under owner rule) | Independent 2nd opinion | 2 | completed (native, not outside coverage) | CEO: 10 findings, eng: 10 findings; all resolved |
 | Eng Review | `/plan-eng-review` | Architecture & tests (required) | 1 | ISSUES OPEN | 6 issues, 0 critical gaps (all 6 resolved in the plan) |
-| Design Review | `/plan-design-review` | UI/UX gaps | 0 | — | — |
+| Design Review | `/plan-design-review` | UI/UX gaps | 1 | CLEAR | score: 6/10 → 9/10, 4 decisions |
 | DX Review | `/plan-devex-review` | Developer experience gaps | 0 | — | — |
 
-- **OUTSIDE COVERAGE:** Codex plan review skipped at both phases under the owner's rule (Codex only for the adversarial DeepSeek pass); native fallback (Claude Plan subagent) completed within the five minute timer each time (CEO 10 findings, eng 10 findings), all resolved; no completed external review.
+- **OUTSIDE COVERAGE:** Codex plan review skipped at CEO and eng under the owner's rule (Codex only for the adversarial DeepSeek pass); native fallback completed both times (10 and 10 findings, all resolved); design outside voice declined by the owner; no completed external review.
 - **CROSS-MODEL:** not applicable; no external reviewer completed.
-- **VERDICT:** CEO CLEARED. eng review required
+- **VERDICT:** CEO + DESIGN CLEARED. eng review required
 
 NO UNRESOLVED DECISIONS
