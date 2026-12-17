@@ -184,6 +184,15 @@ export function todayHasEvents(view: TodayView | null, now: number): boolean {
   return s.state === 'ready' && (s.today.length > 0 || (s.tomorrow?.length ?? 0) > 0);
 }
 
+/** The Today card shows something: events, or a calendar that could not be
+ *  read. The quiet pill opens it for either, so a failed read is never stuck
+ *  in a column nothing opens; only events open the column by themselves. */
+export function todayCardShows(view: TodayView | null, now: number): boolean {
+  if (!view) return false;
+  const s = todaySections(view, now);
+  return todayHasEvents(view, now) || s.failures.length > 0;
+}
+
 export function todaySections(view: TodayView, now: number): TodaySections {
   const accounts = view.accounts;
   const failures = accounts.filter((a) => a.failure).map((a) => ({ accountId: a.accountId, email: a.email, signIn: !!a.failure?.signIn }));
@@ -297,7 +306,8 @@ export function joinLink(url: string | undefined): string | null {
 export function firstHttpsLink(text: string | undefined): string | undefined {
   if (!text) return undefined;
   for (const m of text.matchAll(/https:\/\/[^\s<>"')\]]+/g)) {
-    const link = joinLink(m[0]);
+    // "https://zoom.us/j/123, please": the comma or full stop ends the sentence, not the link.
+    const link = joinLink(m[0].replace(/[.,;:!?]+$/, ''));
     if (link) return link;
   }
   return undefined;

@@ -53,7 +53,7 @@ test('the day\'s events open Needs you once, and a click outside leaves it open 
 
 test('the quiet pill opens the Today card when it has events, and stays a label otherwise', () => {
   const bar = src('src/renderer/src/shell/TopBar.tsx');
-  assert.match(bar, /if \(todayEvents\) \{\s*return slot\(<button id=\{NEEDS_YOU_PILL_ID\} onClick=\{\(\) => useStore\.getState\(\)\.openNeedsYou\(\{ focus: 'today' \}\)\}/);
+  assert.match(bar, /if \(todayCard\) \{\s*return slot\(<button id=\{NEEDS_YOU_PILL_ID\} onClick=\{\(\) => useStore\.getState\(\)\.openNeedsYou\(\{ focus: 'today' \}\)\}/);
   assert.match(bar, /return slot\(<span className="cth-titlebar-nodrag" style=\{quietPill\}>\{t\('shell\.nothingNeedsYou'\)\}<\/span>\);/);
 });
 

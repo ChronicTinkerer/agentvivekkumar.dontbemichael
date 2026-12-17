@@ -239,3 +239,14 @@ test('todayHasEvents: rest of today or tomorrow once shown; never while reading 
   assert.equal(T.todayHasEvents({ accounts: [acct([], { covered: undefined, failure: { signIn: true } })] }, evening), false);
   assert.equal(T.todayHasEvents(null, evening), false);
 });
+
+test('a link at the end of a sentence loses the punctuation, and a failed read alone makes the card show but never opens the column', () => {
+  // Value: protects=Join opens the meeting, not a URL with a trailing comma; the quiet pill can open a card that only says a calendar could not be read; fails_when=the comma stays on the link, or a failure alone counts as events (it would open the column by itself); why_new=0.6.4 adversarial review; seam=none; no_claim=which hosts are allowed (tested above)
+  assert.equal(T.firstHttpsLink('Join https://zoom.us/j/123, please.'), 'https://zoom.us/j/123');
+  assert.equal(T.firstHttpsLink('Call at https://meet.google.com/abc-defg-hij.'), 'https://meet.google.com/abc-defg-hij');
+  const failed = { accounts: [{ accountId: 'g1', email: 'me@acme.example', rows: [], covered: { from: T.dayStart(NOW, 0), to: T.dayStart(NOW, 2) }, failure: { signIn: false } }] };
+  assert.equal(T.todayHasEvents(failed, NOW), false, 'a failure alone never opens the column by itself');
+  assert.equal(T.todayCardShows(failed, NOW), true, 'but the quiet pill can open the card that says so');
+  const empty = { accounts: [{ accountId: 'g1', email: 'me@acme.example', rows: [], covered: { from: T.dayStart(NOW, 0), to: T.dayStart(NOW, 2) } }] };
+  assert.equal(T.todayCardShows(empty, NOW), false, 'nothing to show, nothing to open');
+});

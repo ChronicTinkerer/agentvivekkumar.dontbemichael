@@ -131,17 +131,22 @@ export class TodayCalendar {
     const due = this.sync().filter((a) => a.status === 'connected' && this.due(this.copies.get(a.id) as Copy, now));
     if (!due.length) return;
     const pending = new Set(due.map((a) => a.id));
+    // Set once the deadline passes: a slow read that answers later never lands
+    // over a newer one (one read at a time).
+    let over = false;
     const one = async (a: GoogleAccount): Promise<void> => {
       const c = this.copies.get(a.id);
       const readCalendars = !c?.calendars || now - (c.calendarsAt ?? 0) >= TODAY_LIST_MS;
       let res: TodayReadResult;
       try { res = await this.deps.read(a, { from, to, calendars: c?.calendars, readCalendars }); } catch { res = { ok: false, kind: 'other', signIn: false }; }
+      if (over) return;
       pending.delete(a.id);
       this.land(a, res, from, to);
     };
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([Promise.all(due.map(one)), new Promise<void>((r) => { timer = setTimeout(r, this.deps.deadlineMs ?? TODAY_DEADLINE_MS); })]);
     if (timer) clearTimeout(timer);
+    over = true;
     // Past the deadline: the slow ones count as a network failure this time.
     for (const id of pending) {
       const a = due.find((x) => x.id === id);

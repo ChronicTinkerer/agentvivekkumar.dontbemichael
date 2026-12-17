@@ -246,3 +246,31 @@ test('copy: a read past the deadline counts as a network failure', async () => {
   await cal.settle();
   assert.deepEqual(cal.view().accounts[0].failure, { signIn: false });
 });
+
+test('copy: a read that answers after its deadline never lands over a newer one', async () => {
+  // Value: protects=one read at a time: a slow Google answer that came back after the deadline cannot overwrite the list a later read brought; fails_when=the late answer still lands; why_new=0.6.4 adversarial review; seam=stubbed reader; no_claim=how slow Google is
+  let now = NOW;
+  const row = (title) => ({ accountId: 'g1', accountEmail: ME.email, calendarId: 'primary', primary: true, eventId: title, title, type: 'default', allDay: false, start: NOW + 3600_000, end: NOW + 7200_000, organizerSelf: true, outsideGuests: [] });
+  let first;
+  let calls = 0;
+  const cal = new TodayCalendar({
+    accounts: () => [ME],
+    read: () => {
+      calls += 1;
+      if (calls === 1) return new Promise((r) => { first = r; });
+      return Promise.resolve({ ok: true, rows: [row('new')], cutShort: false, calendars: [{ id: 'primary', primary: true }], calendarsRead: true });
+    },
+    signInHelps: () => true,
+    now: () => now,
+    deadlineMs: 20
+  });
+  await cal.get({ wait: true });
+  await cal.settle();
+  now += TODAY_RETRY_MS;
+  await cal.get({ wait: true, waitMs: 200 });
+  await cal.settle();
+  assert.deepEqual(cal.view().accounts[0].rows.map((r) => r.title), ['new']);
+  first({ ok: true, rows: [row('old')], cutShort: false, calendars: [{ id: 'primary', primary: true }], calendarsRead: true });
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(cal.view().accounts[0].rows.map((r) => r.title), ['new'], 'the late answer does not land');
+});

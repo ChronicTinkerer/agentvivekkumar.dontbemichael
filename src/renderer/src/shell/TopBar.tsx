@@ -10,7 +10,7 @@ import { UpdateBadge } from '@/components/UpdateBadge';
 import { OfficeBreakChip } from '@/components/OfficeBreakNotice';
 import { pillState, useNeedsYou, useNeedsYouCount } from './useNeedsYou';
 import { NEEDS_YOU_PILL_ID, pillHidden } from './rightColumn';
-import { useTodayHasEvents } from './useToday';
+import { useTodayCardShows } from './useToday';
 import { useResolvedGodName } from '@/hooks/useResolvedGodName';
 import lockupLight from '@brandkit/logo/lockup/dbm-lockup-horizontal-light.svg?url';
 import lockupDark from '@brandkit/logo/lockup/dbm-lockup-horizontal-dark.svg?url';
@@ -285,7 +285,7 @@ export function NeedsYouButton() {
   // (D10). While anything waits the board cannot be closed, so it never
   // closes it (owner, 2026-10-02).
   const openBoard = () => useStore.getState().openNeedsYou();
-  const todayEvents = useTodayHasEvents();
+  const todayCard = useTodayCardShows();
   // Michael's paper plane lands here (scene/studio/life.tsx): the button bumps.
   const [bump, setBump] = useState(0);
   useEffect(() => {
@@ -339,8 +339,9 @@ export function NeedsYouButton() {
     if (reports > 0) {
       return slot(<button onClick={openBoard} className="cth-titlebar-nodrag" style={{ ...quietPill, border: 'none', fontFamily: 'var(--cth-font-ui)', cursor: 'pointer', color: 'var(--cth-ink-2)' }}>{t('shell.reports', { count: reports })}</button>);
     }
-    // The day's events wait on the Today card: the quiet pill opens it (owner, 2026-12-16).
-    if (todayEvents) {
+    // The day's events, or a calendar that could not be read, wait on the
+    // Today card: the quiet pill opens it (owner, 2026-12-16).
+    if (todayCard) {
       return slot(<button id={NEEDS_YOU_PILL_ID} onClick={() => useStore.getState().openNeedsYou({ focus: 'today' })} className="cth-titlebar-nodrag" style={{ ...quietPill, border: 'none', fontFamily: 'var(--cth-font-ui)', cursor: 'pointer', color: 'var(--cth-ink-2)' }}>{t('shell.nothingNeedsYou')}</button>);
     }
     return slot(<span className="cth-titlebar-nodrag" style={quietPill}>{t('shell.nothingNeedsYou')}</span>);

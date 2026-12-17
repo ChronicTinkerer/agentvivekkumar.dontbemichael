@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { todayHasEvents, type TodayView } from '@shared/todayEvents';
+import { todayCardShows, todayHasEvents, type TodayView } from '@shared/todayEvents';
 
 /**
  * The owner's day, shared by the Today card, the next event chip and the
@@ -72,4 +72,9 @@ export function useToday(): TodaySnapshot {
 /** The Today card has events to show (todayHasEvents). */
 export function useTodayHasEvents(): boolean {
   return useSyncExternalStore(subscribe, () => todayHasEvents(snap.view, snap.now), () => false);
+}
+
+/** The Today card shows events or a failed read (todayCardShows). */
+export function useTodayCardShows(): boolean {
+  return useSyncExternalStore(subscribe, () => todayCardShows(snap.view, snap.now), () => false);
 }
