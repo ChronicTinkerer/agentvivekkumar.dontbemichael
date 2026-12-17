@@ -72,7 +72,7 @@ test('the column stays mounted and hidden while minimized, and the strip takes i
   assert.match(app, /\{columnShown && minimized && <NeedsYouRail \/>\}/);
   assert.match(app, /\{columnFull && \(\s*<SidebarSplitter/);
   assert.match(app, /bleed=\{columnShown \? columnW \+ 10 : 0\}/);
-  assert.match(app, /target\.closest\(`#\$\{NEEDS_YOU_PILL_ID\}, \.cth-splitter, \[data-needs-you-rail\]`\)/);
+  assert.match(app, /target\.closest\(`#\$\{NEEDS_YOU_PILL_ID\}, \.cth-splitter, \[data-needs-you-rail\], \[data-today-chip\]`\)/);
   // D12 itself is unchanged: the column is still locked open while asks wait.
   assert.match(read('src/renderer/src/shell/rightColumn.ts'), /return status === 'ready' && count > 0;/);
 });

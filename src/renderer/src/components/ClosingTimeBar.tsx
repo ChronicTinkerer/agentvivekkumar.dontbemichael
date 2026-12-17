@@ -1,3 +1,4 @@
+import { ClosingTomorrow } from './TodayCard';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
@@ -165,6 +166,8 @@ export function ClosingTimeBar({ closing, onCancel, onForceQuit, onRetry }: Clos
           )
         )}
       </div>
+      {/* Tomorrow's first events (E5): the cache at once; never delays closing. */}
+      {!error && <ClosingTomorrow />}
     </div>
   );
 }

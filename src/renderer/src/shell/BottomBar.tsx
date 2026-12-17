@@ -16,6 +16,7 @@ import { NO_FOLD, type DockFold } from './dockFold';
 import { DOCK_CENTER_ID, dockEscAction } from './wideCenter';
 import { PANEL_MOVE_MS } from './Dialog';
 import { useDockCentered } from '@/hooks/useCenter';
+import { NextEventChip } from '@/components/TodayCard';
 
 /**
  * The v2 bottom bar (branding/DESIGN.md 7.19), floating over the stage: brief
@@ -34,6 +35,7 @@ export function BottomBar() {
           long message grows the composer upward. */}
       <div style={{ height: 50, display: 'flex', alignItems: 'center', gap: 14 }}>
         <NextJobChip />
+        <NextEventChip />
         <HireButton />
       </div>
     </div>

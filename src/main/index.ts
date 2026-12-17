@@ -163,7 +163,8 @@ import { inboxNudgeText } from '../shared/hiveNudge';
 import { resolveGodName } from '../shared/godIdentity';
 import { SHOW_DELIVERY_SWITCH, SHOW_GOOGLE, SHOW_LOCAL_GIT, SHOW_MAILBOXES, SHOW_WHATSAPP } from '../shared/buildFeatures';
 import { GOOGLE_SERVICES, hasGoogleTools, scopesFor, secretRefForGoogle, type GoogleAccount, type GoogleLevel, type GoogleService } from '../shared/google';
-import { OTHER_BUILD_REASON, checkKeyFingerprints, handleGoogleRequest, makeHeldCalendarChange, markGoogleNeedsAttention, removeGoogleAccount, saveGoogleSignIn, setGoogleCapability, type GoogleAdminDeps, type GoogleRequestDeps } from './google';
+import { TodayCalendar } from './todayCalendar';
+import { KEY_REFUSED_REASON, OTHER_BUILD_REASON, checkKeyFingerprints, handleGoogleRequest, readTodayEvents, makeHeldCalendarChange, markGoogleNeedsAttention, removeGoogleAccount, saveGoogleSignIn, setGoogleCapability, type GoogleAdminDeps, type GoogleRequestDeps } from './google';
 import { CalendarHeldStore } from './calendarHeld';
 import { GoogleAuthError, GoogleTokens, googleClientFrom, keyFingerprint, revokeToken, signIn as googleSignIn } from './googleAuth';
 import { hasWhatsAppTools, secretRefForWhatsApp, whatsappChatLink, whatsappHolder, windowOpen } from '../shared/whatsapp';
@@ -1534,7 +1535,7 @@ const googleTokens = new GoogleTokens({
   },
   refused: (id, kind) => {
     markGoogleStatus(id, kind === 'invalid_client'
-      ? 'Google refused this build\'s Google key. Signing in again will not help; update the app from dontbemichael.com.'
+      ? KEY_REFUSED_REASON
       : 'Google no longer accepts this sign in. Sign in again.');
   }
 });
@@ -1608,6 +1609,14 @@ function googleRequestDeps(): GoogleRequestDeps {
     audit: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }
   };
 }
+// The owner's Today card (docs/designs/today-calendar.md): the app reads the
+// owner's own calendars itself, in memory only, when the window asks.
+const todayCalendar = new TodayCalendar({
+  accounts: () => (SHOW_GOOGLE && googleClient ? readConfig().google ?? [] : []),
+  read: (account, opts) => readTodayEvents(googleRequestDeps(), account, opts),
+  signInHelps: (account) => account.statusReason !== KEY_REFUSED_REASON,
+  log: (line) => console.log(`[google] ${line}`)
+});
 // Calendar changes that reach people outside the business, held for the
 // owner; Approve makes them (owner, 2026-12-11).
 const calendarHeld = new CalendarHeldStore({
@@ -5502,6 +5511,14 @@ ipcMain.handle('google:setCapability', (evt, agentId: unknown, accountId: unknow
   // Research holds no office data (issue #230).
   if (agentId === RESEARCH_ID) return { ok: false, restartNeeded: false };
   return setGoogleCapability(googleAdmin, agentId, accountId, service as GoogleService, level === null ? null : (level as GoogleLevel));
+});
+
+// The Today card asks on its minute tick (A1); `wait` waits for a read it starts.
+ipcMain.handle('today:get', async (evt, opts: unknown) => {
+  if (!fromAppPage(evt)) return { accounts: [] };
+  const o = opts && typeof opts === 'object' ? opts as { wait?: unknown; waitMs?: unknown } : {};
+  const waitMs = typeof o.waitMs === 'number' && Number.isFinite(o.waitMs) ? Math.max(0, Math.min(15_000, o.waitMs)) : undefined;
+  return todayCalendar.get({ wait: o.wait === true, ...(waitMs !== undefined ? { waitMs } : {}) });
 });
 
 // ─── IPC: WhatsApp (docs/designs/whatsapp-channel.md) ─────────────────────────

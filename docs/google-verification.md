@@ -33,12 +33,15 @@ Paste into "How will the scopes be used?" for this scope:
 > 3. Creates, moves and deletes events, and adds a Google Meet link, when the owner has given that
 >    assistant permission to change the calendar, for example to book a call the owner asked for.
 > 4. Records the owner's answer (yes, no or maybe) to an invitation the owner received.
+> 5. Shows the owner the day's events on the app's own Today card, from the owner's own calendar and
+>    the calendars the owner can add events to, read on the owner's computer about every 15 minutes
+>    and never stored, so the owner sees what is coming next and can join a call.
 >
 > Guests outside the owner's business are only invited or emailed when the owner's own settings allow
-> that assistant to send email; otherwise the app asks the owner first. Calendar data is read and
-> changed only on the owner's request, stays on the owner's computer, and is sent only to the AI model
-> service the owner uses to run the team (Claude by Anthropic) as part of the task the owner asked
-> for. It is never sold, never used for advertising and never used to train AI models. The sign in is
+> that assistant to send email; otherwise the app asks the owner first. An assistant reads or changes
+> calendar data only on the owner's request. Calendar data stays on the owner's computer and is sent
+> only to the AI model service the owner uses to run the team (Claude by Anthropic) as part of a task
+> the owner asked for; what the Today card shows is never sent anywhere. It is never sold, never used for advertising and never used to train AI models. The sign in is
 > stored encrypted on the owner's computer; there is no Don't Be Michael server. The owner can remove
 > access at any time in the app (Settings, Connections, Google, Remove) or in their Google account.
 

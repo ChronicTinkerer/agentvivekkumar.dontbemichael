@@ -398,7 +398,8 @@ export function App() {
       const target = e.target as Element | null;
       if (!target || columnRef.current?.contains(target)) return;
       // The minimized rail opens the column again (needs-you-minimize.md).
-      if (target.closest(`#${NEEDS_YOU_PILL_ID}, .cth-splitter, [data-needs-you-rail]`)) return;
+      // The next event chip opens the column on the Today card: never a close first.
+      if (target.closest(`#${NEEDS_YOU_PILL_ID}, .cth-splitter, [data-needs-you-rail], [data-today-chip]`)) return;
       useStore.getState().setRightColumn('closed');
     };
     window.addEventListener('pointerdown', onDown, true);

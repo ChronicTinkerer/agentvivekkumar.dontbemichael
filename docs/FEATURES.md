@@ -262,6 +262,13 @@ moving, and brings you only the decisions that need you.
   Event invites go out only when the work asks for it, and text from outside the business is
   screened as with email. For members on Claude; a build without the app's Google key shows
   Google as not in this build.
+- Today on Needs you: with a Google account signed in with Calendar, a card shows the rest of the
+  day from your own calendar and the shared ones you can edit, and adds tomorrow once fewer than 3
+  meetings or bookings are left today. The next one counts down ("in 8 min"), Join opens its Meet,
+  Zoom, Teams, Webex or GoTo link from 10 minutes before, a click opens the event in Google, and
+  "2 waiting on you" opens the cards about its guests. While cards wait the list shows the next two;
+  a chip in the bottom bar shows the next event; closing time lists tomorrow's first three. Read on
+  your computer about every 15 minutes, never stored, never counted in Needs you.
 - Calendar guests outside the business follow the member's email Sending choice, since guests see
   an event's title, place and notes. Can send invites them as asked. Send on approval makes the
   event without them and holds the invite for you on Needs you; Draft only, or no email,
@@ -424,6 +431,12 @@ moving, and brings you only the decisions that need you.
   as a picture, and a part you select pastes as clean as the whole, in light or dark mode.
 
 ## Part 2: Every change, release by release
+
+### 0.6.4 (not yet released)
+- Today on Needs you: the day from your Google calendars, tomorrow when fewer than 3 meetings or
+  bookings are left, a countdown and Join for the next call, a click to the event in Google, and
+  "N waiting on you" for cards about its guests. A next event chip in the bottom bar, and tomorrow's
+  first three on the closing bar. Read about every 15 minutes, kept in memory only, never counted.
 
 ### 0.6.3 (2026-12-16)
 - Michael's roster says a member has gone quiet, not busy, when it sits idle 20 minutes with mail

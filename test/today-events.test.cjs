@@ -1,0 +1,207 @@
+/* The owner's day from their calendars (docs/designs/today-calendar.md): the
+ * Today card's lists, the rule of 3 for tomorrow, dedupe across accounts,
+ * countdowns, Join hosts and what waits for an event's people. */
+process.env.TZ = 'America/New_York';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const loadTs = require('./load-ts.cjs');
+
+const T = loadTs('src/shared/todayEvents.ts');
+
+const at = (y, m, d, h = 0, min = 0) => new Date(y, m - 1, d, h, min).getTime();
+const NOW = at(2026, 12, 16, 13, 0); // Wed 16 Dec, 1 pm
+let seq = 0;
+function row(over = {}) {
+  seq += 1;
+  return {
+    accountId: 'g1', accountEmail: 'me@acme.example', calendarId: 'primary', primary: true,
+    eventId: `e${seq}`, title: `Event ${seq}`, type: 'default', allDay: false,
+    start: at(2026, 12, 16, 15), end: at(2026, 12, 16, 16), organizerSelf: false, outsideGuests: [],
+    ...over
+  };
+}
+const covered = (from = at(2026, 12, 16), to = at(2026, 12, 18)) => ({ from, to });
+const acct = (rows, over = {}) => ({ accountId: 'g1', email: 'me@acme.example', rows, covered: covered(), ...over });
+
+test('no account with Calendar shows nothing; nothing read yet says reading (2A)', () => {
+  assert.equal(T.todaySections({ accounts: [] }, NOW).state, 'none');
+  const s = T.todaySections({ accounts: [{ accountId: 'g1', email: 'a@x.example', rows: [] }] }, NOW);
+  assert.equal(s.state, 'reading');
+  assert.equal(s.todayEmpty, false, 'never a free day before a read');
+});
+
+test('tomorrow shows when fewer than 3 meetings or bookings are still to come (D2, D2a)', () => {
+  const tomorrowRow = row({ title: 'Standup', start: at(2026, 12, 17, 9), end: at(2026, 12, 17, 9, 15) });
+  const three = [row(), row({ type: 'fromGmail' }), row()];
+  let s = T.todaySections({ accounts: [acct([...three, tomorrowRow])] }, NOW);
+  assert.equal(s.today.length, 3);
+  assert.equal(s.tomorrow, null, '3 left: no tomorrow');
+  s = T.todaySections({ accounts: [acct([...three.slice(0, 2), tomorrowRow])] }, NOW);
+  assert.deepEqual(s.tomorrow.map((e) => e.title), ['Standup'], '2 left: tomorrow shows');
+});
+
+test('ended events drop out and stop counting; a busy morning does not hide tomorrow (D2a)', () => {
+  const morning = [1, 2, 3, 4].map((h) => row({ start: at(2026, 12, 16, 8 + h), end: at(2026, 12, 16, 8 + h, 30) }));
+  const s = T.todaySections({ accounts: [acct([...morning, row()])] }, NOW);
+  assert.equal(s.today.length, 1);
+  assert.ok(s.tomorrow, 'only 1 left, so tomorrow shows');
+});
+
+test('out of office and focus time show but never count (ET1)', () => {
+  const rows = [row({ type: 'outOfOffice' }), row({ type: 'focusTime' }), row({ type: 'focusTime' }), row()];
+  const s = T.todaySections({ accounts: [acct(rows)] }, NOW);
+  assert.equal(s.today.length, 4);
+  assert.ok(s.tomorrow, '1 counted, so tomorrow shows');
+});
+
+test('all day events use the exclusive end date and come first', () => {
+  const allDay = row({ allDay: true, startDate: '2026-12-16', endDate: '2026-12-17', title: 'Holiday', start: 0, end: 0 });
+  const yesterday = row({ allDay: true, startDate: '2026-12-15', endDate: '2026-12-16', title: 'Old', start: 0, end: 0 });
+  const multi = row({ allDay: true, startDate: '2026-12-14', endDate: '2026-12-18', title: 'Trip', start: 0, end: 0 });
+  const s = T.todaySections({ accounts: [acct([allDay, yesterday, multi])] }, NOW);
+  assert.deepEqual(s.today.map((e) => e.title).sort(), ['Holiday', 'Trip']);
+  assert.ok(!s.today.some((e) => e.title === 'Old'));
+  assert.ok(s.tomorrow.some((e) => e.title === 'Trip'), 'a multi day event shows tomorrow too');
+});
+
+test('a timed event that began yesterday shows today until it ends', () => {
+  const overnight = row({ title: 'Overnight', start: at(2026, 12, 15, 22), end: at(2026, 12, 16, 14) });
+  assert.ok(T.todaySections({ accounts: [acct([overnight])] }, NOW).today.some((e) => e.title === 'Overnight'));
+  assert.ok(!T.todaySections({ accounts: [acct([overnight])] }, at(2026, 12, 16, 14, 1)).today.length);
+});
+
+test('empty lines only for a day every account read (no false free day)', () => {
+  let s = T.todaySections({ accounts: [acct([])] }, NOW);
+  assert.equal(s.todayEmpty, true);
+  assert.equal(s.tomorrowEmpty, true);
+  // A second account that never covered tomorrow: no "Nothing tomorrow".
+  s = T.todaySections({ accounts: [acct([]), { accountId: 'g2', email: 'b@x.example', rows: [], covered: covered(at(2026, 12, 16), at(2026, 12, 17)), failure: { signIn: false } }] }, NOW);
+  assert.equal(s.todayEmpty, true);
+  assert.equal(s.tomorrowEmpty, false);
+  assert.deepEqual(s.failures, [{ accountId: 'g2', email: 'b@x.example', signIn: false }]);
+  // Never read and failing: only the line.
+  s = T.todaySections({ accounts: [{ accountId: 'g1', email: 'a@x.example', rows: [], failure: { signIn: true } }] }, NOW);
+  assert.equal(s.state, 'ready');
+  assert.equal(s.todayEmpty, false);
+  assert.equal(s.tomorrowEmpty, false);
+});
+
+test('midnight turns tomorrow into today without a new read', () => {
+  const standup = row({ title: 'Standup', start: at(2026, 12, 17, 9), end: at(2026, 12, 17, 9, 15) });
+  const s = T.todaySections({ accounts: [acct([standup])] }, at(2026, 12, 17, 0, 1));
+  assert.deepEqual(s.today.map((e) => e.title), ['Standup']);
+  assert.equal(s.tomorrowEmpty, false, 'the day after was never read');
+});
+
+test('DST: the day of a clock change is 23 or 25 hours', () => {
+  assert.equal(T.dayStart(at(2026, 3, 8, 12), 1) - T.dayStart(at(2026, 3, 8, 12), 0), 23 * 3600_000);
+  assert.equal(T.dayStart(at(2026, 11, 1, 12), 1) - T.dayStart(at(2026, 11, 1, 12), 0), 25 * 3600_000);
+  assert.equal(T.ymd(at(2026, 3, 8, 23, 30)), '2026-03-08');
+});
+
+test('dedupe: one row per iCalUID and start, organizer copy kept, every copy listed', () => {
+  const a = row({ iCalUID: 'u1', accountId: 'g1', eventId: 'a1', title: 'Acme call', outsideGuests: ['x@client.example'] });
+  const b = row({ iCalUID: 'u1', accountId: 'g2', accountEmail: 'b@acme.example', eventId: 'b1', title: 'Acme call (theirs)', organizerSelf: true, start: a.start, end: a.end });
+  const other = row({ iCalUID: 'u1', accountId: 'g1', eventId: 'a2', start: at(2026, 12, 16, 17), end: at(2026, 12, 16, 18) });
+  const s = T.todaySections({ accounts: [acct([a, other]), { accountId: 'g2', email: 'b@acme.example', rows: [b], covered: covered() }] }, NOW);
+  assert.equal(s.today.length, 2, 'same uid at another start is another occurrence');
+  const kept = s.today[0];
+  assert.equal(kept.title, 'Acme call (theirs)');
+  assert.deepEqual(kept.copies.map((c) => c.eventId).sort(), ['a1', 'b1']);
+  assert.deepEqual(kept.outsideGuests, ['x@client.example']);
+});
+
+test('dropping one account keeps the event the other still holds', () => {
+  const a = row({ iCalUID: 'u2', accountId: 'g1', eventId: 'a1', organizerSelf: true });
+  const b = row({ iCalUID: 'u2', accountId: 'g2', eventId: 'b1', start: a.start, end: a.end });
+  const s = T.todaySections({ accounts: [{ accountId: 'g2', email: 'b@x.example', rows: [b], covered: covered() }] }, NOW);
+  assert.equal(s.today.length, 1);
+  assert.equal(s.today[0].eventId, 'b1');
+});
+
+test('countdowns: running events say now, the next one says in N (E3)', () => {
+  const now = at(2026, 12, 16, 14, 52);
+  const running = row({ start: at(2026, 12, 16, 14), end: at(2026, 12, 16, 15) });
+  const next = row({ start: at(2026, 12, 16, 15), end: at(2026, 12, 16, 16) });
+  const later = row({ start: at(2026, 12, 16, 17), end: at(2026, 12, 16, 18) });
+  const s = T.todaySections({ accounts: [acct([running, next, later])] }, now);
+  const c = T.countdowns(s.today, now);
+  assert.deepEqual(c.get(0), { kind: 'now' });
+  assert.deepEqual(c.get(1), { kind: 'min', n: 8 });
+  assert.equal(c.get(2), undefined);
+  assert.deepEqual(T.countdown(later, now), { kind: 'hour', n: 2 });
+  assert.deepEqual(T.countdown(next, next.start - 30_000), { kind: 'min', n: 1 });
+});
+
+test('the chip picks the next meeting or booking, never focus time or all day', () => {
+  const focus = row({ type: 'focusTime', start: at(2026, 12, 16, 13, 30), end: at(2026, 12, 16, 14) });
+  const allDay = row({ allDay: true, startDate: '2026-12-16', endDate: '2026-12-17', start: 0, end: 0 });
+  const call = row({ title: 'Acme call', start: at(2026, 12, 16, 15), end: at(2026, 12, 16, 16) });
+  const s = T.todaySections({ accounts: [acct([focus, allDay, call])] }, NOW);
+  assert.equal(T.nextEvent(s.today, NOW).title, 'Acme call');
+  assert.equal(T.nextEvent([], NOW), null);
+});
+
+test('Join shows from 10 minutes before until the end (E1)', () => {
+  const e = row({ join: 'https://meet.google.com/abc-defg-hij' });
+  assert.equal(T.joinOpen(e, e.start - 11 * 60_000), false);
+  assert.equal(T.joinOpen(e, e.start - 10 * 60_000), true);
+  assert.equal(T.joinOpen(e, e.end), false);
+  assert.equal(T.joinOpen({ ...e, join: undefined }, e.start), false);
+});
+
+test('Join opens only known video hosts over https (S3)', () => {
+  assert.ok(T.joinLink('https://meet.google.com/abc'));
+  assert.ok(T.joinLink('https://us02web.zoom.us/j/123'));
+  assert.ok(T.joinLink('https://zoom.us/j/1'));
+  assert.ok(T.joinLink('https://teams.microsoft.com/l/meetup-join/x'));
+  assert.ok(T.joinLink('https://acme.webex.com/meet/x'));
+  assert.equal(T.joinLink('http://meet.google.com/abc'), null, 'not https');
+  assert.equal(T.joinLink('https://meet.google.com.evil.example/x'), null);
+  assert.equal(T.joinLink('https://evilzoom.us/j/1'), null, 'not a subdomain');
+  assert.equal(T.joinLink('https://user:pw@zoom.us/j/1'), null);
+  assert.equal(T.joinLink('https://evil.example/zoom.us'), null);
+  assert.equal(T.firstHttpsLink('Room 4, or https://evil.example then https://acme.zoom.us/j/9 ok'), 'https://acme.zoom.us/j/9');
+  assert.equal(T.firstHttpsLink('no link'), undefined);
+});
+
+test('Open goes only to Google Calendar, with the account (E2)', () => {
+  const u = T.openLink('https://www.google.com/calendar/event?eid=abc', 'b@acme.example');
+  assert.equal(new URL(u).searchParams.get('authuser'), 'b@acme.example');
+  assert.ok(T.openLink('https://calendar.google.com/calendar/r/eventedit/x', ''));
+  assert.equal(T.openLink('https://www.google.com/search?q=x', 'a@x'), null);
+  assert.equal(T.openLink('https://calendar.google.com.evil.example/x', 'a@x'), null);
+  assert.equal(T.openLink('javascript:alert(1)', 'a@x'), null);
+});
+
+test('waitingFor: guests match emails by address or business domain, never a public one (E4)', () => {
+  const e = { outsideGuests: ['Founder@Client.example', 'friend@gmail.com'], copies: [{ accountId: 'g1', eventId: 'ev1' }] };
+  const mail = [
+    { id: 'm1', to: 'Founder <founder@client.example>' },
+    { id: 'm2', to: 'ops@client.example' },
+    { id: 'm3', to: 'someone@gmail.com' },
+    { id: 'm4', to: '', people: [{ email: 'founder@client.example' }, { email: 'cfo@client.example' }] },
+    { id: 'm5', to: 'x@other.example', cc: 'friend@gmail.com' }
+  ];
+  assert.deepEqual(T.waitingFor(e, mail, []), ['mail:m1', 'mail:m2', 'mail:m4', 'mail:m5']);
+});
+
+test('waitingFor: held changes on any copy, the series, or a guest (E4)', () => {
+  const e = { outsideGuests: ['x@client.example'], recurringEventId: 'series1', copies: [{ accountId: 'g1', eventId: 'ev1' }, { accountId: 'g2', eventId: 'ev2' }] };
+  const holds = [
+    { id: 'h1', accountId: 'g2', eventId: 'ev2', what: {} },
+    { id: 'h2', accountId: 'g1', eventId: 'series1', what: {} },
+    { id: 'h3', accountId: 'g1', eventId: 'other', what: { invite: ['X@client.example'] } },
+    { id: 'h4', accountId: 'g1', eventId: 'other', what: { remove: ['y@client.example'] } },
+    { id: 'h5', accountId: 'g9', eventId: 'ev1', what: {} }
+  ];
+  assert.deepEqual(T.waitingFor(e, [], holds), ['calendar:h1', 'calendar:h2', 'calendar:h3']);
+});
+
+test('fold and slot rules (P1, owner rule 2026-12-01)', () => {
+  assert.equal(T.foldLimit(true), 2);
+  assert.equal(T.foldLimit(false), 5);
+  assert.equal(T.todayCardSlot(1, false), 'folded');
+  assert.equal(T.todayCardSlot(1, true), 'top');
+  assert.equal(T.todayCardSlot(0, false), 'top');
+});
