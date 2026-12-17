@@ -21,6 +21,7 @@ import { MailProposalCards } from './MailProposalCards';
 import { GitHubHeldCards } from './GitHubHeldCards';
 import { CalendarHeldCards } from './CalendarHeldCards';
 import { EngineSetupCard } from './EngineSetupCard';
+import { TodayCard } from './TodayCard';
 import { OfficeBreakCard, useOfficeBreak } from './OfficeBreakNotice';
 import { SilentEngineCards } from './SilentEngine';
 import { silentCards } from '@shared/silentEngine';
@@ -177,6 +178,19 @@ export function AskMeTab() {
   useEffect(() => {
     if (!focusReq || focusReq.seq <= handledFocusSeq) return;
     handledFocusSeq = focusReq.seq;
+    // The next event chip: show the Today card (behind a blocker too) and go to it.
+    if (focusReq.focus === 'today') {
+      // Unfold only past a blocker that is up: an unfold left set would let a
+      // blocker that comes later show beside the other cards, not alone.
+      if (blockers > 0) setShowRest(true);
+      let f1 = requestAnimationFrame(() => {
+        f1 = requestAnimationFrame(() => {
+          const el = rootRef.current?.querySelector<HTMLElement>('[data-today-card]');
+          if (el) { el.scrollIntoView({ block: 'nearest' }); el.focus({ preventScroll: true }); }
+        });
+      });
+      return () => cancelAnimationFrame(f1);
+    }
     if (focusReq.taskId) {
       const first = rowsRef.current.find((r) => r.task.id === focusReq.taskId);
       if (first) {
@@ -311,6 +325,17 @@ export function AskMeTab() {
   // the filter hides is never the open one.
   const pinned = openId !== undefined && (openId === null || cards.some((c) => c.key === openId && !hidden.has(c.key)));
   const openKey = pinned ? openId : cards.find((c) => !hidden.has(c.key))?.key;
+  // "N waiting on you" on a Today event (E4b): every card shown, the first one opened and in view.
+  const openWaiting = (keys: string[]): void => {
+    const key = keys[0];
+    if (!key) return;
+    setFilter(null);
+    if (blockers > 0) setShowRest(true);
+    setOpenId(key);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      rootRef.current?.querySelector<HTMLElement>('.cth-askme-card.is-open:not([data-askme-hidden])')?.scrollIntoView({ block: 'nearest' });
+    }));
+  };
   const foldFor = (prefix: string) => (id: string): FoldControl => {
     const key = `${prefix}${id}`;
     return { open: openKey === key, toggle: () => setOpenId(openKey === key ? null : key), pin: () => setOpenId(key) };
@@ -460,6 +485,8 @@ export function AskMeTab() {
           </div>
         )
       ) : (<>
+      {/* The owner's day (docs/designs/today-calendar.md): never counted, first above the feed, outside the lock. */}
+      <TodayCard hidden={boardHidden} mail={proposals} holds={calendarHeld} locked={!!askLock} onWaiting={openWaiting} />
       <SilentEngineCards />
       <UpdateCard update={update} later={updateLater} />
       <CaseStudyCard waiting={caseStudyWaiting} />

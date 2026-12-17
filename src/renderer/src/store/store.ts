@@ -350,9 +350,9 @@ interface State {
   /** Open the Needs you board from an owner action (the pill, the coral strip,
    *  a "for you" chip). Asks the board to put focus in a reply field (D10),
    *  on `taskId`'s card when given (D11). */
-  openNeedsYou: (opts?: { taskId?: string }) => void;
-  /** Bumped by openNeedsYou; the board focuses on each new seq. */
-  needsYouFocus: { seq: number; taskId?: string } | null;
+  openNeedsYou: (opts?: { taskId?: string; focus?: 'today' }) => void;
+  /** Bumped by openNeedsYou; the board focuses on each new seq. `today`: the Today card (next event chip). */
+  needsYouFocus: { seq: number; taskId?: string; focus?: 'today' } | null;
 
   updateAgent: (id: string, patch: Partial<Agent>) => void;
   /** Copy durable hive roles onto roster descriptions (and the reverse is a
@@ -1125,7 +1125,7 @@ export const useStore = create<State>((set, get) => ({
     rightColumn: 'board',
     centerClaim: 'column', columnMinimized: false,
     ...officeView(s.floorView),
-    needsYouFocus: { seq: (s.needsYouFocus?.seq ?? 0) + 1, ...(opts?.taskId ? { taskId: opts.taskId } : {}) }
+    needsYouFocus: { seq: (s.needsYouFocus?.seq ?? 0) + 1, ...(opts?.taskId ? { taskId: opts.taskId } : {}), ...(opts?.focus ? { focus: opts.focus } : {}) }
   }))); },
   needsYouFocus: null,
 

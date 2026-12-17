@@ -41,6 +41,7 @@ import { readWorkStyleOffers } from '@/shell/workStyleOffers';
 import { columnAfterGoneHome } from '@/shell/closingFloor';
 import { watchReturningBindings } from '@/shell/releaseBindings';
 import { NEEDS_YOU_PILL_ID, columnEscAction, columnLocked, focusNeedsYouPill } from '@/shell/rightColumn';
+import { useTodayHasEvents } from '@/shell/useToday';
 import { BottomBar } from '@/shell/BottomBar';
 import { DOCK_CENTER_ID, panelCentered } from '@/shell/wideCenter';
 import { useDockCentered } from '@/hooks/useCenter';
@@ -387,18 +388,30 @@ export function App() {
   useEffect(() => {
     if (locked && useStore.getState().rightColumn === 'closed') useStore.getState().setRightColumn('board', { claim: false });
   }, [locked, rightColumn]);
+  // The day's events (Today card) open the board at launch and when they
+  // first appear, so tomorrow's meetings show without a click (owner,
+  // 2026-12-16). Once, on the change: a column the owner closed stays closed.
+  const todayEvents = useTodayHasEvents();
+  const hadTodayEvents = useRef(false);
+  useEffect(() => {
+    const had = hadTodayEvents.current;
+    hadTodayEvents.current = todayEvents;
+    if (todayEvents && !had && useStore.getState().rightColumn === 'closed') useStore.getState().setRightColumn('board', { claim: false });
+  }, [todayEvents]);
   // D4: after the last answer the board shows All clear and closes on the next
   // click outside it (not the pill, which toggles it, nor the splitter).
   // Off the office the column is hidden, so a click on Tasks or the graph is
   // not "outside" it (ship review 2026-10-03).
-  const allClear = rightColumn === 'board' && floorView === 'office' && feed.status === 'ready' && feed.count === 0 && !feed.updateRestarting;
+  // While the Today card shows events a click outside leaves it open (owner, 2026-12-16).
+  const allClear = rightColumn === 'board' && floorView === 'office' && !todayEvents && feed.status === 'ready' && feed.count === 0 && !feed.updateRestarting;
   useEffect(() => {
     if (!allClear) return;
     const onDown = (e: PointerEvent) => {
       const target = e.target as Element | null;
       if (!target || columnRef.current?.contains(target)) return;
       // The minimized rail opens the column again (needs-you-minimize.md).
-      if (target.closest(`#${NEEDS_YOU_PILL_ID}, .cth-splitter, [data-needs-you-rail]`)) return;
+      // The next event chip opens the column on the Today card: never a close first.
+      if (target.closest(`#${NEEDS_YOU_PILL_ID}, .cth-splitter, [data-needs-you-rail], [data-today-chip]`)) return;
       useStore.getState().setRightColumn('closed');
     };
     window.addEventListener('pointerdown', onDown, true);

@@ -193,12 +193,15 @@ const PUBLIC_MAIL = new Set(['gmail.com', 'googlemail.com', 'outlook.com', 'hotm
 
 const domainOf = (email: string): string => email.slice(email.lastIndexOf('@') + 1).toLowerCase();
 
+/** A mail service anyone can sign up for: a shared domain there is not a business. */
+export const isPublicMailDomain = (domain: string): boolean => PUBLIC_MAIL.has(domain.toLowerCase());
+
 /** The guests in `emails` who are outside the business: not one of its own
  *  Google accounts or mailboxes, and not at a business domain one of those uses. */
 export function outsideGuests(cfg: Pick<GoogleAccessConfig, 'google' | 'mailboxes'>, emails: readonly string[]): string[] {
   const own = [...(cfg.google ?? []).map((a) => a.email), ...(cfg.mailboxes ?? []).map((m) => m.address)].filter((e) => typeof e === 'string' && e.includes('@')).map((e) => e.toLowerCase());
   const ownSet = new Set(own);
-  const domains = new Set(own.map(domainOf).filter((d) => !PUBLIC_MAIL.has(d)));
+  const domains = new Set(own.map(domainOf).filter((d) => !isPublicMailDomain(d)));
   return [...new Set(emails.map((e) => e.trim()).filter(Boolean))].filter((e) => !ownSet.has(e.toLowerCase()) && !domains.has(domainOf(e)));
 }
 

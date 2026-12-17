@@ -322,25 +322,48 @@ function readInstructions(raw: string, opening: string): string | null {
   return null;
 }
 
+/** The keys only the new job's shape has (Shape 1 of the prompt). */
+const JOB_KEYS = ['instructions', 'plain', 'summary', 'handles', 'oneTimeTask', 'handoffs', 'drops'];
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** An object with a kind or any key of one of the asked shapes. */
+const looksLikeAnswer = (o: Record<string, unknown>): boolean =>
+  o.kind !== undefined || typeof o.question === 'string' || JOB_KEYS.some((k) => k in o);
+
 /**
- * The answer object, taken out of one wrapping object ({"answer": {...}}) when
- * it came that way (issue 801).
+ * The answer object, taken out of up to two wrapping objects when it came
+ * that way: {"answer": {...}} (issue 801), {"result": {"answer": {...}}}, or a
+ * wrapper with a note beside the one object that holds the answer (issue 830).
  */
 function unwrapAnswer(o: Record<string, unknown>): Record<string, unknown> {
-  const keys = Object.keys(o);
-  if (o.kind !== undefined || keys.length !== 1) return o;
-  const inner = o[keys[0]];
-  return inner && typeof inner === 'object' && !Array.isArray(inner) ? inner as Record<string, unknown> : o;
+  let cur = o;
+  for (let depth = 0; depth < 2 && !looksLikeAnswer(cur); depth++) {
+    const inner = Object.values(cur).filter(isRecord);
+    if (inner.length !== 1) break;
+    cur = inner[0];
+  }
+  return cur;
 }
 
 /**
- * The answer's kind in any letter case. No kind with the new job's
- * instructions is the new job (issue 801); otherwise null.
+ * The answer's kind in any letter case. With no kind, the shape tells it
+ * (issues 801 and 830): the new job's instructions or any other key only the
+ * new job has is the new job, so its own checks say which part is missing; a
+ * question with choices is a question; a question alone is where numbers
+ * live. Otherwise null.
  */
 function answerKind(o: Record<string, unknown>): string | null {
   if (typeof o.kind === 'string') return o.kind.trim().toLowerCase();
-  return o.kind === undefined && typeof o.instructions === 'string' ? 'ok' : null;
+  if (o.kind !== undefined) return null;
+  if (typeof o.instructions === 'string') return 'ok';
+  if (typeof o.question === 'string') return o.choices !== undefined ? 'question' : 'home';
+  return JOB_KEYS.some((k) => k in o) ? 'ok' : null;
 }
+
+/** Text that came as a string, or as a list of lines (issue 830). */
+const textOf = (v: unknown): string =>
+  typeof v === 'string' ? v.trim() : Array.isArray(v) && v.length && v.every((x) => typeof x === 'string') ? v.join('\n').trim() : '';
 
 /** A string list, or one string as a list of one. */
 const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : typeof v === 'string' ? [v] : []);
@@ -375,11 +398,11 @@ export function readRevise(answer: string, ctx: WorkStyleContext, lead = false, 
   }
   // Which shape came back, as a fixed word for the failure report (issue 801).
   if (kind !== 'ok') return { fail: o.kind === undefined ? 'no-kind' : 'other-kind' };
-  const raw = typeof o.instructions === 'string' ? o.instructions.trim() : '';
+  const raw = textOf(o.instructions);
   const opening = instructionsOpening(ctx.business);
   const instructions = readInstructions(raw, opening);
   if (instructions === null && raw) return { fail: 'opening' };
-  const plain = typeof o.plain === 'string' ? withoutFirstTask(o.plain.trim()) : '';
+  const plain = textOf(o.plain) ? withoutFirstTask(textOf(o.plain)) : '';
   const handles = lead ? null : line(o.handles, 1500) || null;
   const summary = listOf(o.summary).map((s) => line(s, 300)).filter(Boolean).slice(0, SUMMARY_MAX);
   const oneTimeTask = line(o.oneTimeTask, 1500) || undefined;

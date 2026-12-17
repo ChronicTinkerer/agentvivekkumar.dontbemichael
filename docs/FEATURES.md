@@ -1,6 +1,6 @@
 # Don't Be Michael: features and changes
 
-Everything the app does today, and every release that got it here (0.0.1 to 0.6.3). Part 1 is
+Everything the app does today, and every release that got it here (0.0.1 to 0.6.4). Part 1 is
 written to be lifted onto the GitHub page and the website as it is; Part 2 is the full list, release
 by release.
 
@@ -262,6 +262,14 @@ moving, and brings you only the decisions that need you.
   Event invites go out only when the work asks for it, and text from outside the business is
   screened as with email. For members on Claude; a build without the app's Google key shows
   Google as not in this build.
+- Today on Needs you: with a Google account signed in with Calendar, a card shows the rest of the
+  day from your own calendar and the shared ones you can edit, and adds tomorrow once fewer than 3
+  meetings or bookings are left today. The next one counts down ("in 8 min"), Join opens its Meet,
+  Zoom, Teams, Webex or GoTo link from 10 minutes before, a click opens the event in Google, and
+  "2 waiting on you" opens the cards about its guests. The card shows 3 events, today's then
+  tomorrow's, with the rest behind "N more", and no card when there is nothing to show; a chip in
+  the bottom bar shows the next event; closing time lists tomorrow's first three. Read on
+  your computer about every 15 minutes, never stored, never counted in Needs you.
 - Calendar guests outside the business follow the member's email Sending choice, since guests see
   an event's title, place and notes. Can send invites them as asked. Send on approval makes the
   event without them and holds the invite for you on Needs you; Draft only, or no email,
@@ -376,7 +384,7 @@ moving, and brings you only the decisions that need you.
   and one field per social link with the site named. Team setup shows the members side by side
   and asks for one office folder.
 - Runs on your computer with the Claude plan you already have. Plain words, no developer settings.
-  A Windows 11 (x64) build ships with every release.
+  A Windows 11 (x64) build and a Linux (x86_64) .deb and AppImage ship with every release.
 - Run two separate businesses on one computer, such as a bakery and a real estate agency. Each
   keeps its own settings, saved passwords and keys, files, history and, if you choose, its own
   Claude account. The business name in the top bar switches between them: the open office closes
@@ -424,6 +432,18 @@ moving, and brings you only the decisions that need you.
   as a picture, and a part you select pastes as clean as the whole, in light or dark mode.
 
 ## Part 2: Every change, release by release
+
+### 0.6.4 (2026-12-17)
+- Today on Needs you: the day from your Google calendars, tomorrow when fewer than 3 meetings or
+  bookings are left, a countdown and Join for the next call, a click to the event in Google, and
+  "N waiting on you" for cards about its guests. A next event chip in the bottom bar, and tomorrow's
+  first three on the closing bar. Read about every 15 minutes, kept in memory only, never counted.
+- Needs you opens by itself when the Today card has events, tomorrow's meetings included, and
+  stays open on a click outside while they show; "Nothing needs you" opens it on the card.
+- A job change no longer fails when Claude's answer leaves out the line that says what kind of
+  answer it is (#830); when part of the new job is missing, the failure report says which part.
+- Linux ships with every release: a .deb for Ubuntu and Debian and an AppImage for other
+  distributions, both x86_64, and the app updates itself from either.
 
 ### 0.6.3 (2026-12-16)
 - Michael's roster says a member has gone quiet, not busy, when it sits idle 20 minutes with mail
