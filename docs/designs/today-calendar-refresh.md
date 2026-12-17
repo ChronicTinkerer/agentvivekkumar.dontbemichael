@@ -262,7 +262,8 @@ traces to D1, D6, E1, E2, E3 or E4 (ledger), or to a spec review fix inside them
   read; that is intended.
 - Callers: the button and Try again pass `{ maxAgeMs: 0, asked: true }`; the closing bar passes
   `{ maxAgeMs: 0 }`; Needs you opening passes `{ maxAgeMs: 60_000 }`.
-- Due by `maxAgeMs` also skips the failure retry wait (`todayCalendar.ts:83`). Only `maxAgeMs: 0` also
+- Only `maxAgeMs: 0` (press, Try again, closing) skips the failure retry wait (`todayCalendar.ts:83`);
+  open and return reads keep it, so a lasting failure is not re-read every minute (eng re-run OV7). Only `maxAgeMs: 0` also
   reads the calendar list (a newly shared calendar shows at once); `60_000` keeps the hourly list.
 - `needs-attention` accounts are still never read.
 - `maxAgeMs` and `asked` are passed through `kick()` into `readDue()`, which uses them in its own due
@@ -286,7 +287,10 @@ traces to D1, D6, E1, E2, E3 or E4 (ledger), or to a spec review fix inside them
   `src/shared/todayEvents.ts`; main, the IPC check and the window import them, and `todayCalendar.ts`
   re-exports `TODAY_STALE_MS` so `test/today-calendar.test.cjs:11` keeps working (eng A2, outside voice 9).
 - `today:get` accepts `maxAgeMs` only as a finite number from 0 to `TODAY_STALE_MS` and `asked` only as `true`;
-  anything else is ignored. App page only, as now. No new channel.
+  anything else is ignored. App page only, as now.
+- One new channel, `today:windowFocus` (main to page), sent from main's window `focus` handler
+  (`index.ts:3601`); preload `onTodayWindowFocus(cb)` returns an unsubscribe, which the store's `stop()`
+  calls (eng re-run OV8).
 
 ### Window store (`src/renderer/src/shell/useToday.ts`) — D1
 - `refreshToday({ maxAgeMs, asked, wait, waitMs })`. The latest caller guard (`useToday.ts:36`, which
@@ -300,9 +304,17 @@ traces to D1, D6, E1, E2, E3 or E4 (ledger), or to a spec review fix inside them
   deadline and one follow up bound it to about 8 turns. A press during Reading is ignored. Open, return
   and closing reads do not set Reading.
 - The 3 s first read poll (`useToday.ts:39`) is unchanged, and is also rescheduled after a failed call.
-- The store is built by a factory `createTodayStore(deps)` taking `todayGet`, the document and window
-  event targets, the window focus event and the app store; the module's default instance uses the real
-  ones. Tests drive the factory through `loadTs` (eng outside voice 5).
+- The store is built by a factory `createTodayStore(deps)` in its own file,
+  `src/renderer/src/shell/todayStore.ts`, with only relative and `@shared/` imports and no DOM access at
+  load (`test/load-ts.cjs:10,60` resolves nothing else). It takes `todayGet`, the document event target,
+  `onTodayWindowFocus`, and a board shown subscription. `useToday.ts` builds the default instance lazily
+  on first subscribe from the real ones and the app store (eng outside voice 5, re-run OV5).
+- The snapshot gains `pressing` (true from a press until its loop ends; the icon and Try again dim on
+  it, never on `view.reading`, which tick, open and closing reads also set) and `pressResult`
+  (`'done' | 'failed' | null`), cleared to null when a press starts so a second press is announced
+  again (eng re-run OV1, OV6). `pressResult` is `done` when at least one read ran and no connected
+  account in the last answer has a failure; `failed` when a connected account has one or the call
+  failed; null when the press started no read (eng re-run OV2).
 
 ### Refresh button (`TodayCard.tsx` header) — D1, E2
 - A circular arrow icon button (the memory graph glyph, `MemoryGraphPanel.tsx:354`) before the
@@ -312,8 +324,10 @@ traces to D1, D6, E1, E2, E3 or E4 (ledger), or to a spec review fix inside them
   `disabled` attribute, so keyboard focus stays on it. Nothing else in the header moves.
 - The 28 px target sits in the 18 px header row with `margin-block: -5px`, so the card does not grow
   (design DR3, decided).
-- When a press or Try again ends with no failure, a visually hidden `role="status"` line says
-  "Calendar read" (`today.refreshDone`). It lives in the Needs you column root (`AskMeTab.tsx:466`),
+- When a press or Try again ends with `pressResult` `done`, a visually hidden `role="status"` line says
+  "Calendar read" (`today.refreshDone`); with `failed` it says "Calendar not read"
+  (`today.refreshFailed`), so a repeat failure on a line already shown is still announced (D6: a press
+  gets an answer; eng re-run OV11). The line is empty when `pressResult` is null. It lives in the Needs you column root (`AskMeTab.tsx:466`),
   always mounted, not in the card, which renders nothing once a press leaves it empty
   (`TodayCard.tsx:77-79`); the store exposes the press result (eng re-run R1); never after open, return, closing or tick reads (design
   DR2, owner chose A).
@@ -328,11 +342,13 @@ traces to D1, D6, E1, E2, E3 or E4 (ledger), or to a spec review fix inside them
 - Shows whenever the card shows, including the first read state. When a press or Try again leaves
   the card hidden, focus moves to the Needs you column: its root (`AskMeTab.tsx:466`) gets
   `role="region"`, a label and `tabIndex -1`, and the press handler focuses it by id after the loop,
-  since the hidden card renders nothing (eng outside voice 8).
+  since the hidden card renders nothing (eng outside voice 8). When the card still shows and the
+  pressed Try again's line is gone, focus moves to the Refresh button (eng re-run OV3).
 
 ### Read when Needs you opens — D1
-- Trigger: the board goes from not shown to shown, where shown is `rightColumn === 'board' &&
-  !columnMinimized && floorView` is the office or a file, computed from the store (not from AskMeTab's
+- Trigger: the board goes from not shown to shown, where shown is the column open, not minimized,
+  `floorView` the office or a file, and the column in board mode: `rightColumn === 'board'`, or
+  `rightColumn === 'person'` with no person picked (`App.tsx:492-493`; eng re-run OV9), computed from the store (not from AskMeTab's
   `boardHidden`, which ignores `rightColumn`, and not inside AskMeTab, which unmounts in person mode).
   The check runs in an always mounted place: a store subscription set up with the `useToday` store. It
   covers opening the column, un-minimizing, coming back from another floor view, person to board, and
@@ -368,7 +384,9 @@ traces to D1, D6, E1, E2, E3 or E4 (ledger), or to a spec review fix inside them
   ("a failed read shows nothing"): the shipped code already shows the cache; this keeps that.
 
 ### Incremental sync — E4 (owner D7: keep, behind a probe the owner runs)
-- **Probe (gate, before building).** Runs inside the main process of a dev build, started with
+- **Probe (gate, before building).** Never in the first PR: it lives on a throwaway branch and is
+  committed only together with E4 when it passes, or deleted when it fails (eng re-run OV10). Runs
+  inside the main process of a dev build, started with
   `DBM_TODAY_PROBE=<calendar id> npm run dev`; ignored when `app.isPackaged`, so packaged builds never
   run it. It uses the account's stored sign in through the existing token store, never copies tokens
   out, and prints pass or fail per check (event ids and fixed words only, no titles) to the dev
@@ -433,14 +451,22 @@ traces to D1, D6, E1, E2, E3 or E4 (ledger), or to a spec review fix inside them
   visible read with the 60 s age; the board trigger does not fire on its first evaluation; `stop()` then
   `start()` leaves one listener of each kind and one store subscription.
 - `test/today-events.test.cjs` (pure helpers through `loadTs`): `refreshAge` (just now, min, h,
-  none, every account failed); `todaySections` carries `retry`; `boardOpened` (closed to board, un-minimize, office return from another floor view,
+  none, every account failed); `todaySections` carries `retry`; `boardOpened` (including person mode with no person picked) (closed to board, un-minimize, office return from another floor view,
   automatic opens, person to board; not on other changes, not on the first evaluation).
 - `test/today-calendar.test.cjs` also: `reading` is true through a read and its follow up and false
   after; a press during a running read queues one asked follow up (no deadline change); an asked read
   past the 60 s deadline shows its failure at once (D6), a tick read past it stays quiet once; a slow but
   working account (answers at 40 s) lands its list with no failure line.
 - `test/today-card.test.cjs` (source checks): Reading state uses `aria-disabled`, not `disabled`, on the
-  button and Try again; Try again only where the view says `retry`.
+  button and Try again; Try again only where the view says `retry`; the icon and Try again dim on
+  `pressing` (DR1, R2), never on `view.reading`; the hidden status line sits in `AskMeTab.tsx`, always
+  mounted (DR2, R1); focus goes to the Refresh button when Try again's line goes (OV3).
+- `test/today-store.test.cjs` also (eng re-run OV4): `pressResult` is `done` after a clean press,
+  `failed` after a press with a connected failure, null after a press that read nothing and after any
+  automatic read; it is cleared when a press starts, so two clean presses both announce; a
+  needs attention account does not block `done`.
+- `test/today-calendar.test.cjs` also: an open read (`60_000`) does not re-read an `other` failure
+  inside its 15 minute wait; `maxAgeMs: 0` does (OV7).
 - E4 (only if built): delta upsert and remove; 410 then full read; the 1,000 cut; cancelled single
   event and cancelled series id; token cleared on a new sign in; capped calendar never gets a token;
   a delta failing part way (account level keeps rows and token; calendar level drops them); switch off
@@ -1262,7 +1288,7 @@ list's T1 to T5 for the first PR (same scope, eng corrections in); T6 to T8 stan
   - Verify: `npm run typecheck`; arg check test in `test/today-events.test.cjs`
 - [ ] **T3 (P1, human: ~3h / CC: ~20min)** — window store — factory, guard removed, press loop, focus and board triggers
   - Surfaced by: outside voice 2, 3, 4, 5; eng A1
-  - Files: `src/renderer/src/shell/useToday.ts`, `test/today-store.test.cjs`
+  - Files: `src/renderer/src/shell/useToday.ts`, `src/renderer/src/shell/todayStore.ts`, `test/today-store.test.cjs`
   - Verify: `node --test test/today-store.test.cjs`
 - [ ] **T4 (P1, human: ~3h / CC: ~15min)** — Today card — button, Try again via `todaySections` retry, column focus, closing read, strings
   - Surfaced by: D1, E1, E2, E3; outside voice 8, 9
@@ -1430,3 +1456,48 @@ Section 3, tests: the store and card tests gain R1 (status line placement; succe
 Every other path keeps its planned test; diagram unchanged from the first run. No new gap.
 
 Section 4, performance: no issues found (the design adds no reads).
+
+## Eng re-run outside voice (Claude Plan subagent, native fallback; Codex not run under owner rule)
+
+Completed in 243 s, inside the five minute timer. Native findings, not outside coverage.
+VERDICT: FINDINGS (5 Medium, 6 Low). Each was checked against the code (`test/load-ts.cjs:10,60`,
+`App.tsx:492-493`, `TodayCard.tsx:77-79,160-171`, `todayCalendar.ts:83,112`). All applied; each builds
+an approved behavior (D1, D6, DR1, DR2, O2, D7) and was decided under the owner's standing rule on
+small mechanics and test shape:
+1. status cleared when a press starts, so a second press is announced; 2. "done" defined (a read ran,
+no connected failure; needs attention accounts do not block it); 3. focus to the Refresh button when
+Try again's line goes; 4. the DR1, DR2, R1, R2 and OV tests copied into the binding Tests section;
+5. the store factory in its own loadable file, default instance built lazily; 6. a `pressing` flag
+in the snapshot; 7. open and return reads keep the 15 minute retry wait for non network failures
+(keeps the shipped wait; only presses and closing skip it); 8. the IPC section lists the new channel
+and its unsubscribe; 9. board mode includes person mode with no person picked; 10. the E4 probe never
+enters the first PR; 11. a failed press is announced too ("Calendar not read"), following D6.
+
+## Eng re-run completion summary
+- Step 0: Scope Challenge — scope accepted as-is
+- Reality rows: 7/7 applicable rows emitted, 0 unverified premises
+- Architecture Review: 1 issue found (R1)
+- Code Quality Review: 1 issue found (R2)
+- Test Review: diagram unchanged, 0 new gaps (outside voice added cases)
+- Performance Review: 0 issues found
+- TODOS.md updates: 0 items proposed; Failure modes: 0 critical gaps; Unresolved decisions: 0
+- Outside voice: native Claude Plan subagent, completed (11 findings, all resolved); no outside coverage
+- Parallelization: sequential, unchanged; Lake Score: N/A
+
+PLAN_REALITY: phase=eng rows=7/7 missing=none unverified=0 verdict=complete
+
+## GSTACK REVIEW REPORT
+
+| Review | Trigger | Why | Runs | Status | Findings |
+|--------|---------|-----|------|--------|----------|
+| CEO Review | `/plan-ceo-review` | Scope & strategy | 1 | CLEAR | 5 proposals, 5 accepted, 0 deferred |
+| Outside Review | native Claude Plan subagent, after CEO, Eng and the Eng re-run (Codex not run under owner rule) | Independent 2nd opinion | 3 | completed (native, not outside coverage) | 10, 10 and 11 findings; all resolved |
+| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 2 | ISSUES OPEN | 2 issues, 0 critical gaps (both resolved in the plan) |
+| Design Review | `/plan-design-review` | UI/UX gaps | 1 | CLEAR | score: 6/10 → 9/10, 4 decisions |
+| DX Review | `/plan-devex-review` | Developer experience gaps | 0 | — | — |
+
+- **OUTSIDE COVERAGE:** Codex plan review skipped at CEO, eng and the eng re-run under the owner's rule (Codex only for the adversarial DeepSeek pass); native fallback completed each time (10, 10, 11 findings, all resolved); design outside voice declined by the owner; no completed external review.
+- **CROSS-MODEL:** not applicable; no external reviewer completed.
+- **VERDICT:** CEO + DESIGN CLEARED. eng review required
+
+NO UNRESOLVED DECISIONS
