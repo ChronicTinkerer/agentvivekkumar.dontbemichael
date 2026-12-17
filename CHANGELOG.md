@@ -9,6 +9,7 @@ Don't Be Michael keeps its own version line, starting at 0.0.1.
 ## [Unreleased]
 
 ### Added
+- **Customer Support asks content customers for a testimonial.** At a good moment and in a new Friday job, Support asks customers who are not unhappy for a few words and which uses are fine: their name, their logo, the quote on your website or social posts. It asks again each month, pauses while a customer is unhappy or has an open issue, stops when they say no, leave or ask not to be named, and stops after 3 unanswered asks. It asks at most 10 new customers a week and keeps who was asked in Testimonial asks.csv. A testimonial goes through Michael to whoever keeps the list of customers you may reference; with no one, Michael asks you once who should. Offices that already have Customer Support see it as a Work style update on Ask me. Michael now also passes customer feeling news to the member whose job acts on it, so a complaint another teammate hears pauses the asks.
 - **Refresh your calendar on the Today card.** A Refresh button reads every signed in calendar now, and its tooltip says when it last read. A line that could not be read offers Try again, and says so at once after you press. Opening Needs you or coming back to the app reads anything over a minute old, and closing time reads tomorrow fresh as you leave.
 
 ### Changed

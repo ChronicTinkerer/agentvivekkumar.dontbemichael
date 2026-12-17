@@ -12,7 +12,7 @@ import { jobBase } from '@shared/jobChange';
 import { lineChanges, noLineChanges, roleLabel, roleLineChange, wordDiff } from '@shared/workStyleText';
 import { effectiveWorkStyle } from '@shared/michaelWorkStyle';
 import { useResolvedGodName } from '@/hooks/useResolvedGodName';
-import { decisionId, type WorkStyleOffer } from '@shared/workStyleUpdates';
+import { decisionId, withUpdateRouting, type WorkStyleOffer } from '@shared/workStyleUpdates';
 import { decideWorkStyleOffer, adoptWorkStyleOffer } from '@/shell/workStyleOffers';
 import { refreshNeedsYou } from '@/shell/useNeedsYou';
 import { JobChangeReview, type ReviseOk, type ReviseResult, type ReviseRun } from './JobChangeReview';
@@ -68,7 +68,10 @@ export function WorkStyleUpdateCards({ offers, look, hiddenIds, fold }: {
     if (!agent) return { kind: 'error', reason: 'failed' };
     const own = splitAgentRole(agent.description ?? '');
     const ctx = { name, title: own.role || undefined, business: { name: config.businessName, city: config.businessCity }, manager: godName };
-    return window.cth.workStyleRevise({ requestId, ctx, current: { instructions: effectiveWorkStyle(agent), handles: own.roleDescription }, changes: offer.duties?.length ? offer.duties : [t(offer.whyKey)], update: true });
+    const r = await window.cth.workStyleRevise({ requestId, ctx, current: { instructions: effectiveWorkStyle(agent), handles: own.roleDescription }, changes: offer.duties?.length ? offer.duties : [t(offer.whyKey)], update: true });
+    // The update's role line sentence, which Michael routes by, goes on the
+    // result itself: the card marks it and Use it saves what was shown.
+    return r.kind === 'ok' ? withUpdateRouting(r, own.roleDescription, offer.routing) : r;
   };
 
   /** What the card lists: the exact lines, or that nothing changes. */

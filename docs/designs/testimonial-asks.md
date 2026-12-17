@@ -132,7 +132,9 @@ Michael's sentence, after "and skip one you already handed on." at `src/main/hiv
 
 Locale line `askMe.workStyleWhy.testimonialAsks`:
 
-> Customer Support now asks customers who are not unhappy for a testimonial each month.
+> Content customers were rarely asked for a testimonial, so the office had few in their own words. Customer Support now asks customers who are not unhappy for one each month.
+
+(Build, 2026-12-17: a cause sentence first, as every update reason has; `test/work-style-update-card.test.cjs:137`.)
 
 ### Known limits (decided, small mechanics)
 

@@ -96,7 +96,13 @@ moving, and brings you only the decisions that need you.
   (a link opens their job), hire (a link opens Add agent on the right card) or drop it. He never
   does a team member's work himself, unless he is the only one in the office.
 - A customer's complaint or praise, and a new customer, supplier or debt, reach Michael, who
-  passes it to the role that keeps that record.
+  passes it to the role that keeps that record. Customer feeling news also reaches any member whose
+  role acts on it.
+- Customer Support asks customers who are not unhappy for a testimonial, and which uses are fine
+  (their name, logo, the quote on your website or social posts): at a good moment, and in a Friday
+  job that asks at most 10 new customers a week. It asks again monthly, pauses while a customer is
+  unhappy or has an open issue, stops on a no or after 3 unanswered asks, and keeps who was asked
+  in Testimonial asks.csv. Testimonials go through Michael to whoever keeps your reference list.
 - Company foundations hold your rules and where things live, not lists that change every week:
   who our customers are today, who owes whom and the supplier list are retired into the records
   of the roles that keep them. A team member who can reach a connected system can say where a

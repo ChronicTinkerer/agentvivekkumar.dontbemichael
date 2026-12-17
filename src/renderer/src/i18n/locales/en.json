@@ -130,7 +130,8 @@
       "sendingSetting": "Some jobs said to keep every reply as a draft, even when your Sending setting on the Access tab allows more. Replies now go out the way that setting says.",
       "pamInboxZero": "Emails that were read and left in the inbox piled up, so the ones still waiting were easy to miss. Every email now gets an outcome and leaves the inbox, and nothing is deleted.",
       "askTeammates": "Questions a teammate could answer went to the office manager first, which was slower. Members now ask the teammate who has the answer, and the office manager only when they cannot help.",
-      "customerLists": "No one kept a full list of the customers the office has won, so \"who are our customers\" had no clear answer. Sales now keeps that list, and Marketing keeps which customers may be named in public."
+      "customerLists": "No one kept a full list of the customers the office has won, so \"who are our customers\" had no clear answer. Sales now keeps that list, and Marketing keeps which customers may be named in public.",
+      "testimonialAsks": "Content customers were rarely asked for a testimonial, so the office had few in their own words. Customer Support now asks customers who are not unhappy for one each month."
     },
     "mailTitle": "{{name}} wants to send an email",
     "waTitle": "{{name}} suggests a WhatsApp reply",
