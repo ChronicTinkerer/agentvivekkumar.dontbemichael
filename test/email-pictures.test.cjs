@@ -36,7 +36,8 @@ test('only addresses on the open internet count, in the form URL writes them', (
   for (const link of ['http://127.0.0.1/', 'http://10.1.2.3/', 'http://172.16.0.1/', 'http://192.168.1.1/', 'http://169.254.169.254/', 'http://100.64.0.1/', 'http://0.0.0.0/', 'http://224.0.0.1/',
     'http://[::1]/', 'http://[::]/', 'http://[0:0:0:0:0:0:0:1]/', 'http://[fe80::1]/', 'http://[fd00::1]/', 'http://[fec0::1]/',
     'http://[::ffff:127.0.0.1]/', 'http://[::ffff:169.254.169.254]/', 'http://[::ffff:10.0.0.1]/', 'http://[::ffff:192.168.1.1]/', 'http://[0:0:0:0:0:ffff:7f00:1]/',
-    'http://[::127.0.0.1]/', 'http://[::ffff:0:127.0.0.1]/', 'http://[2002:7f00:1::]/', 'http://[64:ff9b::127.0.0.1]/', 'http://[64:ff9b:1::a00:1]/']) {
+    'http://[::127.0.0.1]/', 'http://[::ffff:0:127.0.0.1]/', 'http://[2002:7f00:1::]/', 'http://[64:ff9b::127.0.0.1]/', 'http://[64:ff9b:1::a00:1]/',
+    'http://[2001:0:4136:e378:8000:63bf:80ff:fffe]/', 'http://[2001::7f00:1]/']) {
     assert.equal(isPublicAddress(host(link)), false, link);
   }
   for (const link of ['http://93.184.216.34/', 'http://8.8.8.8/', 'http://172.32.0.1/', 'http://[2606:4700::1111]/', 'http://[::ffff:93.184.216.34]/']) assert.equal(isPublicAddress(host(link)), true, link);
@@ -75,7 +76,7 @@ test('this Mac and the local network are never reached in the app', async (t) =>
   assert.equal(await fetchPicture(`http://[::ffff:127.0.0.1]:${new URL(base).port}/x.png`, budget()), null, 'a mapped address');
   assert.equal(await fetchPicture(`http://[0:0:0:0:0:ffff:7f00:1]:${new URL(base).port}/x.png`, budget()), null, 'a mapped address written out');
   // Value (extension): protects=a name whose DNS answer wraps this Mac in an IPv6 form is refused by the app's own check; fails_when=the request or the lookup falls back to a looser check than isPublicAddress; why_new=the name rows above answer plain 127.0.0.1, which every check refuses; seam=none
-  for (const address of ['::ffff:7f00:1', '::ffff:0:7f00:1', '2002:7f00:1::1', 'fec0::1']) {
+  for (const address of ['::ffff:7f00:1', '::ffff:0:7f00:1', '2002:7f00:1::1', 'fec0::1', '2001:0:4136:e378:8000:63bf:80ff:fffe']) {
     const wrapped = (_host, _opts, cb) => cb(null, [{ address, family: 6 }]);
     assert.equal(await fetchPicture(`http://pictures.example:${new URL(base).port}/x.png`, budget(), { dnsLookup: wrapped }), null, address);
     const err = await new Promise((resolve) => guardedLookup(wrapped)('x.example', {}, (e) => resolve(e)));

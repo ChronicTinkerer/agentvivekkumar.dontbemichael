@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is based on
 
 Don't Be Michael keeps its own version line, starting at 0.0.1.
 
+## [Unreleased]
+
+### Fixed
+- **Email pictures and hire links also refuse Teredo addresses** (2001::/32), which can carry an address on your own network. Thanks to Qedix by Qohere (@qedix, https://qedix.qohere.ai), whose report named them.
+
 ## [0.6.5] (2026-12-17)
 
 ### Changed
@@ -54,7 +59,7 @@ Don't Be Michael keeps its own version line, starting at 0.0.1.
 
 ### Fixed
 - **Two cards that share an id on the board stay apart.** Needs you shows each one, an answer lands on the card you answered, and a move or close waits until Michael gives the new card its own id. An older Done card is never reopened or lost along the way, and the notice about a stuck member asks for a new card.
-- **Email pictures refuse more addresses that point at your own computer or network.**
+- **Email pictures refuse more addresses that point at your own computer or network.** Thanks to Qedix by Qohere (@qedix, https://qedix.qohere.ai) for reporting it.
 - **What waits in a closed business shows under its name** in the business menu and in Settings, Your businesses, instead of crowding the name.
 - **A group email's people list shows who each person is**, and a person's line stays on one line.
 
