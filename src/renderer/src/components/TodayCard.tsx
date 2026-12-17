@@ -1,7 +1,7 @@
 /**
  * The owner's day on Needs you, the next event chip in the bottom bar, and
  * tomorrow's first events on the closing bar (docs/designs/today-calendar.md;
- * look 5A, busy day P1, chip P2, first read 2A, keyboard 6A).
+ * look 5A, chip P2, first read 2A, keyboard 6A; 3 events then "N more", owner 2026-12-16).
  *
  * Never counted in Needs you: the card only shows the day. Event text is plain
  * text from Google, never markdown or HTML.
@@ -10,7 +10,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
-  countdowns, foldLimit, joinOpen, nextEvent, todaySections, waitingFor, countdown,
+  countdowns, todayFold, TODAY_SHOWN, joinOpen, nextEvent, todaySections, waitingFor, countdown,
   type Countdown, type TodayEvent, type WaitingHold, type WaitingMail
 } from '@shared/todayEvents';
 import { parsePlace } from '@shared/settingsPlaces';
@@ -54,8 +54,6 @@ const linkBtn: CSSProperties = {
 const quiet: CSSProperties = { fontSize: 12, lineHeight: '16.5px', color: 'var(--cth-ink-3)', padding: '4px 0' };
 
 export interface TodayCardProps {
-  /** Cards wait on the owner: the lists show 2, then "N more" (P1). */
-  busy: boolean;
   /** The column is hidden: an opened "N more" folds back. */
   hidden: boolean;
   mail: readonly WaitingMail[];
@@ -67,17 +65,18 @@ export interface TodayCardProps {
 }
 
 /** The Today card at the top of Needs you. */
-export function TodayCard({ busy, hidden, mail, holds, locked, onWaiting }: TodayCardProps) {
+export function TodayCard({ hidden, mail, holds, locked, onWaiting }: TodayCardProps) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const { view, now } = useToday();
-  const [moreToday, setMoreToday] = useState(false);
-  const [moreTomorrow, setMoreTomorrow] = useState(false);
-  useEffect(() => { if (hidden) { setMoreToday(false); setMoreTomorrow(false); } }, [hidden]);
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => { if (hidden) setExpanded(false); }, [hidden]);
   const s = useMemo(() => (view ? todaySections(view, now) : null), [view, now]);
   const soon = useMemo(() => (s ? countdowns(s.today, now) : new Map<number, Countdown>()), [s, now]);
   if (!s || s.state === 'none') return null;
-  const limit = foldLimit(busy);
+  // Nothing to show and nothing failed: no card at all (owner, 2026-12-16).
+  if (s.state === 'ready' && !s.today.length && !s.tomorrow?.length && !s.failures.length) return null;
+  const fold = todayFold(s.today, s.tomorrow, expanded);
   const tomorrowAt = now + 24 * 3600_000;
 
   const header = (
@@ -138,34 +137,22 @@ export function TodayCard({ busy, hidden, mail, holds, locked, onWaiting }: Toda
     );
   };
 
-  const list = (events: TodayEvent[], expanded: boolean, setExpanded: (v: boolean) => void, moreKey: 'today.moreToday' | 'today.moreTomorrow', withCountdown: boolean) => {
-    const shown = expanded ? events : events.slice(0, limit);
-    const rest = events.length - shown.length;
-    return (
-      <>
-        {shown.map((e, i) => row(e, withCountdown ? soon.get(i) : undefined, `${e.accountId}|${e.calendarId}|${e.eventId}`))}
-        {rest > 0 && <button type="button" onClick={() => setExpanded(true)} style={{ ...linkBtn, padding: '4px 0 2px' }}>{t(moreKey, { count: rest })}</button>}
-        {expanded && events.length > limit && <button type="button" onClick={() => setExpanded(false)} style={{ ...linkBtn, padding: '4px 0 2px' }}>{t('today.showLess')}</button>}
-      </>
-    );
-  };
-
   return (
     <section role="region" aria-label={t('today.title')} data-today-card="" tabIndex={-1} style={card}>
       {header}
       {s.state === 'reading' ? (
         <div style={quiet}>{t('today.reading')}</div>
       ) : (<>
-        {s.today.length > 0 && list(s.today, moreToday, setMoreToday, 'today.moreToday', true)}
-        {s.todayEmpty && <div style={quiet}>{t('today.nothingToday')}</div>}
-        {s.tomorrow && (s.tomorrow.length > 0 || s.tomorrowEmpty) && (<>
-          <div style={{ ...partLabel, display: 'flex', alignItems: 'center', gap: 8, margin: '8px 0 2px' }}>
+        {fold.today.map((e, i) => row(e, soon.get(i), `${e.accountId}|${e.calendarId}|${e.eventId}`))}
+        {fold.tomorrow.length > 0 && (<>
+          <div style={{ ...partLabel, display: 'flex', alignItems: 'center', gap: 8, margin: fold.today.length ? '8px 0 2px' : '0 0 2px' }}>
             {t('today.tomorrow', { date: dayLabel(tomorrowAt, lng) })}
             <span aria-hidden="true" style={{ flex: 1, height: 1, background: 'var(--cth-line)' }} />
           </div>
-          {list(s.tomorrow, moreTomorrow, setMoreTomorrow, 'today.moreTomorrow', false)}
-          {s.tomorrowEmpty && <div style={quiet}>{t('today.nothingTomorrow')}</div>}
+          {fold.tomorrow.map((e) => row(e, undefined, `${e.accountId}|${e.calendarId}|${e.eventId}`))}
         </>)}
+        {fold.rest > 0 && <button type="button" onClick={() => setExpanded(true)} style={{ ...linkBtn, padding: '4px 0 2px' }}>{t('today.more', { count: fold.rest })}</button>}
+        {expanded && s.today.length + (s.tomorrow?.length ?? 0) > TODAY_SHOWN && <button type="button" onClick={() => setExpanded(false)} style={{ ...linkBtn, padding: '4px 0 2px' }}>{t('today.showLess')}</button>}
         {s.cutShort && <div style={{ ...quiet, fontSize: 11 }}>{t('today.cutShort')}</div>}
       </>)}
       {s.failures.map((f) => (

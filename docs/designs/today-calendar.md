@@ -1296,6 +1296,16 @@ show the needs you opened with those".
 - "Nothing needs you" stays grey but becomes a button that opens the column on the Today card.
 - Behavior change: the All clear close rule (owner, 2026-10-03) now waits while Today shows events.
 
+## After build: a simpler card (owner, 2026-12-16)
+
+Owner, looking at the live card: "if there is nothing today then dont show. Also show max 3 events
+including today and tomorrow in the view. and. hide all under more. keep the interface simple".
+
+- No "Nothing else today" or "Nothing tomorrow" lines. With no events and no failed read the card
+  does not show at all.
+- At most 3 events, today's first then tomorrow's, whatever else waits (replaces P1's 2 or 5 per
+  list). Everything else sits behind one "N more"; Show less folds it back.
+
 ## GSTACK REVIEW REPORT
 
 | Review | Trigger | Why | Runs | Status | Findings |

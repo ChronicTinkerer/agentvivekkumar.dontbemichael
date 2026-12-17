@@ -56,3 +56,12 @@ test('the quiet pill opens the Today card when it has events, and stays a label 
   assert.match(bar, /if \(todayEvents\) \{\s*return slot\(<button id=\{NEEDS_YOU_PILL_ID\} onClick=\{\(\) => useStore\.getState\(\)\.openNeedsYou\(\{ focus: 'today' \}\)\}/);
   assert.match(bar, /return slot\(<span className="cth-titlebar-nodrag" style=\{quietPill\}>\{t\('shell\.nothingNeedsYou'\)\}<\/span>\);/);
 });
+
+test('no empty lines: nothing to show and nothing failed hides the card', () => {
+  const card = src('src/renderer/src/components/TodayCard.tsx');
+  assert.match(card, /if \(s\.state === 'ready' && !s\.today\.length && !s\.tomorrow\?\.length && !s\.failures\.length\) return null;/);
+  assert.doesNotMatch(card, /nothingToday|nothingTomorrow/);
+  const en = JSON.parse(src('src/renderer/src/i18n/locales/en.json')).today;
+  assert.equal(en.nothingToday, undefined);
+  assert.equal(en.more, '{{count}} more');
+});

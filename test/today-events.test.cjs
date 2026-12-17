@@ -198,9 +198,28 @@ test('waitingFor: held changes on any copy, the series, or a guest (E4)', () => 
   assert.deepEqual(T.waitingFor(e, [], holds), ['calendar:h1', 'calendar:h2', 'calendar:h3']);
 });
 
-test('fold and slot rules (P1, owner rule 2026-12-01)', () => {
-  assert.equal(T.foldLimit(true), 2);
-  assert.equal(T.foldLimit(false), 5);
+test('the card shows 3 events across today and tomorrow, the rest behind one more (owner 2026-12-16)', () => {
+  const day = [row(), row(), row(), row()];
+  const next = [row(), row()];
+  // Busy today: 3 of today, none of tomorrow, 3 more.
+  let f = T.todayFold(day, next, false);
+  assert.deepEqual([f.today.length, f.tomorrow.length, f.rest], [3, 0, 3]);
+  // One left today: it plus 2 of tomorrow, 0 more.
+  f = T.todayFold(day.slice(0, 1), next, false);
+  assert.deepEqual([f.today.length, f.tomorrow.length, f.rest], [1, 2, 0]);
+  // Nothing left today: tomorrow's first 3, the rest behind more (the 8 pm case).
+  f = T.todayFold([], [row(), row(), row(), row(), row(), row()], false);
+  assert.deepEqual([f.today.length, f.tomorrow.length, f.rest], [0, 3, 3]);
+  // Tomorrow not shown yet.
+  f = T.todayFold(day, null, false);
+  assert.deepEqual([f.today.length, f.tomorrow.length, f.rest], [3, 0, 1]);
+  // More opened: everything.
+  f = T.todayFold(day, next, true);
+  assert.deepEqual([f.today.length, f.tomorrow.length, f.rest], [4, 2, 0]);
+  assert.equal(T.TODAY_SHOWN, 3);
+});
+
+test('slot rules (owner rule 2026-12-01)', () => {
   assert.equal(T.todayCardSlot(1, false), 'folded');
   assert.equal(T.todayCardSlot(1, true), 'top');
   assert.equal(T.todayCardSlot(0, false), 'top');

@@ -210,8 +210,17 @@ export function todaySections(view: TodayView, now: number): TodaySections {
   };
 }
 
-/** How many rows each list shows before "N more": 2 while cards wait on the owner (P1), else 5. */
-export const foldLimit = (busy: boolean): number => (busy ? 2 : 5);
+/** Rows the card shows before "N more", today and tomorrow together (owner, 2026-12-16: keep it simple). */
+export const TODAY_SHOWN = 3;
+
+/** The first 3 events across today then tomorrow; the rest behind one "N more". */
+export function todayFold(today: TodayEvent[], tomorrow: TodayEvent[] | null, expanded: boolean): { today: TodayEvent[]; tomorrow: TodayEvent[]; rest: number } {
+  const next = tomorrow ?? [];
+  if (expanded) return { today, tomorrow: next, rest: 0 };
+  const t = today.slice(0, TODAY_SHOWN);
+  const m = next.slice(0, TODAY_SHOWN - t.length);
+  return { today: t, tomorrow: m, rest: today.length + next.length - t.length - m.length };
+}
 
 /** Where the card sits: behind the rest line while a blocker shows alone (owner, 2026-12-01). */
 export const todayCardSlot = (blockers: number, showRest: boolean): 'top' | 'folded' => (blockers > 0 && !showRest ? 'folded' : 'top');

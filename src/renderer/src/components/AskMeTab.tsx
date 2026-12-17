@@ -484,7 +484,7 @@ export function AskMeTab() {
         )
       ) : (<>
       {/* The owner's day (docs/designs/today-calendar.md): never counted, first above the feed, outside the lock. */}
-      <TodayCard busy={!boardEmpty} hidden={boardHidden} mail={proposals} holds={calendarHeld} locked={!!askLock} onWaiting={openWaiting} />
+      <TodayCard hidden={boardHidden} mail={proposals} holds={calendarHeld} locked={!!askLock} onWaiting={openWaiting} />
       <SilentEngineCards />
       <UpdateCard update={update} later={updateLater} />
       <CaseStudyCard waiting={caseStudyWaiting} />

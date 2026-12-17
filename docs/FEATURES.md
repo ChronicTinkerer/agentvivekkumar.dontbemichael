@@ -266,8 +266,9 @@ moving, and brings you only the decisions that need you.
   day from your own calendar and the shared ones you can edit, and adds tomorrow once fewer than 3
   meetings or bookings are left today. The next one counts down ("in 8 min"), Join opens its Meet,
   Zoom, Teams, Webex or GoTo link from 10 minutes before, a click opens the event in Google, and
-  "2 waiting on you" opens the cards about its guests. While cards wait the list shows the next two;
-  a chip in the bottom bar shows the next event; closing time lists tomorrow's first three. Read on
+  "2 waiting on you" opens the cards about its guests. The card shows 3 events, today's then
+  tomorrow's, with the rest behind "N more", and no card when there is nothing to show; a chip in
+  the bottom bar shows the next event; closing time lists tomorrow's first three. Read on
   your computer about every 15 minutes, never stored, never counted in Needs you.
 - Calendar guests outside the business follow the member's email Sending choice, since guests see
   an event's title, place and notes. Can send invites them as asked. Send on approval makes the
