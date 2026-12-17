@@ -19,8 +19,13 @@ export const FAILURE_KINDS = [
   'main-uncaught', 'main-rejection', 'screen-crash', 'renderer-error', 'agent-exit',
   'router-throw', 'loop-messages', 'loop-agent', 'outbox-bad', 'research-inbox',
   'canary', 'proxy-degraded', 'owner-outbox-unrouted', 'hook-server', 'cmd-fallback',
-  'bridge-install', 'hidden-call-failed', 'trust-check-failed', 'hive-setup'
+  'bridge-install', 'hidden-call-failed', 'trust-check-failed', 'hive-setup', 'agent-stuck'
 ] as const;
+
+/** What a member still stuck after the app's restart was trying to do
+ *  (shared/stuckCause.ts STUCK_TOOLS; kept here as this file imports nothing,
+ *  and a test fails when the two lists differ). */
+export const STUCK_REPORT_TOOLS = ['bash', 'file-write', 'file-read', 'web', 'mcp', 'question', 'other'] as const;
 export type FailureKind = (typeof FAILURE_KINDS)[number];
 
 /** `repo` is reported; `owner` is for the owner or an agent to fix and is
@@ -210,7 +215,7 @@ export const LOG_KIND_CLASS: Readonly<Record<string, FailureClass>> = {
   'case-study-draft': 'none', 'case-study-logo': 'none', 'case-study-pdf': 'none', 'case-study-send': 'none', 'case-study-sent': 'none',
   'agent-hold': 'none', 'app-start': 'none', 'archive': 'none', 'card-reopen': 'none', 'clear': 'none',
   'clear-cancelled': 'none', 'clear-handoff-asked': 'none', 'closed-by-owner': 'none', 'compact': 'none',
-  'distinct-check': 'none', 'drain': 'none', 'file-handed-over': 'none', 'files-handed-over': 'none', 'foundations': 'none', 'mail-hold': 'none', 'mail-held': 'none', 'ontology': 'none', 'member-deleted': 'none', 'job-change-ask-invalid': 'none',
+  'distinct-check': 'none', 'drain': 'none', 'file-handed-over': 'none', 'files-handed-over': 'none', 'foundations': 'none', 'mail-hold': 'none', 'mail-held': 'none', 'restart-request': 'none', 'ontology': 'none', 'member-deleted': 'none', 'job-change-ask-invalid': 'none',
   // A member gone quiet goes to Michael, who wakes them (memberQuiet.ts); a
   // turn cut off by sleep or an error is the office's, not a bug of the app.
   'member-quiet': 'none',
@@ -241,6 +246,14 @@ const DETAIL: Readonly<Record<FailureKind, (d: string) => boolean>> = {
   'renderer-error': (d) => ERROR_CODE.test(d),
   'router-throw': (d) => ERROR_CODE.test(d),
   'hive-setup': (d) => ERROR_CODE.test(d) || d === 'commit-skipped',
+  // A member still stuck: what it was trying to do, and whether the app's
+  // restart ran (restarted) or no window could run it (no-window).
+  'agent-stuck': (d) => {
+    const parts = d.split(':');
+    if (parts.length !== 2) return false;
+    const [tool, how] = parts;
+    return (STUCK_REPORT_TOOLS as readonly string[]).includes(tool) && (how === 'restarted' || how === 'no-window');
+  },
   'bridge-install': (d) => ERROR_CODE.test(d),
   'hook-server': (d) => ERROR_CODE.test(d),
   'agent-exit': (d) => /^(SIG[A-Z0-9]{2,8}|code-([1-9]\d?|1\d\d|2[0-4]\d|25[0-5])|ntstatus-[89A-F][0-9A-F]{7}|other)(:(unknown-option|signed-out|command-not-found|file-not-found|not-found|engine-crash|stopped|other))?$/.test(d),
@@ -602,6 +615,7 @@ export const KIND_SOURCE: Readonly<Record<FailureKind, string>> = {
   'agent-exit': 'src/main/hive.ts (recordAgentExit)',
   'router-throw': 'src/main/hive.ts (routeOnce)',
   'hive-setup': 'src/main/index.ts (bootstrapHiveServices)',
+  'agent-stuck': 'src/main/hooks.ts (escalateStuck), reported from src/main/index.ts',
   'loop-messages': 'src/main/hive.ts (hop-cap drop)',
   'loop-agent': 'src/main/breaker.ts (evaluate), reported from src/main/index.ts',
   'outbox-bad': 'src/main/hive.ts (outbox drop)',

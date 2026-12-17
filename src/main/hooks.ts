@@ -46,6 +46,13 @@ export const STUCK_CONFIRM_MS = 60_000;
  *  the member is not a sign it recovered. */
 const STUCK_MOVED_ON = new Set(['UserPromptSubmit', 'PostToolUse', 'Stop']);
 
+type StuckCause = ReturnType<typeof stuckCause>;
+/** A member's stop on a prompt: when it began, what it was (and why, in plain
+ *  words), whether the app restarted them and the new session started,
+ *  whether Michael was told they are still stuck, and whether the app's
+ *  failure report went out for it. */
+interface StuckEpisode { at: number; text: string; cause: StuckCause; restarted: boolean; confirmed: boolean; escalated: boolean; timedOut?: boolean; reported?: boolean }
+
 /** A Claude Code session transcript: a .jsonl file in Claude's own projects
  *  folder (CLAUDE_CONFIG_DIR when set, as Claude Code uses it). This checks
  *  the place only: on Windows a member's shell can write there, so a reader
@@ -114,6 +121,7 @@ import { ownerQuestionsContext, ownerRequestsContext, stuckCardsContext } from '
 import { lastAssistantLine, lastAssistantText, type SaidLine } from './transcriptText';
 import { stopReasonFor, type OfficeStopReason } from '../shared/officeBreak';
 import { RESTARTED_NOTE } from '../shared/upkeep';
+import { stuckCause, type StuckTool } from '../shared/stuckCause';
 
 /** An MCP tool, or Claude Code's tools for MCP resources. */
 function isMcpCall(tool: string | undefined): boolean {
@@ -229,6 +237,10 @@ export class HookServer {
   /** Told when a member becomes stuck for good (Michael heard it) or gets
    *  going again, so closing time stops or starts waiting on them. */
   onStuckChange?: (agentId: string) => void;
+  /** Told once per episode when a member is still stuck after the app's
+   *  restart (or none was possible): almost always a fault in the app, so it
+   *  becomes an automatic failure report with fixed fields only (D3). */
+  onStuckReport?: (agentId: string, facts: { tool: StuckTool; restarted: boolean }) => void;
 
   /** A member stopped on a prompt only a person could answer, still there
    *  after the app's restart (or with none possible): Michael heard it, and
@@ -1308,7 +1320,7 @@ export class HookServer {
     // With auto mode off the owner chose to answer Michael's prompts, so his
     // are left for the owner, as before.
     if (event === 'Notification' && agentId && isTerminalPrompt(p) && !this.onHold(agentId) && !(this.isGod(agentId) && !this.autoModeOn())) {
-      this.stuckOnPrompt(agentId, (p.message ?? '').trim());
+      this.stuckOnPrompt(agentId, (p.message ?? '').trim(), stuckCause(p));
     }
 
     // Forward everything else to the renderer so avatars reflect real activity.
@@ -1356,9 +1368,13 @@ export class HookServer {
    *  still stuck. It ends when the member moves on, so there is one automatic
    *  restart per episode and no raise and withdraw loop on Ask me. timedOut:
    *  Michael heard the new session never started, so a late start is news too. */
-  private stuckEpisodes = new Map<string, { at: number; text: string; restarted: boolean; confirmed: boolean; escalated: boolean; timedOut?: boolean }>();
+  private stuckEpisodes = new Map<string, StuckEpisode>();
   /** agentId → when the app last restarted it for a prompt; outlives the episode. */
   private stuckRestartAt = new Map<string, number>();
+  /** agentId → when the app last filed a stuck report for it; outlives the
+   *  episode, since the note that wakes a restarted member ends its episode
+   *  before it can stop again, and a stop that soon is the same incident. */
+  private stuckReportAt = new Map<string, number>();
 
   /** The one automatic restart a member gets per STUCK_AGAIN_MS, shared by the
    *  stuck path and the not reporting watch (issue #326, eng R4). */
@@ -1370,22 +1386,19 @@ export class HookServer {
 
   /** A member stopped on a prompt: restart them once, or, when it comes back
    *  before they moved on (or no window can restart them), Michael asks the owner. */
-  private stuckOnPrompt(agentId: string, text: string): void {
+  private stuckOnPrompt(agentId: string, text: string, cause: StuckCause): void {
     const now = this.now();
     const ep = this.stuckEpisodes.get(agentId);
     if (ep) {
       // The same prompt, still on screen while the restart runs.
       if (now - ep.at < STUCK_SETTLE_MS) return;
-      if (!ep.escalated) {
-        ep.escalated = this.relayStuckToMichael(agentId, text, ep.restarted);
-        if (ep.escalated) this.stuckChanged(agentId);
-      }
+      if (!ep.escalated) this.escalateStuck(agentId, ep, ep.restarted);
       return;
     }
     const last = this.stuckRestartAt.get(agentId);
     if (last !== undefined && now - last < STUCK_AGAIN_MS) {
       // Restarted not long ago: no second restart, Michael asks the owner.
-      if (this.relayStuckToMichael(agentId, text, true)) { this.stuckEpisodes.set(agentId, { at: now, text, restarted: true, confirmed: true, escalated: true }); this.stuckChanged(agentId); }
+      this.escalateStuck(agentId, { at: now, text, cause, restarted: true, confirmed: true, escalated: false }, true);
       return;
     }
     let restarted = false;
@@ -1393,30 +1406,86 @@ export class HookServer {
     if (!restarted) {
       // Stamped only once it went out, so a failed send is tried again on the
       // next prompt event (adversarial review, 2026-09-25).
-      if (this.relayStuckToMichael(agentId, text, false)) { this.stuckEpisodes.set(agentId, { at: now, text, restarted: false, confirmed: false, escalated: true }); this.stuckChanged(agentId); }
+      this.escalateStuck(agentId, { at: now, text, cause, restarted: false, confirmed: false, escalated: false }, false);
       return;
     }
-    this.stuckEpisodes.set(agentId, { at: now, text, restarted: true, confirmed: false, escalated: false });
-    this.stuckRestartAt.set(agentId, now);
+    this.restarted(agentId, { at: now, text, cause, restarted: true, confirmed: false, escalated: false });
+  }
+
+  /** Michael hears the member is still stuck; once he has it, the episode is
+   *  raised, closing time stops waiting on them, and the app's failure report
+   *  goes out once for the episode. Not raised when the note could not go. */
+  private escalateStuck(agentId: string, ep: StuckEpisode, restarted: boolean): boolean {
+    if (!this.relayStuckToMichael(agentId, ep.text, restarted, ep.cause)) return false;
+    ep.escalated = true;
+    this.stuckEpisodes.set(agentId, ep);
+    this.stuckChanged(agentId);
+    const lastReport = this.stuckReportAt.get(agentId);
+    const reportedLately = lastReport !== undefined && this.now() - lastReport < STUCK_AGAIN_MS;
+    if (!ep.reported && !reportedLately && !this.isGod(agentId)) {
+      ep.reported = true;
+      this.stuckReportAt.set(agentId, this.now());
+      // ep.restarted, not the note's flag: a restart whose session never
+      // started did run, so it is not reported as "no window".
+      try { this.onStuckReport?.(agentId, { tool: ep.cause.tool, restarted: ep.restarted }); } catch (e) { console.error('[hooks] stuck report:', e); }
+    }
+    return true;
+  }
+
+  /** The app restarted the member: a fresh episode, the member woken, and a
+   *  check that the new session started. */
+  private restarted(agentId: string, ep: StuckEpisode): void {
+    this.stuckEpisodes.set(agentId, ep);
+    this.stuckRestartAt.set(agentId, ep.at);
     // The resumed session gets no prompt of its own: this note wakes the member
     // (the inbox nudge) so its work carries on.
     try {
       this.hive.send({ to: agentId, act: 'inform', ...RESTARTED_NOTE }, 'system', 'restarted');
     } catch { /* Michael checks on them below */ }
+    this.armStuckCheck();
+  }
+
+  /** Checks restarted members after STUCK_CONFIRM_MS. */
+  private armStuckCheck(): void {
     const t = setTimeout(() => this.checkStuckRestarts(), STUCK_CONFIRM_MS + 1_000);
     (t as { unref?: () => void }).unref?.();
+  }
+
+  /** Michael asks the app to restart a stuck member, because the owner picked
+   *  "Try <name> again" on the stuck card (eng review 2026-12-16, D2). Only a
+   *  member Michael heard is stuck; one restart per raise, since the restart
+   *  starts a fresh episode that must be raised again before another. If the
+   *  same stop comes back, Michael is told once more: the relay's repeat
+   *  guard is cleared. Returns Michael's answer. */
+  restartRequested(agentId: string): string {
+    const name = this.displayName(agentId);
+    const ep = this.stuckEpisodes.get(agentId);
+    if (this.isGod(agentId)) return 'The app restarts you by itself when you are stuck; this request is for a team member.';
+    if (!ep || !ep.escalated) return `${name} is not stuck now, so the app did not restart them. Tell the owner ${name} is working again if their card is still open.`;
+    let ok = false;
+    try { ok = this.restartStuck?.(agentId) === true; } catch { /* told below */ }
+    if (!ok) return `The app could not restart ${name}: its window is not open. ${name} is still stuck; tell the owner, and offer "Try ${name} again" once the app is open.`;
+    this.relayedPrompts.delete(agentId);
+    this.restarted(agentId, { at: this.now(), text: ep.text, cause: ep.cause, restarted: true, confirmed: false, escalated: false, reported: ep.reported });
+    // No longer raised: closing time waits on them again and messages reach them.
+    this.stuckChanged(agentId);
+    return `The app restarted ${name}. You will hear whether ${name} got going again; if the same thing stops them, you will hear that too, and can ask the owner once more.`;
   }
 
   /** A restart whose new session never started is no restart: Michael hears
    *  the member is still stuck. Run by a timer after each restart. */
   checkStuckRestarts(): void {
     const now = this.now();
+    let unsent = false;
     for (const [agentId, ep] of this.stuckEpisodes) {
       if (ep.restarted && !ep.confirmed && !ep.escalated && now - ep.at >= STUCK_CONFIRM_MS) {
-        ep.escalated = ep.timedOut = this.relayStuckToMichael(agentId, ep.text, false);
-        if (ep.escalated) this.stuckChanged(agentId);
+        ep.timedOut = this.escalateStuck(agentId, ep, false);
+        if (!ep.timedOut) unsent = true;
       }
     }
+    // A note that could not go is tried again: a member whose new session
+    // never started sends no prompt event that would retry it (outside review).
+    if (unsent) this.armStuckCheck();
   }
 
   /** The member's session started again (the restart worked) or it moved on
@@ -1459,7 +1528,7 @@ export class HookServer {
   }
 
   /** True once Michael has the note (sent now, or already within the window). */
-  private relayStuckToMichael(agentId: string, text: string, restarted: boolean): boolean {
+  private relayStuckToMichael(agentId: string, text: string, restarted: boolean, cause: StuckCause): boolean {
     const last = this.relayedPrompts.get(agentId);
     if (last && last.text === text && this.now() - last.at < PROMPT_RELAY_DEDUPE_MS) return true;
     if (this.isGod(agentId)) {
@@ -1471,8 +1540,11 @@ export class HookServer {
       return true;
     }
     const name = this.displayName(agentId);
+    // The owner reads what the member was trying to do and whose fault it is,
+    // and gets two options that both do something (eng review 2026-12-16, D1
+    // and D2): never terminals, prompts, sessions or a 1:1 (owner, 2026-10-15).
     const sent = this.tellMichael(agentId, `${name} is stuck`,
-      `${name}'s session stopped on a prompt only a person could answer${text ? ` ("${text}")` : ''}, and ${restarted ? `restarting ${name} did not clear it` : `the app could not restart ${name}`}. The owner can't answer it either: never ask them to, and never mention terminals, prompts, sessions or a 1:1 chat. Move ${name}'s open work to a teammate who fits. Then put one plain question on the owner's Needs you panel (a new card for ${agentId} with an id no other card has, never an older card about ${name} being stuck, status "blocked", one humanQA ask with "raisedBy": "${agentId}") saying ${name} is stuck and can't work until it is looked into, with options that fit, such as "Leave ${name} for now".`);
+      `${name}'s session stopped on a prompt only a person could answer${text ? ` ("${text}")` : ''}, and ${restarted ? `restarting ${name} did not clear it` : `the app could not restart ${name}`}. ${name} was trying to ${cause.words}. The owner can't answer it either: never ask them to, and never mention terminals, prompts, sessions or a 1:1 chat. Move ${name}'s open work to a teammate who fits. Then put one plain question on the owner's Needs you panel (a new card for ${agentId} with an id no other card has, never an older card about ${name} being stuck, status "blocked", one humanQA ask with "raisedBy": "${agentId}"). Say in plain words that ${name} stopped while trying to ${cause.words}, that the app could not get ${name} going again, and that this is a fault in the app, not something the owner did or has to fix. Give exactly two options, "Try ${name} again" and "Leave ${name} for now", and never one that asks the owner to look into it or fix it. When the owner picks "Try ${name} again", write a message to "restart" with "restart": "${agentId}" and the owner's answer in the body: the app restarts ${name} and tells you how it went.`);
     // Stamped only once it went out, so a failed send is retried on the next
     // prompt event (adversarial review, 2026-09-25).
     if (sent) this.relayedPrompts.set(agentId, { text, at: this.now() });

@@ -6898,6 +6898,11 @@ const closingTime = new ClosingTimeController(
 );
 closingTimeRef = closingTime;
 hookServer.onStuckChange = (agentId) => closingTime.refresh(agentId);
+// A member still stuck after the app's restart is almost always the app's
+// fault (auto mode should never stop on a prompt): one report per episode,
+// fixed fields only, never what the member was doing (eng review 2026-12-16, D3).
+hookServer.onStuckReport = (agentId, facts) =>
+  failures.reportFailure('agent-stuck', undefined, { agentId, detail: `${facts.tool}:${facts.restarted ? 'restarted' : 'no-window'}` });
 hive.setRoutedObserver((msg, targets) => closingTime.onRouted(msg, targets));
 // A dev build quits instead of reopening, so the dialog must not say "Reopening".
 ipcMain.handle('app:startClosingTime', (_evt, opts?: { relaunch?: boolean }) =>
@@ -7761,6 +7766,8 @@ function bootstrapHiveServices(): void {
     return { count: parsed.paths.length, coming };
   });
   hive.onFoundations((actor, payload) => foundations.handle(actor, payload));
+  // Michael restarts a stuck member when the owner picks "Try <name> again".
+  hive.onRestartRequest((agentId) => hookServer.restartRequested(agentId));
   hive.onMailHold((_actor, release, why) => {
     const r = readRelease(release);
     if (!r) return 'Not released: give "release": {"mailbox": "...", "id": "..."} as the held notice shows.';

@@ -1,6 +1,6 @@
 # Don't Be Michael: features and changes
 
-Everything the app does today, and every release that got it here (0.0.1 to 0.6.4). Part 1 is
+Everything the app does today, and every release that got it here (0.0.1 to 0.6.5). Part 1 is
 written to be lifted onto the GitHub page and the website as it is; Part 2 is the full list, release
 by release.
 
@@ -315,7 +315,8 @@ moving, and brings you only the decisions that need you.
 - A team member stuck on a prompt only a person could answer is restarted by the app, never
   handed to you for a 1:1. If the restart does not take, or it happens again within half an
   hour, Michael moves their work to a teammate and tells you once, and closing time does not wait
-  on them.
+  on them. His card says what the member was trying to do and that the app is at fault, and its
+  Try again restarts them.
 - One team member on the internet: Pete, the Research team member, is the only one who opens web
   pages or searches, in every office. A trust layer checks every message to Pete against the kinds
   of data you keep private and cleans Pete's answers. Pete is off until you turn them on, and sees
@@ -423,15 +424,26 @@ moving, and brings you only the decisions that need you.
   text says to check the picture first. It also lists your office's recent automatic reports, so
   your words can be matched to them.
 - Failures the developers can fix in code are reported automatically: a crash, a team member stuck
-  in a loop, a message that could not be delivered because of a bug. Each report is fixed fields
-  only, with no names, messages or files, and anything you can fix yourself is never sent. Setting
-  DO_NOT_TRACK stops it.
+  in a loop or still stuck on a prompt after a restart, a message that could not be delivered
+  because of a bug. Each report is fixed fields only, with no names, messages or files, and
+  anything you can fix yourself is never sent. Setting DO_NOT_TRACK stops it.
 - Copy on every file that opens in a tab: an email draft or a blog post pastes with its headings,
   bold, lists and links into Gmail, Outlook, Google Docs or WordPress, and as clean words with no
   Markdown marks into a plain box such as LinkedIn. A spreadsheet pastes as real cells, a picture
   as a picture, and a part you select pastes as clean as the whole, in light or dark mode.
 
 ## Part 2: Every change, release by release
+
+### 0.6.5 (2026-12-17)
+- A stuck team member's card says what they were trying to do, in plain words from a fixed list,
+  and that it is the app's fault, not the owner's. It offers Try again, which now really restarts
+  them through Michael's new request to the app, and Leave them for now. If the same thing stops
+  them again, Michael asks once more.
+- A member still stuck after the app's restart is reported automatically, with fixed fields only:
+  what kind of step stopped them and whether the restart ran. One report per incident.
+- A calmer closing time bar: progress is a thin line along the top, the status says which business
+  it is switching to, Cancel is the one outlined button, and tomorrow's first events sit in a quiet
+  line underneath with times that never break across two lines.
 
 ### 0.6.4 (2026-12-17)
 - Today on Needs you: the day from your Google calendars, tomorrow when fewer than 3 meetings or
