@@ -43,6 +43,9 @@ test('rows: cancelled and declined left out; join from Meet, conference, locatio
   assert.equal(google.todayRow({ ...base, status: 'cancelled' }, ME, cal, cfg), null);
   assert.equal(google.todayRow({ ...base, attendees: [{ email: 'me@acme.example', self: true, responseStatus: 'declined' }] }, ME, cal, cfg), null);
   assert.equal(google.todayRow({ ...base, eventType: 'workingLocation' }, ME, cal, cfg), null);
+  // Time blocks never reach the card, even from a read that could not filter by type.
+  assert.equal(google.todayRow({ ...base, eventType: 'outOfOffice' }, ME, cal, cfg), null);
+  assert.equal(google.todayRow({ ...base, eventType: 'focusTime' }, ME, cal, cfg), null);
   const r = google.todayRow({ ...base, hangoutLink: 'https://meet.google.com/abc', attendees: [{ email: 'me@acme.example', self: true }, { email: 'pam@acme.example' }, { email: 'cfo@client.example' }] }, ME, cal, cfg);
   assert.equal(r.title, 'Acme call');
   assert.equal(r.join, 'https://meet.google.com/abc');
@@ -78,7 +81,7 @@ test('reader: pages, repeated eventTypes, cap, one calendar skipped on 403', asy
   assert.equal(res.cutShort, true);
   assert.equal(res.calendarsRead, true);
   const ev = new URL(urls.find((u) => u.includes('/events')));
-  assert.deepEqual(ev.searchParams.getAll('eventTypes'), ['default', 'fromGmail', 'outOfOffice', 'focusTime']);
+  assert.deepEqual(ev.searchParams.getAll('eventTypes'), ['default', 'fromGmail']);
   assert.equal(ev.searchParams.get('singleEvents'), 'true');
 });
 

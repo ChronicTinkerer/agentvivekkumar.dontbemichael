@@ -143,18 +143,17 @@ export function TodayCard({ hidden, mail, holds, locked, onWaiting }: TodayCardP
   const row = (e: TodayEvent, c: Countdown | undefined, key: string) => {
     const title = titleOf(e, t);
     const when = e.allDay ? t('today.allDay') : clockTime(e.start, lng);
-    const muted = e.type === 'outOfOffice' || e.type === 'focusTime';
     const spoken = spokenSoon(c, t);
     const label = t(e.open ? 'today.rowLabel' : 'today.rowLabelPlain', { when, title, soon: spoken ? `, ${spoken}` : '' });
     const join = joinOpen(e, now) ? e.join : undefined;
     const waits = waitingFor(e, mail, holds);
     const timeStyle: CSSProperties = e.allDay
       ? { fontSize: 11, lineHeight: '15px', color: 'var(--cth-ink-3)' }
-      : { fontFamily: 'var(--cth-font-mono)', fontSize: 12, fontWeight: muted ? 400 : 600, color: muted ? 'var(--cth-ink-3)' : 'var(--cth-ink)' };
+      : { fontFamily: 'var(--cth-font-mono)', fontSize: 12, fontWeight: 600, color: 'var(--cth-ink)' };
     const main = (
       <>
         <span style={{ width: 64, flexShrink: 0, ...timeStyle }}>{when}</span>
-        <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13, lineHeight: '18px', color: muted ? 'var(--cth-ink-3)' : 'var(--cth-ink)' }}>{title}</span>
+        <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13, lineHeight: '18px', color: 'var(--cth-ink)' }}>{title}</span>
       </>
     );
     const mainStyle: CSSProperties = { flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 8, minHeight: 28, padding: 0, border: 'none', background: 'transparent', textAlign: 'start', font: 'inherit', color: 'inherit' };

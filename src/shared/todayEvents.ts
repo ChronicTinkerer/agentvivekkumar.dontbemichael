@@ -12,8 +12,10 @@ import { addressesIn } from './mailHolds';
 import { isPublicMailDomain } from './google';
 
 /** The Google event types the card reads (ET1). Work location and birthdays are never asked for. */
-export type TodayEventType = 'default' | 'fromGmail' | 'outOfOffice' | 'focusTime';
-export const TODAY_EVENT_TYPES: readonly TodayEventType[] = ['default', 'fromGmail', 'outOfOffice', 'focusTime'];
+// Meetings and Gmail bookings only. Out of office and focus time are time blocks, not
+// meetings: never requested and never shown (owner 2026-12-17, replacing ET1's muted rows).
+export type TodayEventType = 'default' | 'fromGmail';
+export const TODAY_EVENT_TYPES: readonly TodayEventType[] = ['default', 'fromGmail'];
 
 /** One event as one account's calendar holds it. Plain text only. */
 export interface TodayRow {
@@ -163,7 +165,7 @@ export function dedupeRows(accounts: readonly TodayAccount[]): TodayEvent[] {
 
 // ─── Sections ─────────────────────────────────────────────────────────────────
 
-/** Meetings and bookings count toward the rule of 3; out of office and focus time never do (ET1). */
+/** Meetings and bookings count toward the rule of 3; a row of any other type never does. */
 export const counts = (e: Pick<TodayRow, 'type'>): boolean => e.type === 'default' || e.type === 'fromGmail';
 
 /** Below this many of today's events still to come, tomorrow shows (D2, D2a). */

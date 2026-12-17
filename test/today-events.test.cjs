@@ -47,11 +47,9 @@ test('ended events drop out and stop counting; a busy morning does not hide tomo
   assert.ok(s.tomorrow, 'only 1 left, so tomorrow shows');
 });
 
-test('out of office and focus time show but never count (ET1)', () => {
-  const rows = [row({ type: 'outOfOffice' }), row({ type: 'focusTime' }), row({ type: 'focusTime' }), row()];
-  const s = T.todaySections({ accounts: [acct(rows)] }, NOW);
-  assert.equal(s.today.length, 4);
-  assert.ok(s.tomorrow, '1 counted, so tomorrow shows');
+test('the card asks only for meetings and bookings (owner 2026-12-17)', () => {
+  // Value: protects=out of office and focus time are time blocks, not meetings; fails_when=either type is requested again; why_new=owner dropped ET1's muted rows; seam=shared list; no_claim=Google's filtering
+  assert.deepEqual([...T.TODAY_EVENT_TYPES], ['default', 'fromGmail']);
 });
 
 test('all day events use the exclusive end date and come first', () => {
@@ -133,11 +131,10 @@ test('countdowns: running events say now, the next one says in N (E3)', () => {
   assert.deepEqual(T.countdown(next, next.start - 30_000), { kind: 'min', n: 1 });
 });
 
-test('the chip picks the next meeting or booking, never focus time or all day', () => {
-  const focus = row({ type: 'focusTime', start: at(2026, 12, 16, 13, 30), end: at(2026, 12, 16, 14) });
+test('the chip picks the next meeting or booking, never an all day event', () => {
   const allDay = row({ allDay: true, startDate: '2026-12-16', endDate: '2026-12-17', start: 0, end: 0 });
   const call = row({ title: 'Acme call', start: at(2026, 12, 16, 15), end: at(2026, 12, 16, 16) });
-  const s = T.todaySections({ accounts: [acct([focus, allDay, call])] }, NOW);
+  const s = T.todaySections({ accounts: [acct([allDay, call])] }, NOW);
   assert.equal(T.nextEvent(s.today, NOW).title, 'Acme call');
   assert.equal(T.nextEvent([], NOW), null);
 });
