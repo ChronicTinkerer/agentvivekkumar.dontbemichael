@@ -973,6 +973,10 @@ export class HiveManager {
   /** Michael releases a reply held for a flagged email (shared/mailHolds.ts). */
   private mailHoldHandler: ((actor: string, release: unknown, why: string) => string) | null = null;
   onMailHold(handler: (actor: string, release: unknown, why: string) => string): void { this.mailHoldHandler = handler; }
+  /** Michael's "restart" request: the app restarts a stuck member after the
+   *  owner picked "Try <name> again" (eng review 2026-12-16, D2). */
+  private restartHandler: ((agentId: string) => string) | null = null;
+  onRestartRequest(handler: (agentId: string) => string): void { this.restartHandler = handler; }
   /** The business dictionary's writer (main/ontology.ts): what a member sends
    *  to `ontology`, answered with a reply or nothing (docs/designs/office-ontology.md). */
   private ontologyHandler: ((actor: string, payload: unknown) => string | null) | null = null;
@@ -3473,7 +3477,7 @@ export class HiveManager {
     const to = lowerTo;
     // A reply to the app's own senders is dropped quietly, as for everyone,
     // so a refusal note never starts a loop of answers.
-    if (['scheduler', 'heartbeat', 'mail', 'system', 'foundations', PRIVACY_CHECK_SENDER].includes(to) || to === 'ontology' || to === 'integrations' || to === 'whatsapp' || to === 'mail-hold') {
+    if (['scheduler', 'heartbeat', 'mail', 'system', 'foundations', PRIVACY_CHECK_SENDER].includes(to) || to === 'ontology' || to === 'integrations' || to === 'whatsapp' || to === 'mail-hold' || to === 'restart') {
       this.appendLog({ kind: 'drop', reason: 'reply-to-system-sender', from: RESEARCH_ID, to: logTo, id: logId });
       return 'denied';
     }
@@ -3775,7 +3779,7 @@ export class HiveManager {
     // The scheduler, the heartbeat and the mail and WhatsApp apps send; they don't read. A
     // reply to one is dropped quietly instead of bouncing back to Michael as
     // undeliverable (an approval's "send it now" would otherwise bounce).
-    if (msg.to === 'scheduler' || msg.to === 'heartbeat' || msg.to === 'mail' || msg.to === 'foundations' || msg.to === PRIVACY_CHECK_SENDER || msg.to === 'ontology' || msg.to === 'integrations' || msg.to === 'whatsapp' || msg.to === 'mail-hold') {
+    if (msg.to === 'scheduler' || msg.to === 'heartbeat' || msg.to === 'mail' || msg.to === 'foundations' || msg.to === PRIVACY_CHECK_SENDER || msg.to === 'ontology' || msg.to === 'integrations' || msg.to === 'whatsapp' || msg.to === 'mail-hold' || msg.to === 'restart') {
       this.appendLog({ kind: 'drop', reason: 'reply-to-system-sender', from: msg.from, to: msg.to, id: msg.id });
       return;
     }
@@ -4330,6 +4334,33 @@ export class HiveManager {
               }
               this.appendLog({ kind: 'mail-hold', from: id, id: msg.id });
               this.routeMessage(this.normalize({ to: id, act: 'inform', subject: 'Held email', body: reply }, 'mail-hold'));
+              record(true);
+            }
+            stampSent();
+            archived(join(outbox, '.sent'));
+            routed++;
+            continue;
+          }
+          // A restart of a stuck member (eng review 2026-12-16, D2): only
+          // Michael's counts, and only for a member the app marked stuck; the
+          // app answers him either way. Never mail. A plain reply to `restart`
+          // carries no member and falls through to the quiet drop.
+          const restart = (partial as { restart?: unknown }).restart;
+          if (msg.to === 'restart' && restart !== undefined && this.restartHandler && !research) {
+            if (!journal?.delivered) {
+              let reply: string;
+              try {
+                reply = id !== (reg.godId ?? 'god')
+                  ? 'Only Michael can ask the app to restart a team member. Ask Michael.'
+                  : typeof restart === 'string' && reg.agents[restart.trim()]
+                    ? this.restartHandler(restart.trim())
+                    : 'Not restarted: "restart" must be the id of a team member, like "restart": "nick".';
+              } catch (e) {
+                reply = 'Not restarted: the app hit an error. Try again later.';
+                console.error('[hive] restart', e);
+              }
+              this.appendLog({ kind: 'restart-request', from: id, id: msg.id });
+              this.routeMessage(this.normalize({ to: id, act: 'inform', subject: 'Restart', body: reply }, 'restart'));
               record(true);
             }
             stampSent();

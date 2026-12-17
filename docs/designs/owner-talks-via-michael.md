@@ -72,6 +72,16 @@ help either."
   session. The app restarts them to clear it.", with no coral and the usual button order
   (owner kept Talk 1:1 as the everyday main button). The inbox nudge never types into an open
   prompt, however long it waits (`workerWake.ts`).
+  **Changed (eng review 2026-12-16, owner D1 to D3):** the plain ask now says what the member
+  was trying to do, in words from a fixed list (`shared/stuckCause.ts`: run a command on this
+  computer, save a file, read a file, look something up on the web, use a connected service,
+  answer a question from a connected service, or something the app does not let it do on its
+  own), and that it is a fault in the app, not the owner's to fix. It offers exactly "Try
+  {name} again" and "Leave {name} for now". On Try again Michael writes to `restart` with
+  `"restart": "<member id>"`; the app restarts a member it marked stuck (one restart per raise,
+  `hooks.ts` `restartRequested`), clears the relay's repeat guard so the same stop is raised
+  again, and answers him. A member still stuck after the app's restart is an `agent-stuck`
+  failure report (tool, and restarted or no-window, only), once per episode.
 
 ### 4A. "Message {{godName}} about {{name}}" jumps to Michael (owner choice 2026-09-25)
 
