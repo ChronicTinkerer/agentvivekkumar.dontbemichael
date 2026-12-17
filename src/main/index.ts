@@ -121,7 +121,7 @@ import { MailHoldStore } from './mailHolds';
 import { readRelease } from '../shared/mailHolds';
 import { createMemorySampler } from './memorySampler';
 import { createFailureReporter, FLUSH_MS } from './failureReport';
-import { agoBucket, breakerArm, crashContextFor, EXIT_OTHERS_WINDOW_MS, exitOthers, hiddenFailReason, loopAgentContext, loopAgentDetail, textSizeBucket } from '../shared/failureReport';
+import { agoBucket, breakerArm, crashContextFor, EXIT_OTHERS_WINDOW_MS, exitOthers, hiddenFailContext, hiddenFailReason, loopAgentContext, loopAgentDetail, textSizeBucket } from '../shared/failureReport';
 import { createFailureSender, SEND_EVERY_MS } from './failureSender';
 
 /** The failure reports key (docs/designs/auto-report-failures.md): injected by
@@ -1830,7 +1830,7 @@ const trustLayer = makeTrustLayer({
         hive.appendLog({
           kind: 'trust-check-failed',
           error: r.error ? hiddenFailReason(r) : 'unknown',
-          context: { ...(info?.way ? { way: info.way } : {}), size: textSizeBucket(prompt.length) }
+          context: { ...(info?.way ? { way: info.way } : {}), size: textSizeBucket(prompt.length), ...hiddenFailContext(r) }
         });
       } catch { /* best-effort */ }
     }

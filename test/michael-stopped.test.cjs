@@ -190,6 +190,29 @@ test('#836: a missing command report says which command and how Claude was start
   assert.match(pty, /startedAt: session\.startedAt,\s*launch: session\.launch/, 'the exit handler gets the launch');
 });
 
+test('#837: a failed background call reports how Claude was started and which command was missing', () => {
+  // Value: protects=a background call's command-not-found report can be acted on; fails_when=the runner drops the facts, reads the tail after clearing it, a call site does not log them, or a report drops or leaks them; why_new=#837 (6 background calls ended command-not-found on Windows with no way to say which command); seam=pure helper plus source pins; no_claim=a real Windows launch
+  const F = loadTs('src/shared/failureReport.ts');
+  assert.deepEqual(F.hiddenFailContext({ ok: false, exitContext: { launch: 'cmd', missing: 'node' } }), { launch: 'cmd', missing: 'node' });
+  assert.deepEqual(F.hiddenFailContext({ ok: false, exitContext: { launch: 'exe' } }), { launch: 'exe' });
+  assert.deepEqual(F.hiddenFailContext({ ok: true, exitContext: { launch: 'exe' } }), {}, 'an answer reports nothing');
+  assert.deepEqual(F.hiddenFailContext({ ok: false }), {});
+  assert.deepEqual(F.hiddenFailLog({ ok: false, exitContext: { launch: 'shim' } }), { context: { launch: 'shim' } });
+  assert.deepEqual(F.hiddenFailLog({ ok: false }), {}, 'no empty context on a log line');
+  assert.deepEqual(F.cleanContext('hidden-call-failed', { launch: 'cmd', missing: 'node', uptime: '1-4h' }), { launch: 'cmd', missing: 'node', uptime: '1-4h' });
+  assert.deepEqual(F.cleanContext('hidden-call-failed', { launch: 'C:\\npm\\claude.cmd', missing: 'claude.cmd' }), {}, 'only the closed words');
+  assert.deepEqual(F.cleanContext('trust-check-failed', { way: 'in', size: 'under-2k', launch: 'exe', missing: 'claude' }), { launch: 'exe', missing: 'claude', size: 'under-2k', way: 'in' });
+  const runner = read('src/main/hiddenClaude.ts');
+  assert.match(runner, /if \(!r\.ok\) \{\s*const missing = r\.exitCause === 'command-not-found' \? missingCommand\(tail\) : null;\s*r = \{ \.\.\.r, exitContext: \{ launch, \.\.\.\(missing \? \{ missing \} : \{\}\) \} \};\s*\}\s*tail = '';/, 'read before the tail is cleared');
+  const sites = {
+    'src/main/fileFitCheck.ts': 1, 'src/main/hireCheck.ts': 1, 'src/main/runCompare.ts': 1, 'src/main/standingCheck.ts': 1, 'src/main/workStyleConvert.ts': 3
+  };
+  for (const [file, n] of Object.entries(sites)) {
+    assert.equal((read(file).match(/\.\.\.hiddenFailLog\(result\) \}\);/g) ?? []).length, n, file);
+  }
+  assert.match(read('src/main/index.ts'), /size: textSizeBucket\(prompt\.length\), \.\.\.hiddenFailContext\(r\) \}/, 'the trust check too');
+});
+
 test('#836: a member or Michael whose Claude Code could not start gets a card that offers the Claude Code check', () => {
   // Value: protects=the owner can act when Claude Code is missing; fails_when=the card shows only Start again, a member's missing command shows nothing, the check is not offered, or the words carry a dash; why_new=#836; seam=source pins (no render harness for the card); no_claim=layout
   const card = read('src/renderer/src/components/MichaelStopped.tsx');

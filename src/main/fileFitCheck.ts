@@ -9,7 +9,7 @@
 import { randomBytes } from 'node:crypto';
 import { runHiddenModel, type HiddenModelEngine } from './hiddenModel';
 import { fileFitPrompt, parseFileFit, type FoundationId } from '../shared/foundations';
-import { hiddenFailReason } from '../shared/failureReport';
+import { hiddenFailLog, hiddenFailReason } from '../shared/failureReport';
 
 const MODEL = 'claude-haiku-4-5';
 const TIMEOUT_MS = 60_000;
@@ -44,7 +44,7 @@ export function fileFitCheck(deps: { cwd: () => string; command: () => string; m
       });
       if (f.picture && result.error === 'engine unavailable') return { engine: true };
       const verdict = result.ok && result.text ? parseFileFit(result.text) : null;
-      if (!verdict) deps.log?.({ kind: 'foundation-file-check-unread', question: f.id, reason: result.ok ? 'unreadable' : hiddenFailReason(result) });
+      if (!verdict) deps.log?.({ kind: 'foundation-file-check-unread', question: f.id, reason: result.ok ? 'unreadable' : hiddenFailReason(result), ...hiddenFailLog(result) });
       return verdict;
     } catch (e) {
       deps.log?.({ kind: 'foundation-file-check-unread', question: f.id, reason: String(e).slice(0, 200) });

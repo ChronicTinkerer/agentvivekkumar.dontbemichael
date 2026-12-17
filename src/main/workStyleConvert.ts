@@ -26,7 +26,7 @@ import {
   type ReviseProgress,
   type WorkStyleContext
 } from '../shared/workStyleText';
-import { hiddenFailReason } from '../shared/failureReport';
+import { hiddenFailLog, hiddenFailReason } from '../shared/failureReport';
 
 /** Reading instructions back is a summary: Haiku. Writing them is the part the
  *  team member lives by: Sonnet. */
@@ -118,7 +118,7 @@ export async function convertWorkStyle(req: ConvertRequest, deps: ConvertDeps): 
       text = at >= 0 ? text.slice(at).trim() : '';
     }
     if (text) return { text, source: 'ai' };
-    deps.log?.({ kind: 'work-style-fallback', to: req.to, reason: result.ok ? 'empty' : hiddenFailReason(result) });
+    deps.log?.({ kind: 'work-style-fallback', to: req.to, reason: result.ok ? 'empty' : hiddenFailReason(result), ...hiddenFailLog(result) });
   } catch (e) {
     deps.log?.({ kind: 'work-style-fallback', to: req.to, reason: String(e).slice(0, 200) });
   }
@@ -300,7 +300,7 @@ export async function reviseWorkStyle(
     if (answer?.kind === 'ok') return withHandoffLines(answer, req, bound, deps.log);
     if (answer) return answer;
     // Which check failed, as a fixed word the failure report can carry (issue 676).
-    deps.log?.({ kind: 'work-style-revise-failed', ...reviseLogReason(result, read && 'fail' in read ? read.fail : undefined) });
+    deps.log?.({ kind: 'work-style-revise-failed', ...reviseLogReason(result, read && 'fail' in read ? read.fail : undefined), ...hiddenFailLog(result) });
     return { kind: 'error', reason: reviseFailure(result, deps.engine) };
   } catch (e) {
     deps.log?.({ kind: 'work-style-revise-failed', reason: REVISE_THREW, error: String(e).slice(0, 200) });
@@ -391,7 +391,7 @@ export async function checkFocusArea(req: FocusCheckRequest, deps: ConvertDeps):
     });
     const verdict = result.ok && result.text ? parseFocusCheck(result.text) : null;
     if (verdict) return verdict.ok ? { checked: true } : { checked: true, conflict: verdict.conflict };
-    deps.log?.({ kind: 'focus-check-skipped', reason: result.ok ? 'unreadable' : hiddenFailReason(result) });
+    deps.log?.({ kind: 'focus-check-skipped', reason: result.ok ? 'unreadable' : hiddenFailReason(result), ...hiddenFailLog(result) });
   } catch (e) {
     deps.log?.({ kind: 'focus-check-skipped', reason: String(e).slice(0, 200) });
   }

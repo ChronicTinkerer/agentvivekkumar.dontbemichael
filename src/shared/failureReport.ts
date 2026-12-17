@@ -151,6 +151,21 @@ const TIMED_OUT_OWNERS = new Set(['rate-limited', 'signed-out']);
 /** The reason a background check caller logs for a failed call: its error,
  *  and for a timeout what the screen showed, when it named something (issue
  *  803). Every other error is logged exactly as before. */
+/** A failed background call's closed context for its log line (issue 837):
+ *  how Claude was started and, for a missing command, which one. Spread into
+ *  the log event; cleanContext keeps only the closed words. */
+export function hiddenFailContext(result: { ok: boolean; exitContext?: { launch?: string; missing?: string } }): Record<string, string> {
+  if (result.ok || !result.exitContext) return {};
+  const { launch, missing } = result.exitContext;
+  return { ...(launch ? { launch } : {}), ...(missing ? { missing } : {}) };
+}
+
+/** The same as log fields: `context` only when there is something to say. */
+export function hiddenFailLog(result: { ok: boolean; exitContext?: { launch?: string; missing?: string } }): { context?: Record<string, string> } {
+  const context = hiddenFailContext(result);
+  return Object.keys(context).length ? { context } : {};
+}
+
 export function hiddenFailReason(result: { ok: boolean; error?: string; exitCause?: string }): string {
   const error = result.error ?? 'failed';
   return (error === TIMED_OUT || error === NOT_TAKEN) && result.exitCause && result.exitCause !== 'other' ? `${error}: ${result.exitCause}` : error;
@@ -478,7 +493,9 @@ const CONTEXT: Partial<Record<FailureKind, Readonly<Record<string, (v: string) =
   'research-inbox': { why: oneOf('unreadable', 'not-json', 'not-stamped') },
   // A trust check that failed: a message to Research (in) or Research's own
   // (out), and how much text it read (issue 808).
-  'trust-check-failed': { way: oneOf('in', 'out'), size: oneOf(...TEXT_SIZE) },
+  'trust-check-failed': { way: oneOf('in', 'out'), size: oneOf(...TEXT_SIZE), launch: oneOf(...EXIT_LAUNCH), missing: oneOf(...EXIT_MISSING) },
+  // How Claude was started and which command was missing (issue 837).
+  'hidden-call-failed': { launch: oneOf(...EXIT_LAUNCH), missing: oneOf(...EXIT_MISSING) },
   'main-uncaught': crashContext,
   'main-rejection': crashContext,
   // The component the screen crashed in (componentFromStack).

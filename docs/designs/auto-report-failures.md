@@ -353,7 +353,9 @@ because a Research stop in the app's first minute could not be placed (issue
 `direct`, `unresolved`, `script`), and for a `command-not-found` exit `missing`,
 which command the shell named (`claude`, `node`, `other`), because a Windows
 member's "is not recognized" could not say Claude from Node (issue 836).
-`research-inbox` adds `why` (`unreadable`, `not-json`, `not-stamped`),
+`hidden-call-failed` and `trust-check-failed` carry the same `launch` (`exe`,
+`cmd`, `direct`, `unresolved`) and `missing`, for the same reason from a
+background check (issue 837). `research-inbox` adds `why` (`unreadable`, `not-json`, `not-stamped`),
 which check the swept file failed, so a delivery a Windows scan held for a
 moment is told from a direct write (issue 807). `trust-check-failed` adds
 `way` (`in` for a message to Research, `out` for Research's own) and `size`,

@@ -12,7 +12,7 @@ Don't Be Michael keeps its own version line, starting at 0.0.1.
 - **Refresh your calendar on the Today card.** A Refresh button reads every signed in calendar now, and its tooltip says when it last read. A line that could not be read offers Try again, and says so at once after you press. Opening Needs you or coming back to the app reads anything over a minute old, and closing time reads tomorrow fresh as you leave.
 
 ### Changed
-- **When Claude Code can't start on this computer, the office says so.** If Michael or a team member stops because Claude Code could not be started (it may be updating, or it was moved or removed), their card says that in plain words and offers Check Claude Code, which finds, installs or fixes it. A failure report for it now also says whether Claude or the Node it needs was missing, and how the app started it, in fixed words only.
+- **When Claude Code can't start on this computer, the office says so.** If Michael or a team member stops because Claude Code could not be started (it may be updating, or it was moved or removed), their card says that in plain words and offers Check Claude Code, which finds, installs or fixes it. A failure report for it, from a team member or a background check, now also says whether Claude or the Node it needs was missing, and how the app started it, in fixed words only.
 - **The Today card shows only meetings and bookings.** Out of office and focus time are time blocks, not meetings, so they no longer appear on the card, in the next event chip or on the closing time bar.
 
 ### Fixed
