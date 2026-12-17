@@ -43,8 +43,8 @@ runs on your computer.
 > brings you only the calls that need you.
 
 > [!TIP]
-> **New in 0.6.4: your day on Needs you.** With Google Calendar signed in, the Today card shows
-> the rest of your day, tomorrow when it thins out, and Join for the next call. Linux ships too.
+> **New in 0.6.5: a stuck team member's card you can act on.** It says what they were trying to
+> do and that it is the app's fault, and Try again really restarts them.
 
 ## Contents
 

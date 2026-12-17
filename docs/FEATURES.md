@@ -1,6 +1,6 @@
 # Don't Be Michael: features and changes
 
-Everything the app does today, and every release that got it here (0.0.1 to 0.6.4). Part 1 is
+Everything the app does today, and every release that got it here (0.0.1 to 0.6.5). Part 1 is
 written to be lifted onto the GitHub page and the website as it is; Part 2 is the full list, release
 by release.
 
@@ -433,6 +433,17 @@ moving, and brings you only the decisions that need you.
   as a picture, and a part you select pastes as clean as the whole, in light or dark mode.
 
 ## Part 2: Every change, release by release
+
+### 0.6.5 (2026-12-17)
+- A stuck team member's card says what they were trying to do, in plain words from a fixed list,
+  and that it is the app's fault, not the owner's. It offers Try again, which now really restarts
+  them through Michael's new request to the app, and Leave them for now. If the same thing stops
+  them again, Michael asks once more.
+- A member still stuck after the app's restart is reported automatically, with fixed fields only:
+  what kind of step stopped them and whether the restart ran. One report per incident.
+- A calmer closing time bar: progress is a thin line along the top, the status says which business
+  it is switching to, Cancel is the one outlined button, and tomorrow's first events sit in a quiet
+  line underneath with times that never break across two lines.
 
 ### 0.6.4 (2026-12-17)
 - Today on Needs you: the day from your Google calendars, tomorrow when fewer than 3 meetings or

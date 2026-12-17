@@ -1,4 +1,4 @@
-- **Today on Needs you: your day from Google Calendar.**
-- Tomorrow shows when your day thins out, with Join for the next call.
-- A next event chip, and tomorrow's first events at closing time.
-- Linux ships: a .deb for Ubuntu and Debian, and an AppImage.
+- **A stuck team member's card says what happened, and Try again restarts them.**
+- The card says it is the app's fault, never something you did.
+- A calmer closing time bar, with tomorrow's first events underneath.
+- A member still stuck after a restart is reported automatically.

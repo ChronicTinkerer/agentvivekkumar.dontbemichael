@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format is based on
 
 Don't Be Michael keeps its own version line, starting at 0.0.1.
 
-## [Unreleased]
+## [0.6.5] (2026-12-17)
 
 ### Changed
 - **A stuck team member's card tells you what happened and what you can do.** It says what the member was trying to do, such as run a command on this computer or sign in to a connected service, and that this is a fault in the app, not something you did. It offers two choices: Try again, which now really restarts the member, and Leave them for now. If the same thing stops them again, Michael tells you once more.
