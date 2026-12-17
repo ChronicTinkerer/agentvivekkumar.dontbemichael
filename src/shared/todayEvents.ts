@@ -175,6 +175,15 @@ function everyCovers(accounts: readonly TodayAccount[], from: number, to: number
 }
 
 /** The card's lists at `now`. */
+/** The Today card has events to show: what is left of today, or tomorrow's
+ *  once it shows (owner, 2026-12-16: Needs you opens with them, and the quiet
+ *  pill opens them). Not while reading, and not for failures alone. */
+export function todayHasEvents(view: TodayView | null, now: number): boolean {
+  if (!view) return false;
+  const s = todaySections(view, now);
+  return s.state === 'ready' && (s.today.length > 0 || (s.tomorrow?.length ?? 0) > 0);
+}
+
 export function todaySections(view: TodayView, now: number): TodaySections {
   const accounts = view.accounts;
   const failures = accounts.filter((a) => a.failure).map((a) => ({ accountId: a.accountId, email: a.email, signIn: !!a.failure?.signIn }));

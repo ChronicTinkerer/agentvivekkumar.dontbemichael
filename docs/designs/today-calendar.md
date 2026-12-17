@@ -1282,6 +1282,20 @@ Effort assumption: features ~30x human to CC.
 ### Unresolved Decisions
 None.
 
+## After build: Needs you opens with the day's events (owner, 2026-12-16)
+
+Seen in the live office at 8 pm: nothing waited, so the quiet pill was a plain label and the
+column could not be opened, and no event was left today, so the chip was hidden. Tomorrow's
+meetings were on the card with no way to see them. Owner: "tomorrow have meetings so it should
+show the needs you opened with those".
+
+- When the Today card has events (rest of today, or tomorrow once it shows), Needs you opens at
+  launch and when they first appear. Once per change: a column the owner closes stays closed.
+- While it shows events, a click outside no longer closes the All clear column (D4 of
+  needs-you-empty-state.md no longer applies then); Esc and minimize still do.
+- "Nothing needs you" stays grey but becomes a button that opens the column on the Today card.
+- Behavior change: the All clear close rule (owner, 2026-10-03) now waits while Today shows events.
+
 ## GSTACK REVIEW REPORT
 
 | Review | Trigger | Why | Runs | Status | Findings |

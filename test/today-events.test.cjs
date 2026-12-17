@@ -205,3 +205,18 @@ test('fold and slot rules (P1, owner rule 2026-12-01)', () => {
   assert.equal(T.todayCardSlot(1, true), 'top');
   assert.equal(T.todayCardSlot(0, false), 'top');
 });
+
+test('todayHasEvents: rest of today or tomorrow once shown; never while reading or on failures alone', () => {
+  const evening = at(2026, 12, 16, 20, 15);
+  const tomorrowMeeting = row({ eventId: 't1', start: at(2026, 12, 17, 9), end: at(2026, 12, 17, 10) });
+  // 8 pm, nothing left today, a meeting tomorrow: Needs you opens with it.
+  assert.equal(T.todayHasEvents({ accounts: [acct([tomorrowMeeting])] }, evening), true);
+  // Nothing left today and nothing tomorrow.
+  assert.equal(T.todayHasEvents({ accounts: [acct([])] }, evening), false);
+  // A meeting still to come today.
+  assert.equal(T.todayHasEvents({ accounts: [acct([row({ start: at(2026, 12, 16, 15), end: at(2026, 12, 16, 16) })])] }, NOW), true);
+  // Not read yet, failures alone, no view.
+  assert.equal(T.todayHasEvents({ accounts: [{ accountId: 'g1', email: 'me@acme.example', rows: [] }] }, evening), false);
+  assert.equal(T.todayHasEvents({ accounts: [acct([], { covered: undefined, failure: { signIn: true } })] }, evening), false);
+  assert.equal(T.todayHasEvents(null, evening), false);
+});

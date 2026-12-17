@@ -437,6 +437,8 @@ moving, and brings you only the decisions that need you.
   bookings are left, a countdown and Join for the next call, a click to the event in Google, and
   "N waiting on you" for cards about its guests. A next event chip in the bottom bar, and tomorrow's
   first three on the closing bar. Read about every 15 minutes, kept in memory only, never counted.
+- Needs you opens by itself when the Today card has events, tomorrow's meetings included, and
+  stays open on a click outside while they show; "Nothing needs you" opens it on the card.
 
 ### 0.6.3 (2026-12-16)
 - Michael's roster says a member has gone quiet, not busy, when it sits idle 20 minutes with mail
