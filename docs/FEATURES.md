@@ -268,8 +268,11 @@ moving, and brings you only the decisions that need you.
   Zoom, Teams, Webex or GoTo link from 10 minutes before, a click opens the event in Google, and
   "2 waiting on you" opens the cards about its guests. The card shows 3 events, today's then
   tomorrow's, with the rest behind "N more", and no card when there is nothing to show; a chip in
-  the bottom bar shows the next event; closing time lists tomorrow's first three. Read on
-  your computer about every 15 minutes, never stored, never counted in Needs you.
+  the bottom bar shows the next event; closing time lists tomorrow's first three, read fresh as you
+  leave. Refresh on the card reads every calendar now (its tooltip says when it last read), Try
+  again sits on a line that could not be read, and opening Needs you or coming back to the app reads
+  a copy over a minute old. Otherwise read on your computer about every 15 minutes, never stored,
+  never counted in Needs you.
 - Calendar guests outside the business follow the member's email Sending choice, since guests see
   an event's title, place and notes. Can send invites them as asked. Send on approval makes the
   event without them and holds the invite for you on Needs you; Draft only, or no email,

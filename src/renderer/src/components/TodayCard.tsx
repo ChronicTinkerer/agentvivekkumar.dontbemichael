@@ -2,6 +2,7 @@
  * The owner's day on Needs you, the next event chip in the bottom bar, and
  * tomorrow's first events on the closing bar (docs/designs/today-calendar.md;
  * look 5A, chip P2, first read 2A, keyboard 6A; 3 events then "N more", owner 2026-12-16).
+ * Refresh and Try again: docs/designs/today-calendar-refresh.md (D1, E1, E2, DR1 to DR3).
  *
  * Never counted in Needs you: the card only shows the day. Event text is plain
  * text from Google, never markdown or HTML.
@@ -11,12 +12,12 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
   countdowns, dayStart, todayFold, TODAY_SHOWN, joinOpen, nextEvent, todaySections, waitingFor, countdown,
-  type Countdown, type TodayEvent, type WaitingHold, type WaitingMail
+  refreshAge, todayCardShows, type Countdown, type RefreshAge, type TodayEvent, type WaitingHold, type WaitingMail
 } from '@shared/todayEvents';
 import { parsePlace } from '@shared/settingsPlaces';
 import { openPlace } from '@/markdown/PlaceChip';
 import { useStore } from '@/store/store';
-import { refreshToday, useToday } from '@/shell/useToday';
+import { pressToday, refreshToday, useToday } from '@/shell/useToday';
 import { InfoTip } from './InfoTip';
 import { hint, partLabel } from './fieldText';
 import { clockParts } from '@shared/clockParts';
@@ -52,6 +53,29 @@ const linkBtn: CSSProperties = {
   border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', font: 'inherit',
   fontSize: 11, lineHeight: '15px', fontWeight: 600, color: 'var(--cth-indigo-text)', textDecoration: 'none'
 };
+/** The Needs you column root, where focus goes when a press hides the card (eng outside voice 8). */
+export const NEEDS_YOU_COLUMN_ID = 'cth-needs-you-column';
+const REFRESH_ID = 'cth-today-refresh';
+
+function ageLabel(a: RefreshAge | null, t: TFunction): string {
+  if (!a) return t('today.refresh');
+  if (a.kind === 'now') return t('today.refreshAgeNow');
+  return a.kind === 'min' ? t('today.refreshAgeMin', { count: a.n }) : t('today.refreshAgeHour', { count: a.n });
+}
+
+/** The Refresh button and Try again. After the press, focus goes where the
+ *  owner can still act: the Needs you column when the card is gone, the
+ *  Refresh button when the pressed Try again line is gone (OV3). */
+async function pressAndFocus(from: 'refresh' | 'retry', accountId?: string): Promise<void> {
+  await pressToday();
+  const snap = useToday.peek();
+  const cardShows = todayCardShows(snap.view, Date.now());
+  if (!cardShows) { document.getElementById(NEEDS_YOU_COLUMN_ID)?.focus(); return; }
+  if (from === 'retry' && accountId && !document.querySelector(`[data-today-retry="${CSS.escape(accountId)}"]`)) {
+    document.getElementById(REFRESH_ID)?.focus();
+  }
+}
+
 const quiet: CSSProperties = { fontSize: 12, lineHeight: '16.5px', color: 'var(--cth-ink-3)', padding: '4px 0' };
 
 export interface TodayCardProps {
@@ -69,8 +93,9 @@ export interface TodayCardProps {
 export function TodayCard({ hidden, mail, holds, locked, onWaiting }: TodayCardProps) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
-  const { view, now } = useToday();
+  const { view, now, pressing } = useToday();
   const [expanded, setExpanded] = useState(false);
+  const [hover, setHover] = useState(false);
   useEffect(() => { if (hidden) setExpanded(false); }, [hidden]);
   const s = useMemo(() => (view ? todaySections(view, now) : null), [view, now]);
   const soon = useMemo(() => (s ? countdowns(s.today, now) : new Map<number, Countdown>()), [s, now]);
@@ -86,7 +111,31 @@ export function TodayCard({ hidden, mail, holds, locked, onWaiting }: TodayCardP
       <ClockIcon />
       <span style={{ fontSize: 13, lineHeight: '18px', fontWeight: 600 }}>{t('today.title')}</span>
       <span style={{ fontSize: 11, lineHeight: '15px', color: 'var(--cth-ink-3)' }}>{dayLabel(now, lng)}</span>
-      <span style={{ marginInlineStart: 'auto', display: 'inline-flex' }}><InfoTip text={t('today.info')} align="end" /></span>
+      <span style={{ marginInlineStart: 'auto', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+        {(() => {
+          // DR1: while a press reads the icon dims and presses are ignored; never
+          // the disabled attribute, so keyboard focus stays (DR3: -5 px keeps the row 18 px).
+          const label = pressing ? t('today.refreshing') : ageLabel(refreshAge(view, now), t);
+          return (
+            <button
+              type="button" id={REFRESH_ID} title={label} aria-label={label}
+              aria-disabled={pressing ? 'true' : undefined} aria-busy={pressing ? 'true' : undefined}
+              onClick={() => { if (!pressing) void pressAndFocus('refresh'); }}
+              onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+              className="cth-today-refresh"
+              style={{
+                width: 28, height: 28, marginBlock: -5, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                border: 'none', borderRadius: 'var(--cth-r-sm)', padding: 0,
+                background: hover && !pressing ? 'var(--cth-card-2)' : 'transparent',
+                color: pressing ? 'var(--cth-ink-4)' : 'var(--cth-ink-3)', cursor: pressing ? 'default' : 'pointer'
+              }}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" /></svg>
+            </button>
+          );
+        })()}
+        <InfoTip text={t('today.info')} align="end" />
+      </span>
     </div>
   );
 
@@ -167,6 +216,13 @@ export function TodayCard({ hidden, mail, holds, locked, onWaiting }: TodayCardP
             <button type="button" onClick={() => { const p = parsePlace('dbm:settings/connections/google'); if (p) openPlace(p); }}
               style={{ ...linkBtn, marginInlineStart: 'auto', whiteSpace: 'nowrap' }}>{t('today.signIn')}</button>
           )}
+          {f.retry && !f.signIn && (
+            // E1: only a connected account whose read failed; the same read as Refresh (R2: dims as it does).
+            <button type="button" data-today-retry={f.accountId}
+              aria-disabled={pressing ? 'true' : undefined} aria-busy={pressing ? 'true' : undefined}
+              onClick={() => { if (!pressing) void pressAndFocus('retry', f.accountId); }}
+              style={{ ...linkBtn, marginInlineStart: 'auto', whiteSpace: 'nowrap', color: pressing ? 'var(--cth-ink-4)' : linkBtn.color, cursor: pressing ? 'default' : 'pointer' }}>{t('today.tryAgain')}</button>
+          )}
         </div>
       ))}
     </section>
@@ -219,8 +275,8 @@ export function ClosingTomorrow() {
   const { t, i18n } = useTranslation();
   const { view } = useToday();
   const [at] = useState(() => Date.now());
-  // A stale copy reads again here, with 5 seconds to land; closing never waits on it.
-  useEffect(() => { void refreshToday({ wait: true, waitMs: 5_000 }); }, []);
+  // A fresh read each time closing shows (E3), with 5 seconds to land; closing never waits on it.
+  useEffect(() => { void refreshToday({ maxAgeMs: 0, wait: true, waitMs: 5_000 }); }, []);
   const s = useMemo(() => (view ? todaySections(view, at) : null), [view, at]);
   if (!s || s.state !== 'ready') return null;
   // Tomorrow's first events whatever today holds: the owner is leaving.
@@ -251,4 +307,13 @@ export function ClosingTomorrow() {
       ))}
     </div>
   );
+}
+
+/** The column's spoken answer to a press (DR2, R1): mounted with the column,
+ *  never in the card, which renders nothing once a press leaves it empty. */
+export function TodayPressStatus() {
+  const { t } = useTranslation();
+  const { pressResult } = useToday();
+  const text = pressResult === 'done' ? t('today.refreshDone') : pressResult === 'failed' ? t('today.refreshFailed') : '';
+  return <div role="status" className="cth-sr-only" data-today-press-status="">{text}</div>;
 }

@@ -9,6 +9,7 @@ const loadTs = require('./load-ts.cjs');
 const google = loadTs('src/main/google.ts');
 const { GoogleAuthError } = loadTs('src/main/googleAuth.ts');
 const { TodayCalendar, TODAY_STALE_MS, TODAY_RETRY_MS } = loadTs('src/main/todayCalendar.ts');
+const { TODAY_LOOK_AGE_MS } = loadTs('src/shared/todayEvents.ts');
 
 const at = (y, m, d, h = 0, min = 0) => new Date(y, m - 1, d, h, min).getTime();
 const NOW = at(2026, 12, 16, 13);
@@ -160,7 +161,7 @@ test('copy: network failures stay quiet once, retry after a minute, keep the las
   assert.equal(h.reads.length, 2, 'no retry before a minute');
   h.tick(1);
   v = await h.cal.get({ wait: true });
-  assert.deepEqual(v.accounts[0].failure, { signIn: false }, 'two in a row: the line shows');
+  assert.deepEqual(v.accounts[0].failure, { signIn: false, retry: true }, 'two in a row: the line shows');
   assert.ok(h.lines.includes('today: read failed (network)'));
   fail = false;
   h.tick(TODAY_RETRY_MS);
@@ -171,7 +172,7 @@ test('copy: network failures stay quiet once, retry after a minute, keep the las
 test('copy: an other failure shows at once and waits 15 minutes', async () => {
   const h = harness({ list: [ME] }, async () => ({ ok: false, kind: 'other', signIn: false }));
   const v = await h.cal.get({ wait: true });
-  assert.deepEqual(v.accounts[0].failure, { signIn: false });
+  assert.deepEqual(v.accounts[0].failure, { signIn: false, retry: true });
   h.tick(TODAY_RETRY_MS);
   await h.cal.get(); await h.cal.settle();
   assert.equal(h.reads.length, 1);
@@ -244,7 +245,7 @@ test('copy: a read past the deadline counts as a network failure', async () => {
   now += TODAY_RETRY_MS;
   await cal.get({ wait: true, waitMs: 100 });
   await cal.settle();
-  assert.deepEqual(cal.view().accounts[0].failure, { signIn: false });
+  assert.deepEqual(cal.view().accounts[0].failure, { signIn: false, retry: true });
 });
 
 test('copy: a read that answers after its deadline never lands over a newer one', async () => {
@@ -273,4 +274,129 @@ test('copy: a read that answers after its deadline never lands over a newer one'
   first({ ok: true, rows: [row('old')], cutShort: false, calendars: [{ id: 'primary', primary: true }], calendarsRead: true });
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(cal.view().accounts[0].rows.map((r) => r.title), ['new'], 'the late answer does not land');
+});
+
+// ─── Manual refresh (docs/designs/today-calendar-refresh.md) ─────────────────
+
+const flush = () => new Promise((r) => setImmediate(r));
+
+test('refresh: maxAgeMs 0 reads a fresh copy and its calendar list; the look age reads only an older one', async () => {
+  // Value: protects=a press always reads now, opening reads past a minute (D1); fails_when=maxAgeMs is not threaded to the due check; why_new=no forced read existed; seam=stubbed reader; no_claim=Google acceptance
+  const accounts = { list: [ME] };
+  const h = harness(accounts, okRows([evRow]));
+  await h.cal.get({ wait: true });
+  h.tick(30_000);
+  await h.cal.get({ maxAgeMs: TODAY_LOOK_AGE_MS }); await h.cal.settle();
+  assert.equal(h.reads.length, 1, 'a 30 second old copy is fresh enough on open');
+  h.tick(90_000);
+  await h.cal.get({ maxAgeMs: TODAY_LOOK_AGE_MS }); await h.cal.settle();
+  assert.equal(h.reads.length, 2, 'a 2 minute old copy is read on open');
+  assert.equal(h.reads[1].readCalendars, false, 'opening keeps the hourly calendar list');
+  await h.cal.get({ maxAgeMs: 0, asked: true }); await h.cal.settle();
+  assert.equal(h.reads.length, 3, 'a press reads a copy read a moment ago');
+  assert.equal(h.reads[2].readCalendars, true, 'a press reads the calendar list too');
+  const v = h.cal.view();
+  assert.equal(v.accounts[0].readAt, h.at());
+  assert.equal(v.reading, false);
+});
+
+test('refresh: a press during a read queues one asked follow up, and a waiting press gets its result', async () => {
+  // Value: protects=presses coalesce and the waiter sees the forced read (D1); fails_when=follow up options are not merged or the waiter returns early; why_new=the existing follow up test covers plain asks only; seam=stubbed reader; no_claim=none beyond protects
+  const accounts = { list: [ME] };
+  let release;
+  let n = 0;
+  const h = harness(accounts, async () => {
+    n += 1;
+    if (n === 1) await new Promise((r) => { release = r; });
+    return { ok: true, rows: n === 1 ? [] : [evRow], cutShort: false, calendars: [{ id: 'primary', primary: true }], calendarsRead: true };
+  });
+  void h.cal.get();
+  await flush();
+  assert.equal(h.cal.view().reading, true);
+  const pressed = h.cal.get({ maxAgeMs: 0, asked: true, wait: true, waitMs: 5_000 });
+  void h.cal.get({ maxAgeMs: 0, asked: true });
+  void h.cal.get({ maxAgeMs: 0, asked: true });
+  release();
+  const v = await pressed;
+  assert.equal(h.reads.length, 2, 'many presses during one read make one follow up');
+  assert.equal(v.accounts[0].rows.length, 1, 'the waiting press sees the follow up result');
+  assert.equal(v.reading, false);
+});
+
+test('refresh: an asked network failure shows at once; a tick failure stays quiet once (D6)', async () => {
+  // Value: protects=a press gets its failure line at once while ticks keep the quiet rule; fails_when=asked failures keep two in a row, or ticks lose it; why_new=only tick failures were tested; seam=stubbed reader; no_claim=real network errors
+  const down = async () => ({ ok: false, kind: 'network', signIn: false });
+  const tick = harness({ list: [ME] }, down);
+  const v1 = await tick.cal.get({ wait: true });
+  assert.equal(v1.accounts[0].failure, undefined, 'a tick failure is quiet once');
+  const press = harness({ list: [ME] }, down);
+  const v2 = await press.cal.get({ maxAgeMs: 0, asked: true, wait: true });
+  assert.deepEqual(v2.accounts[0].failure, { signIn: false, retry: true }, 'a pressed failure shows with Try again');
+});
+
+test('refresh: open reads keep the 15 minute wait for an other failure; a press skips it', async () => {
+  // Value: protects=a lasting failure is not re-read every minute on open or return (OV7); fails_when=every maxAgeMs skips the retry wait; why_new=new freshness option; seam=stubbed reader; no_claim=none beyond protects
+  const h = harness({ list: [ME] }, async () => ({ ok: false, kind: 'other', signIn: false }));
+  await h.cal.get({ wait: true });
+  h.tick(2 * 60_000);
+  await h.cal.get({ maxAgeMs: TODAY_LOOK_AGE_MS }); await h.cal.settle();
+  assert.equal(h.reads.length, 1);
+  await h.cal.get({ maxAgeMs: 0, asked: true }); await h.cal.settle();
+  assert.equal(h.reads.length, 2);
+});
+
+test('refresh: a press with only a needs attention account reads nothing and is not reading', async () => {
+  // Value: protects=the Refresh button never sticks on Reading (eng A1); fails_when=reading stays true or a read is started for a needs attention account; why_new=no press existed; seam=none; no_claim=renderer timing
+  const h = harness({ list: [acct('g1', 'me@acme.example', { status: 'needs-attention', statusReason: 'Google no longer accepts this sign in.' })] }, okRows());
+  const v = await h.cal.get({ maxAgeMs: 0, asked: true, wait: true });
+  assert.equal(h.reads.length, 0);
+  assert.equal(v.reading, false);
+  assert.deepEqual(v.accounts[0].failure, { signIn: true });
+});
+
+test('refresh: a press whose follow up reads nothing leaves no ask behind for the next tick', async () => {
+  // Value: protects=a press's options never reach a later tick (OV6: quiet rule, hourly list); fails_when=follow up options are cleared only when a read starts; why_new=new follow up options; seam=stubbed reader; no_claim=none beyond protects
+  const accounts = { list: [ME] };
+  let release;
+  let n = 0;
+  const h = harness(accounts, async () => {
+    n += 1;
+    if (n === 1) await new Promise((r) => { release = r; });
+    if (n === 1) return okRows([evRow])();
+    return { ok: false, kind: 'network', signIn: false };
+  });
+  void h.cal.get();
+  await flush();
+  void h.cal.get({ maxAgeMs: 0, asked: true });
+  accounts.list = [];
+  release();
+  await h.cal.settle();
+  assert.equal(h.reads.length, 1, 'the follow up found nothing to read');
+  accounts.list = [ME];
+  h.tick(TODAY_STALE_MS);
+  await h.cal.get({ wait: true });
+  assert.equal(h.reads.length, 2);
+  assert.equal(h.reads[1].readCalendars, true, 'a new copy reads its list anyway');
+  assert.equal(h.cal.view().accounts[0].failure, undefined, 'the tick failure stays quiet once');
+});
+
+test('refresh: a slow but working account lands its list with no failure line (O1)', async () => {
+  // Value: protects=a press waits for the real answer, no shorter cut off (O1); fails_when=an asked deadline shorter than the read returns; why_new=deadline tests cover the tick only; seam=deadlineMs; no_claim=real network timing
+  let now = NOW;
+  let release;
+  const cal = new TodayCalendar({
+    accounts: () => [ME],
+    read: () => new Promise((r) => { release = () => r({ ok: true, rows: [evRow], cutShort: false, calendars: [{ id: 'primary', primary: true }], calendarsRead: true }); }),
+    signInHelps: () => true,
+    now: () => now,
+    deadlineMs: 200
+  });
+  const first = await cal.get({ maxAgeMs: 0, asked: true, wait: true, waitMs: 20 });
+  assert.equal(first.reading, true, 'past the wait the read is still running');
+  release();
+  await cal.settle();
+  const v = cal.view();
+  assert.equal(v.accounts[0].rows.length, 1);
+  assert.equal(v.accounts[0].failure, undefined);
+  assert.equal(v.reading, false);
 });

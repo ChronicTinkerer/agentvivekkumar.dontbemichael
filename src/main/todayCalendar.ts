@@ -6,15 +6,21 @@
  * it. A Google account change (signed in again, Calendar lost, removed) is
  * seen on the next ask, so no settings hook is needed.
  *
+ * A caller may ask for a fresher copy (docs/designs/today-calendar-refresh.md):
+ * `maxAgeMs: 0` is the Refresh button, Try again and closing time (every
+ * connected account and its calendar list, failure waits skipped);
+ * `TODAY_LOOK_AGE_MS` is opening Needs you or coming back to the window.
+ * `asked` marks a read the owner pressed for: its failure shows at once (D6).
+ *
  * Network and 5xx failures retry on the next minute and show their line only
  * after two in a row, so the usual reconnect after waking never flashes one.
  * Nothing here is written to disk or logged beyond fixed words.
  */
 import type { GoogleAccount } from '../shared/google';
-import { dayStart, type TodayAccount, type TodayView } from '../shared/todayEvents';
+import { dayStart, TODAY_STALE_MS, type TodayAccount, type TodayView } from '../shared/todayEvents';
 import type { TodayCalendarEntry, TodayReadResult } from './google';
 
-export const TODAY_STALE_MS = 15 * 60_000;
+export { TODAY_STALE_MS };
 export const TODAY_RETRY_MS = 60_000;
 export const TODAY_LIST_MS = 60 * 60_000;
 export const TODAY_DEADLINE_MS = 60_000;
@@ -33,6 +39,10 @@ export interface TodayCalendarDeps {
   deadlineMs?: number;
 }
 
+/** How fresh a read must be, and whether the owner asked for it. */
+export interface TodayFreshness { maxAgeMs: number; asked: boolean }
+export interface TodayGetOptions { wait?: boolean; waitMs?: number; maxAgeMs?: number; asked?: boolean }
+
 interface Copy {
   sig: string;
   rows: TodayAccount['rows'];
@@ -48,11 +58,13 @@ interface Copy {
 
 const hasCalendar = (a: GoogleAccount): boolean => a.services.includes('calendar');
 const sigOf = (a: GoogleAccount): string => `${a.status}|${a.services.join(',')}|${a.updatedAt}`;
+const PLAIN: TodayFreshness = { maxAgeMs: TODAY_STALE_MS, asked: false };
 
 export class TodayCalendar {
   private copies = new Map<string, Copy>();
   private running: Promise<void> | null = null;
-  private again = false;
+  /** What a read asked for while another ran: the follow up (smallest age, any asked). */
+  private next: TodayFreshness | null = null;
 
   constructor(private deps: TodayCalendarDeps) {}
 
@@ -77,29 +89,46 @@ export class TodayCalendar {
   }
 
   /** Whether a connected account's copy should be read now. */
-  private due(c: Copy, now: number): boolean {
+  private due(c: Copy, now: number, maxAgeMs: number): boolean {
     const from = dayStart(now, 0), to = dayStart(now, 2);
     if (c.failed) {
+      // Only a read the owner forces (press, Try again, closing) skips the
+      // retry wait; opening and coming back keep it (eng re-run OV7).
+      if (maxAgeMs === 0) return true;
       const wait = c.failed.kind === 'network' ? TODAY_RETRY_MS : TODAY_STALE_MS;
       return now - (c.triedAt ?? 0) >= wait;
     }
     if (!c.readAt || !c.covered) return true;
     if (c.covered.from > from || c.covered.to < to) return true;
-    return now - c.readAt >= TODAY_STALE_MS;
+    return now - c.readAt >= Math.min(maxAgeMs, TODAY_STALE_MS);
   }
 
-  /** The view for the window. Starts a read when a copy is due; `wait` waits for it, up to `waitMs`. */
-  async get(opts: { wait?: boolean; waitMs?: number } = {}): Promise<TodayView> {
+  private dueAccounts(list: GoogleAccount[], now: number, maxAgeMs: number): GoogleAccount[] {
+    return list.filter((a) => a.status === 'connected' && this.due(this.copies.get(a.id) as Copy, now, maxAgeMs));
+  }
+
+  /**
+   * The view for the window. Starts a read when a copy is due; `wait` waits
+   * for it and any follow up it queued, up to `waitMs` in all.
+   */
+  async get(opts: TodayGetOptions = {}): Promise<TodayView> {
+    const fresh: TodayFreshness = { maxAgeMs: opts.maxAgeMs ?? TODAY_STALE_MS, asked: opts.asked === true };
     const list = this.sync();
-    const now = this.now();
-    if (list.some((a) => a.status === 'connected' && this.due(this.copies.get(a.id) as Copy, now))) this.kick();
+    if (this.dueAccounts(list, this.now(), fresh.maxAgeMs).length) this.kick(fresh);
     if (opts.wait && this.running) {
+      // One real timer for the whole wait, never the injected clock.
       let timer: NodeJS.Timeout | undefined;
-      await Promise.race([this.running, new Promise<void>((r) => { timer = setTimeout(r, opts.waitMs ?? 15_000); })]);
+      let over = false;
+      const limit = new Promise<void>((r) => { timer = setTimeout(() => { over = true; r(); }, opts.waitMs ?? 15_000); });
+      // Re-read each turn: a follow up replaces the read that just ended.
+      for (let r = this.current(); r && !over; r = this.current()) await Promise.race([r, limit]);
       if (timer) clearTimeout(timer);
     }
     return this.view();
   }
+
+  /** The read running now, read fresh each time (a follow up replaces it). */
+  private current(): Promise<void> | null { return this.running; }
 
   /** What the card shows from the copies as they are. */
   view(): TodayView {
@@ -109,26 +138,40 @@ export class TodayCalendar {
       const out: TodayAccount = { accountId: a.id, email: a.email, rows: c?.rows ?? [] };
       if (c?.covered) out.covered = c.covered;
       if (c?.cutShort) out.cutShort = true;
+      if (c?.readAt !== undefined) out.readAt = c.readAt;
       if (a.status !== 'connected') out.failure = { signIn: this.deps.signInHelps(a) };
-      else if (c?.failed && (c.failed.kind !== 'network' || c.failed.inARow >= TODAY_QUIET_FAILURES)) out.failure = { signIn: c.failed.signIn };
+      else if (c?.failed && (c.failed.kind !== 'network' || c.failed.inARow >= TODAY_QUIET_FAILURES)) {
+        // A connected account can be read again: the card offers Try again
+        // unless Sign in again is the way out (E1).
+        out.failure = { signIn: c.failed.signIn, retry: true };
+      }
       accounts.push(out);
     }
-    return { accounts };
+    return { accounts, reading: this.running !== null };
   }
 
-  /** Starts a read, or asks the one running to go again when it ends. */
-  private kick(): void {
-    if (this.running) { this.again = true; return; }
-    this.running = this.readDue().finally(() => {
+  /** Starts a read, or stores what it asked for as the follow up of the one running. */
+  private kick(fresh: TodayFreshness): void {
+    if (this.running) {
+      this.next = this.next
+        ? { maxAgeMs: Math.min(this.next.maxAgeMs, fresh.maxAgeMs), asked: this.next.asked || fresh.asked }
+        : fresh;
+      return;
+    }
+    this.running = this.readDue(fresh).finally(() => {
       this.running = null;
-      if (this.again) { this.again = false; void this.get(); }
+      // Cleared as it is looked at, read or not, so a press's ask never
+      // reaches a later tick (eng re-run OV6).
+      const next = this.next;
+      this.next = null;
+      if (next) void this.get({ maxAgeMs: next.maxAgeMs, asked: next.asked });
     });
   }
 
-  private async readDue(): Promise<void> {
+  private async readDue(fresh: TodayFreshness): Promise<void> {
     const now = this.now();
     const from = dayStart(now, 0), to = dayStart(now, 2);
-    const due = this.sync().filter((a) => a.status === 'connected' && this.due(this.copies.get(a.id) as Copy, now));
+    const due = this.dueAccounts(this.sync(), now, fresh.maxAgeMs);
     if (!due.length) return;
     const pending = new Set(due.map((a) => a.id));
     // Set once the deadline passes: a slow read that answers later never lands
@@ -136,12 +179,12 @@ export class TodayCalendar {
     let over = false;
     const one = async (a: GoogleAccount): Promise<void> => {
       const c = this.copies.get(a.id);
-      const readCalendars = !c?.calendars || now - (c.calendarsAt ?? 0) >= TODAY_LIST_MS;
+      const readCalendars = !c?.calendars || fresh.maxAgeMs === 0 || now - (c.calendarsAt ?? 0) >= TODAY_LIST_MS;
       let res: TodayReadResult;
       try { res = await this.deps.read(a, { from, to, calendars: c?.calendars, readCalendars }); } catch { res = { ok: false, kind: 'other', signIn: false }; }
       if (over) return;
       pending.delete(a.id);
-      this.land(a, res, from, to);
+      this.land(a, res, from, to, fresh.asked);
     };
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([Promise.all(due.map(one)), new Promise<void>((r) => { timer = setTimeout(r, this.deps.deadlineMs ?? TODAY_DEADLINE_MS); })]);
@@ -150,12 +193,12 @@ export class TodayCalendar {
     // Past the deadline: the slow ones count as a network failure this time.
     for (const id of pending) {
       const a = due.find((x) => x.id === id);
-      if (a) this.land(a, { ok: false, kind: 'network', signIn: false }, from, to);
+      if (a) this.land(a, { ok: false, kind: 'network', signIn: false }, from, to, fresh.asked);
     }
   }
 
   /** A read result lands, only for an account still in config with Calendar and unchanged. */
-  private land(a: GoogleAccount, res: TodayReadResult, from: number, to: number): void {
+  private land(a: GoogleAccount, res: TodayReadResult, from: number, to: number, asked: boolean): void {
     const cur = this.deps.accounts().find((x) => x.id === a.id);
     const c = this.copies.get(a.id);
     if (!cur || !hasCalendar(cur) || !c || c.sig !== sigOf(a)) return;
@@ -169,7 +212,9 @@ export class TodayCalendar {
       });
       return;
     }
-    const inARow = (c.failed?.inARow ?? 0) + 1;
+    // A read the owner asked for shows its failure at once (D6); others keep
+    // the quiet rule for network failures.
+    const inARow = Math.max((c.failed?.inARow ?? 0) + 1, asked ? TODAY_QUIET_FAILURES : 0);
     if (res.kind !== 'network' || inARow === TODAY_QUIET_FAILURES) this.deps.log?.(`today: read failed (${res.kind})`);
     this.copies.set(a.id, { ...c, triedAt: now, failed: { kind: res.kind, signIn: res.signIn, inARow }, ...(res.calendars ? { calendars: res.calendars } : {}) });
   }

@@ -21,7 +21,7 @@ import { MailProposalCards } from './MailProposalCards';
 import { GitHubHeldCards } from './GitHubHeldCards';
 import { CalendarHeldCards } from './CalendarHeldCards';
 import { EngineSetupCard } from './EngineSetupCard';
-import { TodayCard } from './TodayCard';
+import { NEEDS_YOU_COLUMN_ID, TodayCard, TodayPressStatus } from './TodayCard';
 import { OfficeBreakCard, useOfficeBreak } from './OfficeBreakNotice';
 import { SilentEngineCards } from './SilentEngine';
 import { silentCards } from '@shared/silentEngine';
@@ -463,7 +463,7 @@ export function AskMeTab() {
     // Design v2 (branding/DESIGN.md 7.8): plain white cards. Michael's question,
     // a one row answer, and what is stuck behind it. Scrolls on its own so the
     // board heading stays put.
-    <div ref={rootRef} style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12, padding: '2px 2px 10px', margin: '-2px -2px 0', scrollPaddingTop: rowHeight ? rowHeight + 12 : undefined }}>
+    <div ref={rootRef} id={NEEDS_YOU_COLUMN_ID} role="region" aria-label={translate('today.column')} tabIndex={-1} style={{ flex: 1, minHeight: 0, overflowY: 'auto', outline: 'none', display: 'flex', flexDirection: 'column', gap: 12, padding: '2px 2px 10px', margin: '-2px -2px 0', scrollPaddingTop: rowHeight ? rowHeight + 12 : undefined }}>
       {!restFolded && showDepartmentRow(cards, picked) && (
         <AskMeDepartmentRow
           departments={departmentsOnBoard(cards)} counts={deptCounts} picked={picked} fresh={filter?.fresh ?? new Set()}
@@ -472,6 +472,7 @@ export function AskMeTab() {
         />
       )}
       <div role="status" className="cth-sr-only">{filterStatus}</div>
+      <TodayPressStatus />
       <OfficeBreakCard />
       <EngineSetupCard status={engineCard ? engineSetup : null} />
       {restFolded ? (

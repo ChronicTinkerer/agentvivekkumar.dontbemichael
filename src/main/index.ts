@@ -170,6 +170,7 @@ import { resolveGodName } from '../shared/godIdentity';
 import { SHOW_DELIVERY_SWITCH, SHOW_GOOGLE, SHOW_LOCAL_GIT, SHOW_MAILBOXES, SHOW_WHATSAPP } from '../shared/buildFeatures';
 import { GMAIL_SCOPE, GOOGLE_SERVICES, gmailScopes, hasGoogleTools, scopesFor, secretRefForGoogle, type GoogleAccount, type GoogleLevel, type GoogleService } from '../shared/google';
 import { TodayCalendar } from './todayCalendar';
+import { todayGetArgs } from '../shared/todayEvents';
 import { KEY_REFUSED_REASON, OTHER_BUILD_REASON, checkKeyFingerprints, handleGoogleRequest, readTodayEvents, makeHeldCalendarChange, markGoogleNeedsAttention, removeGoogleAccount, saveGoogleSignIn, setGoogleCapability, type GoogleAdminDeps, type GoogleRequestDeps } from './google';
 import { CalendarHeldStore } from './calendarHeld';
 import { GoogleAuthError, GoogleTokens, googleClientFrom, keyFingerprint, revokeToken, signIn as googleSignIn } from './googleAuth';
@@ -3598,7 +3599,13 @@ function createWindow(): BrowserWindow {
   allWindows.add(win);
   // Global timer events follow the user — the most-recently-focused window is
   // primary. The primary is also seeded synchronously so boot events route now.
-  win.on('focus', () => { mainWindow = win; });
+  win.on('focus', () => {
+    mainWindow = win;
+    // The Today card reads a copy over a minute old when the owner comes back
+    // to the window (O2). The page's own focus event also fires on clicks back
+    // from the email and case study frames, so it is not used.
+    try { if (!win.isDestroyed()) win.webContents.send('today:windowFocus'); } catch { /* window going */ }
+  });
   mainWindow = win;
 
   // Permission gate for the renderer (our own trusted, local content). The app
@@ -5633,9 +5640,8 @@ ipcMain.handle('google:setCapability', (evt, agentId: unknown, accountId: unknow
 // The Today card asks on its minute tick (A1); `wait` waits for a read it starts.
 ipcMain.handle('today:get', async (evt, opts: unknown) => {
   if (!fromAppPage(evt)) return { accounts: [] };
-  const o = opts && typeof opts === 'object' ? opts as { wait?: unknown; waitMs?: unknown } : {};
-  const waitMs = typeof o.waitMs === 'number' && Number.isFinite(o.waitMs) ? Math.max(0, Math.min(15_000, o.waitMs)) : undefined;
-  return todayCalendar.get({ wait: o.wait === true, ...(waitMs !== undefined ? { waitMs } : {}) });
+  // Only a finite maxAgeMs up to 15 minutes and asked === true pass (todayGetArgs).
+  return todayCalendar.get(todayGetArgs(opts));
 });
 
 // ─── IPC: WhatsApp (docs/designs/whatsapp-channel.md) ─────────────────────────

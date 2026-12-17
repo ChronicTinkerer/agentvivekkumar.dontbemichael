@@ -3421,7 +3421,7 @@
   },
   "today": {
     "title": "Today",
-    "info": "Events from the Google calendars signed in under Settings, Connections, Google. Read on this computer about every 15 minutes, never stored.",
+    "info": "Events from the Google calendars signed in under Settings, Connections, Google. Read on this computer when you open it and about every 15 minutes, never stored.",
     "reading": "Reading your calendar",
     "tomorrow": "Tomorrow, {{date}}",
     "allDay": "All day",
@@ -3454,6 +3454,17 @@
     "chipLabel": "{{title}} at {{time}}, {{soon}}. Opens Today on Needs you.",
     "notRead": "Calendar not read",
     "notReadLabel": "The calendar could not be read. Opens Today on Needs you.",
-    "closingTomorrow": "Tomorrow"
+    "closingTomorrow": "Tomorrow",
+    "refresh": "Refresh",
+    "refreshAgeNow": "Refresh, read just now",
+    "refreshAgeMin_one": "Refresh, read {{count}} min ago",
+    "refreshAgeMin_other": "Refresh, read {{count}} min ago",
+    "refreshAgeHour_one": "Refresh, read {{count}} h ago",
+    "refreshAgeHour_other": "Refresh, read {{count}} h ago",
+    "refreshing": "Reading…",
+    "tryAgain": "Try again",
+    "refreshDone": "Calendar read",
+    "refreshFailed": "Calendar not read",
+    "column": "Needs you"
   }
 }

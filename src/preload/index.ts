@@ -26,7 +26,7 @@ import type { ScheduledMission, ScheduleRequest } from '../shared/missions';
 import type { MailProposal, ProposalDecision, StandingApproval } from '../shared/mailProposals';
 import type { WhatsAppAccount } from '../shared/whatsapp';
 import type { GoogleAccount, HeldCalendarChange } from '../shared/google';
-import type { TodayView } from '../shared/todayEvents';
+import type { TodayGetArgs, TodayView } from '../shared/todayEvents';
 import type { GitHubCapability, HeldWrite } from '../shared/github';
 import type { OwnerDock } from '../shared/ownerRequests';
 import type { AgentProvider } from '../shared/agentProvider';
@@ -1498,7 +1498,13 @@ const api = {
   /** Google through the app's own sign in (docs/designs/google-workspace.md). */
   googleGet: (): Promise<{ available: boolean; gmail?: boolean; accounts: GoogleAccount[] }> => ipcRenderer.invoke('google:get'),
   /** The owner's Today card (docs/designs/today-calendar.md): the day from their calendars. */
-  todayGet: (opts?: { wait?: boolean; waitMs?: number }): Promise<TodayView> => ipcRenderer.invoke('today:get', opts),
+  todayGet: (opts?: TodayGetArgs): Promise<TodayView> => ipcRenderer.invoke('today:get', opts),
+  /** The app window came to the front (main's focus event, not the page's): the Today card reads a copy over a minute old (O2). */
+  onTodayWindowFocus: (cb: () => void): (() => void) => {
+    const listener = (): void => cb();
+    ipcRenderer.on('today:windowFocus', listener);
+    return () => ipcRenderer.removeListener('today:windowFocus', listener);
+  },
   googleSignIn: (services?: string[], loginHint?: string): Promise<{ ok: true; account: GoogleAccount } | { ok: false; reason: string; cancelled?: boolean }> =>
     ipcRenderer.invoke('google:signIn', services, loginHint),
   /** Opens the waiting sign in's page again, after its tab was closed. */
