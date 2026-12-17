@@ -1380,6 +1380,7 @@ Contrast: `ink-3` on white is 5.3:1; `ink-4` reading is decorative (state also i
 
 ## Design decisions
 - DR1 (owner, "2A: icon dims (recommended)"): the icon dims to `ink-4` while a press reads.
+  Changed by the owner after trying it in the dev office (2026-12-17): a dimmed arrow read as switched off with no reason given. The arrow now spins (`cth-spin`, 0.9 s, linear, until the read ends) in its normal `ink-3`, with a busy pointer; nothing dims, Try again included. With reduced motion it stays still at 45% opacity.
 - DR2 (owner, "Say \"Calendar read\" (recommended)"): a hidden status phrase after a successful press.
 - DR3 (decided under the owner's rule on small mechanics): negative block margin keeps the header
   18 px.

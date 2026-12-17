@@ -80,8 +80,8 @@ test('the Today card unfolds the column only past a blocker that is up, and its 
 
 // ─── Manual refresh (docs/designs/today-calendar-refresh.md) ─────────────────
 
-test('Refresh and Try again use aria-disabled while a press reads, never disabled, and dim on pressing', () => {
-  // Value: protects=DR1 and R2 (keyboard focus stays, the dim follows the press only); fails_when=disabled drops focus or tick reads dim the button; why_new=new controls; seam=source read; no_claim=rendered pixels
+test('Refresh and Try again use aria-disabled while a press reads, never disabled, never dimmed; the arrow spins', () => {
+  // Value: protects=DR1 as changed by the owner 2026-12-17 (a dimmed arrow read as switched off) and R2 (keyboard focus stays, the spin follows the press only); fails_when=disabled drops focus, a press dims the control, or tick reads spin it; why_new=owner asked for a spin; seam=source read; no_claim=rendered pixels
   const card = src('src/renderer/src/components/TodayCard.tsx');
   const refresh = card.slice(card.indexOf('id={REFRESH_ID}'), card.indexOf('</button>', card.indexOf('id={REFRESH_ID}')));
   const retry = card.slice(card.indexOf('data-today-retry='), card.indexOf('</button>', card.indexOf('data-today-retry=')));
@@ -89,9 +89,14 @@ test('Refresh and Try again use aria-disabled while a press reads, never disable
     assert.ok(part.length > 0, `${name} is in the card`);
     assert.match(part, /aria-disabled=\{pressing/, `${name} uses aria-disabled`);
     assert.doesNotMatch(part, /\sdisabled=/, `${name} never uses disabled`);
-    assert.match(part, /pressing \? 'var\(--cth-ink-4\)'/, `${name} dims to ink-4 on pressing`);
-    assert.doesNotMatch(part, /view\.reading|\.reading\b/, `${name} never dims on view.reading`);
+    assert.doesNotMatch(part, /ink-4/, `${name} never dims to ink-4`);
+    assert.match(part, /cursor: pressing \? 'progress'/, `${name} shows a busy pointer while a press reads`);
+    assert.doesNotMatch(part, /view\.reading|\.reading\b/, `${name} never reacts to view.reading`);
   }
+  assert.match(refresh, /className=\{pressing \? 'cth-today-refresh-spin' : undefined\}/, 'the arrow spins only while a press reads');
+  const css = src('src/renderer/src/design/global.css');
+  assert.match(css, /\.cth-today-refresh-spin \{ animation: cth-spin [^}]*infinite; \}/, 'the spin runs until the read ends');
+  assert.match(css, /prefers-reduced-motion: reduce\) \{ \.cth-today-refresh-spin \{ animation: none; opacity: 0\.45; \}/, 'reduced motion fades instead of spinning');
   assert.match(card, /marginBlock: -5/, 'the 28 px button keeps the 18 px header row (DR3)');
 });
 

@@ -113,8 +113,9 @@ export function TodayCard({ hidden, mail, holds, locked, onWaiting }: TodayCardP
       <span style={{ fontSize: 11, lineHeight: '15px', color: 'var(--cth-ink-3)' }}>{dayLabel(now, lng)}</span>
       <span style={{ marginInlineStart: 'auto', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
         {(() => {
-          // DR1: while a press reads the icon dims and presses are ignored; never
-          // the disabled attribute, so keyboard focus stays (DR3: -5 px keeps the row 18 px).
+          // DR1 (owner 2026-12-17): while a press reads the arrow spins until the read
+          // ends and presses are ignored; it never looks switched off. Never the disabled
+          // attribute, so keyboard focus stays (DR3: -5 px keeps the row 18 px).
           const label = pressing ? t('today.refreshing') : ageLabel(refreshAge(view, now), t);
           return (
             <button
@@ -127,10 +128,10 @@ export function TodayCard({ hidden, mail, holds, locked, onWaiting }: TodayCardP
                 width: 28, height: 28, marginBlock: -5, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                 border: 'none', borderRadius: 'var(--cth-r-sm)', padding: 0,
                 background: hover && !pressing ? 'var(--cth-card-2)' : 'transparent',
-                color: pressing ? 'var(--cth-ink-4)' : 'var(--cth-ink-3)', cursor: pressing ? 'default' : 'pointer'
+                color: 'var(--cth-ink-3)', cursor: pressing ? 'progress' : 'pointer'
               }}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" /></svg>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={pressing ? 'cth-today-refresh-spin' : undefined}><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" /></svg>
             </button>
           );
         })()}
@@ -221,7 +222,7 @@ export function TodayCard({ hidden, mail, holds, locked, onWaiting }: TodayCardP
             <button type="button" data-today-retry={f.accountId}
               aria-disabled={pressing ? 'true' : undefined} aria-busy={pressing ? 'true' : undefined}
               onClick={() => { if (!pressing) void pressAndFocus('retry', f.accountId); }}
-              style={{ ...linkBtn, marginInlineStart: 'auto', whiteSpace: 'nowrap', color: pressing ? 'var(--cth-ink-4)' : linkBtn.color, cursor: pressing ? 'default' : 'pointer' }}>{t('today.tryAgain')}</button>
+              style={{ ...linkBtn, marginInlineStart: 'auto', whiteSpace: 'nowrap', cursor: pressing ? 'progress' : 'pointer' }}>{t('today.tryAgain')}</button>
           )}
         </div>
       ))}
