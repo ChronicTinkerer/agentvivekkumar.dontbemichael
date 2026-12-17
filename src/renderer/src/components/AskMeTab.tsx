@@ -180,7 +180,9 @@ export function AskMeTab() {
     handledFocusSeq = focusReq.seq;
     // The next event chip: show the Today card (behind a blocker too) and go to it.
     if (focusReq.focus === 'today') {
-      setShowRest(true);
+      // Unfold only past a blocker that is up: an unfold left set would let a
+      // blocker that comes later show beside the other cards, not alone.
+      if (blockers > 0) setShowRest(true);
       let f1 = requestAnimationFrame(() => {
         f1 = requestAnimationFrame(() => {
           const el = rootRef.current?.querySelector<HTMLElement>('[data-today-card]');
@@ -328,7 +330,7 @@ export function AskMeTab() {
     const key = keys[0];
     if (!key) return;
     setFilter(null);
-    setShowRest(true);
+    if (blockers > 0) setShowRest(true);
     setOpenId(key);
     requestAnimationFrame(() => requestAnimationFrame(() => {
       rootRef.current?.querySelector<HTMLElement>('.cth-askme-card.is-open:not([data-askme-hidden])')?.scrollIntoView({ block: 'nearest' });

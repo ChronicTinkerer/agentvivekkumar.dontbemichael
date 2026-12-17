@@ -10,7 +10,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
-  countdowns, todayFold, TODAY_SHOWN, joinOpen, nextEvent, todaySections, waitingFor, countdown,
+  countdowns, dayStart, todayFold, TODAY_SHOWN, joinOpen, nextEvent, todaySections, waitingFor, countdown,
   type Countdown, type TodayEvent, type WaitingHold, type WaitingMail
 } from '@shared/todayEvents';
 import { parsePlace } from '@shared/settingsPlaces';
@@ -77,7 +77,8 @@ export function TodayCard({ hidden, mail, holds, locked, onWaiting }: TodayCardP
   // Nothing to show and nothing failed: no card at all (owner, 2026-12-16).
   if (s.state === 'ready' && !s.today.length && !s.tomorrow?.length && !s.failures.length) return null;
   const fold = todayFold(s.today, s.tomorrow, expanded);
-  const tomorrowAt = now + 24 * 3600_000;
+  // The next calendar day, not 24 hours on: a clock change day is 23 or 25 hours long.
+  const tomorrowAt = dayStart(now, 1);
 
   const header = (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>

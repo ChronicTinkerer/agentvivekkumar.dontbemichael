@@ -65,3 +65,15 @@ test('no empty lines: nothing to show and nothing failed hides the card', () => 
   assert.equal(en.nothingToday, undefined);
   assert.equal(en.more, '{{count}} more');
 });
+
+test('the Today card unfolds the column only past a blocker that is up, and its tomorrow date is the next calendar day', () => {
+  // Value: protects=a blocker that arrives after the chip or a waiting link was used still shows alone, and the Tomorrow heading never shows today's date on a clock change day; fails_when=the chip or "N waiting on you" sets the unfold with no blocker up, or the heading adds 24 hours to now; why_new=ship review of 0.6.4 found both; seam=source read, as the other AskMe tests; no_claim=how the column looks
+  const unfolds = askMe.match(/setShowRest\(true\)/g) ?? [];
+  const guarded = askMe.match(/if \(blockers > 0\) setShowRest\(true\)/g) ?? [];
+  // The rest line's own "show" link is the only unguarded one: it is there only while a blocker is up.
+  assert.equal(unfolds.length - guarded.length, 1, 'only the rest line link unfolds without a check');
+  assert.equal(guarded.length, 2, 'the chip focus and the waiting link both check for a blocker');
+  const card = src('src/renderer/src/components/TodayCard.tsx');
+  assert.match(card, /const tomorrowAt = dayStart\(now, 1\);/);
+  assert.doesNotMatch(card, /24 \* 3600_000/, 'no 24 hour step for a calendar day');
+});
