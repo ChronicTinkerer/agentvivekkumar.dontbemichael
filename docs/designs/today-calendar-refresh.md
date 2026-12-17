@@ -312,8 +312,10 @@ traces to D1, D6, E1, E2, E3 or E4 (ledger), or to a spec review fix inside them
   `disabled` attribute, so keyboard focus stays on it. Nothing else in the header moves.
 - The 28 px target sits in the 18 px header row with `margin-block: -5px`, so the card does not grow
   (design DR3, decided).
-- When a press or Try again ends with no failure, a visually hidden `role="status"` line in the card
-  says "Calendar read" (`today.refreshDone`); never after open, return, closing or tick reads (design
+- When a press or Try again ends with no failure, a visually hidden `role="status"` line says
+  "Calendar read" (`today.refreshDone`). It lives in the Needs you column root (`AskMeTab.tsx:466`),
+  always mounted, not in the card, which renders nothing once a press leaves it empty
+  (`TodayCard.tsx:77-79`); the store exposes the press result (eng re-run R1); never after open, return, closing or tick reads (design
   DR2, owner chose A).
 - `today.info` is corrected to stay true: "Events from the Google calendars signed in under Settings,
   Connections, Google. Read on this computer when you open it and about every 15 minutes, never
@@ -354,7 +356,8 @@ traces to D1, D6, E1, E2, E3 or E4 (ledger), or to a spec review fix inside them
 - Shown only on the line of a **connected** account whose last read failed (`failure` present and
   `signIn` false and the account is connected). A `needs-attention` account is never read, so its line
   keeps Sign in again or nothing, as today. Same read as the button; `aria-disabled` while reading.
-  The view gains `retry: true` on those failures so the window does not need the account status, and
+  While a press reads, Try again turns `ink-4` with a default pointer, as the icon does (DR1; eng
+  re-run R2). The view gains `retry: true` on those failures so the window does not need the account status, and
   `todaySections` carries it into its `failures` entries, which the card renders (eng outside voice 9).
 
 ### Closing bar — E3
@@ -1367,8 +1370,9 @@ existing "Reading your calendar" first read state, InfoTip.
 
 ### Implementation tasks (design)
 DR1 to DR4 belong to eng T4 (Today card): add `today.refreshDone` and the corrected `today.info` to
-`en.json`; a source check in `test/today-card.test.cjs` that the hidden status line is only set by the
-press path. No new task.
+`en.json`; a source check in `test/today-card.test.cjs` that the hidden status line sits in `AskMeTab.tsx`
+(always mounted) and is only set by the press path; a store test that a successful press reports done
+and an automatic read does not. No new task.
 
 ## Design Review Completion Summary
 ```
@@ -1397,18 +1401,32 @@ press path. No new task.
 ```
 Unresolved decisions: none.
 
-## GSTACK REVIEW REPORT
 
-| Review | Trigger | Why | Runs | Status | Findings |
-|--------|---------|-----|------|--------|----------|
-| CEO Review | `/plan-ceo-review` | Scope & strategy | 1 | CLEAR | 5 proposals, 5 accepted, 0 deferred |
-| Outside Review | native Claude Plan subagent, after CEO and Eng (Codex not run under owner rule) | Independent 2nd opinion | 2 | completed (native, not outside coverage) | CEO: 10 findings, eng: 10 findings; all resolved |
-| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 1 | ISSUES OPEN | 6 issues, 0 critical gaps (all 6 resolved in the plan) |
-| Design Review | `/plan-design-review` | UI/UX gaps | 1 | CLEAR | score: 6/10 → 9/10, 4 decisions |
-| DX Review | `/plan-devex-review` | Developer experience gaps | 0 | — | — |
+# Eng review re-run (/plan-eng-review, 2026-12-17, after the design review)
 
-- **OUTSIDE COVERAGE:** Codex plan review skipped at CEO and eng under the owner's rule (Codex only for the adversarial DeepSeek pass); native fallback completed both times (10 and 10 findings, all resolved); design outside voice declined by the owner; no completed external review.
-- **CROSS-MODEL:** not applicable; no external reviewer completed.
-- **VERDICT:** CEO + DESIGN CLEARED. eng review required
+Target: this plan. Scope: the same accepted scope plus design DR1 to DR4; structure kept (owner rule).
+Scope Challenge: scope accepted as-is; no new files beyond `AskMeTab.tsx`, already in the change.
 
-NO UNRESOLVED DECISIONS
+REALITY: premise-table pass premises unchanged since the first eng run, unverified=0 docs/designs/today-calendar-refresh.md:56
+REALITY: already-done pass no refresh work on origin/main since 2026-12-16 src/main/todayCalendar.ts:1
+REALITY: surface-check pass `today:get` handler unchanged src/main/index.ts:5634-5639
+REALITY: binding-decisions pass D1 to D9, DR1, DR2 kept src/main/todayCalendar.ts:17
+REALITY: numbers pass 15 min [measured: src/main/todayCalendar.ts:17]; 60 s deadline [measured: src/main/todayCalendar.ts:20]; 15 s wait cap [measured: src/main/index.ts:5637] src/main/todayCalendar.ts:17-20
+REALITY: deferred-asks pass no linked issue docs/designs/today-calendar-refresh.md:7
+REALITY: pr-count finding two PRs, unchanged (E4 second) docs/designs/today-calendar-refresh.md:344
+
+Section 1, architecture: [INFORMATIONAL] (confidence: 9/10) src/renderer/src/components/TodayCard.tsx:77-79
+— R1: "a visually hidden `role="status"` line in the card" (DR2) cannot speak when the press leaves the
+card empty, because the card then returns null, and a live region must be mounted before its text
+changes. Fix: the line lives in the always mounted column root. Covered by DR2 (owner: say "Calendar
+read" after a press). Disposition: accepted, spec updated.
+
+Section 2, code quality: [INFORMATIONAL] (confidence: 7/10) src/renderer/src/components/TodayCard.tsx:51
+— R2: Try again (`linkBtn`, `indigo-text`) ignores presses while reading but would look active, unlike
+the dimmed icon (DR1). Fix: `ink-4` and a default pointer while reading. Decided (owner rule on small
+mechanics). Disposition: accepted, spec updated.
+
+Section 3, tests: the store and card tests gain R1 (status line placement; success after a press only).
+Every other path keeps its planned test; diagram unchanged from the first run. No new gap.
+
+Section 4, performance: no issues found (the design adds no reads).
