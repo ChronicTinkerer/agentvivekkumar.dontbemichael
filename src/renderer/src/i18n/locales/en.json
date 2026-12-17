@@ -816,7 +816,9 @@
       "startAgain": "Start again",
       "seeWork": "Open Work tab",
       "notStarted": "{{name}}'s engine did not start.",
-      "engineCrash": "{{name}}'s engine crashed. Start again usually fixes it."
+      "engineCrash": "{{name}}'s engine crashed. Start again usually fixes it.",
+      "engineMissing": "Claude Code could not start on this computer. It may be updating, or it was moved or removed.",
+      "checkClaude": "Check Claude Code"
     },
     "firstDay": {
       "title": "Setting up your office",

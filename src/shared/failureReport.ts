@@ -422,6 +422,11 @@ const CONTEXT_ANY: Readonly<Record<string, (v: string) => boolean>> = {
  *  at once points outside the member), whether the app was closing, and a
  *  packaged app or a local dev build. */
 export const EXIT_OTHERS = ['0', '1', '2', '3+'] as const;
+/** How the engine was started and which command was missing (issue 836).
+ *  The same words as agentExit.ts's PTY_LAUNCHES and MISSING_COMMANDS, kept
+ *  here because this file imports nothing (a test holds them equal). */
+export const EXIT_LAUNCH = ['exe', 'shim', 'cmd', 'direct', 'unresolved', 'script'] as const;
+export const EXIT_MISSING = ['claude', 'node', 'other'] as const;
 export const EXIT_CLOSING = ['no', 'closing-time', 'quitting'] as const;
 export const EXIT_BUILD = ['packaged', 'dev'] as const;
 export const EXIT_OTHERS_WINDOW_MS = 5_000;
@@ -465,7 +470,9 @@ const crashContext: Readonly<Record<string, (v: string) => boolean>> = {
 };
 
 const CONTEXT: Partial<Record<FailureKind, Readonly<Record<string, (v: string) => boolean>>>> = {
-  'agent-exit': { term: ago, others: oneOf(...EXIT_OTHERS), closing: oneOf(...EXIT_CLOSING), build: oneOf(...EXIT_BUILD) },
+  // launch and missing (issue 836): how Claude was started, and which command a
+  // "command not found" named, each a fixed word.
+  'agent-exit': { term: ago, others: oneOf(...EXIT_OTHERS), closing: oneOf(...EXIT_CLOSING), build: oneOf(...EXIT_BUILD), launch: oneOf(...EXIT_LAUNCH), missing: oneOf(...EXIT_MISSING) },
   // Which check a file in Research's inbox failed (issue 807): it could not
   // be read, was not JSON, or was not one the app delivered.
   'research-inbox': { why: oneOf('unreadable', 'not-json', 'not-stamped') },

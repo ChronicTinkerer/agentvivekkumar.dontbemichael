@@ -198,7 +198,7 @@ import { detectNodeVersion, nodeIsUsable, resolveNodeInstaller } from './nodeIns
 import { toolCatalog, type ToolStatus } from '../shared/toolCatalog';
 import { loadHero } from './hero';
 import { loadModelCatalog } from './modelCatalog';
-import { exitCause, exitLine, type StoppedMember } from '../shared/agentExit';
+import { exitCause, exitLine, missingCommand, type StoppedMember } from '../shared/agentExit';
 import { claudeCliFlags, claudeCliVersion, lastClaudeCliVersion } from './claudeCliVersion';
 import { AUTO_FAILURE_REPORTS } from '../shared/buildFeatures';
 import { APP_NAME, APP_DATA_DIR, APP_URL_SCHEME } from '../shared/appName';
@@ -2175,13 +2175,17 @@ function agentExitContext(exitCode: number | undefined, info: PtyExitInfo | unde
   while (recentAbnormalExits.length && now - recentAbnormalExits[0] > EXIT_OTHERS_WINDOW_MS) recentAbnormalExits.shift();
   const others = exitOthers(recentAbnormalExits.length);
   if (abnormal) recentAbnormalExits.push(now);
+  const missing = exitCause(info?.tail) === 'command-not-found' ? missingCommand(info?.tail) : null;
   let closing: string = 'no';
   try { closing = closingTime.isActive() ? 'closing-time' : allowQuit || pendingSwitch ? 'quitting' : 'no'; } catch { /* before closing time exists */ }
   return {
     term: agoBucket(typeof info?.startedAt === 'number' ? now - info.startedAt : null),
     others,
     closing,
-    build: app.isPackaged ? 'packaged' : 'dev'
+    build: app.isPackaged ? 'packaged' : 'dev',
+    // Issue 836: how Claude was started, and for a missing command which one.
+    ...(info?.launch ? { launch: info.launch as string } : {}),
+    ...(missing ? { missing: missing as string } : {})
   };
 }
 

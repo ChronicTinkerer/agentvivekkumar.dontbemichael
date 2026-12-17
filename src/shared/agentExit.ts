@@ -15,6 +15,13 @@ import { clipUnits } from './cutText';
 export const EXIT_CAUSES = ['unknown-option', 'signed-out', 'command-not-found', 'file-not-found', 'not-found', 'engine-crash', 'stopped', 'other'] as const;
 export type ExitCause = (typeof EXIT_CAUSES)[number];
 
+/** How a terminal's program was started (issue 836): its own `.exe` on Windows,
+ *  an npm shim decoded to its interpreter, the cmd.exe fallback, a direct start
+ *  elsewhere, a command that could not be found at all (so the bare name went
+ *  to the shell), or an install script. Fixed words only, never a path. */
+export const PTY_LAUNCHES = ['exe', 'shim', 'cmd', 'direct', 'unresolved', 'script'] as const;
+export type PtyLaunch = (typeof PTY_LAUNCHES)[number];
+
 /** A member whose terminal ended by itself, until it starts again. */
 export interface StoppedMember {
   agentId: string;
@@ -99,4 +106,29 @@ export function exitCause(tail: string | undefined): ExitCause {
   const last = goodbyes[goodbyes.length - 1];
   if (last?.index !== undefined) return namedCause(text.slice(last.index + last[0].length)) ?? 'stopped';
   return namedCause(text) ?? 'other';
+}
+
+/** Which command a shell or cmd.exe could not find (issue 836): Claude
+ *  itself, the `node` npm's `claude.cmd` calls, or something else. Fixed
+ *  words only: the name is read here and never leaves this function. */
+export const MISSING_COMMANDS = ['claude', 'node', 'other'] as const;
+export type MissingCommand = (typeof MISSING_COMMANDS)[number];
+
+/** The command named in a "command not found" line, as a fixed word; null
+ *  when the output names none (or the cause is something else). */
+export function missingCommand(tail: string | undefined): MissingCommand | null {
+  const lines = plainLines(tail).slice(-LAST_LINES);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const l = lines[i];
+    // cmd.exe: 'node' is not recognized as an internal or external command
+    // (the name quoted, or bare when it has no spaces).
+    const cmd = l.match(/(?:'([^']+)'|"([^"]+)"|(\S+)) is not recognized as an internal or external command/i);
+    // sh and bash: "claude: command not found" (after any "bash: " or "line 1: "); zsh: "command not found: claude".
+    const sh = l.match(/command not found:\s*(\S+)/i) ?? l.match(/(?:^|:\s)([^\s:]+): command not found/i);
+    const name = cmd ? (cmd[1] ?? cmd[2] ?? cmd[3]) : sh?.[1];
+    if (!name) continue;
+    const base = name.split(/[\\/]/).pop()!.toLowerCase().replace(/\.(exe|cmd|bat|com|ps1)$/, '');
+    return base === 'claude' ? 'claude' : base === 'node' ? 'node' : 'other';
+  }
+  return null;
 }

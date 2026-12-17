@@ -349,7 +349,11 @@ time band), `others`, how many members ended abnormally in the 5 seconds before
 (`0`, `1`, `2`, `3+`: a whole team stopped at once points outside the member),
 `closing` (`no`, `closing-time`, `quitting`) and `build` (`packaged`, `dev`),
 because a Research stop in the app's first minute could not be placed (issue
-806). `research-inbox` adds `why` (`unreadable`, `not-json`, `not-stamped`),
+806). It also adds `launch`, how the engine was started (`exe`, `shim`, `cmd`,
+`direct`, `unresolved`, `script`), and for a `command-not-found` exit `missing`,
+which command the shell named (`claude`, `node`, `other`), because a Windows
+member's "is not recognized" could not say Claude from Node (issue 836).
+`research-inbox` adds `why` (`unreadable`, `not-json`, `not-stamped`),
 which check the swept file failed, so a delivery a Windows scan held for a
 moment is told from a direct write (issue 807). `trust-check-failed` adds
 `way` (`in` for a message to Research, `out` for Research's own) and `size`,
