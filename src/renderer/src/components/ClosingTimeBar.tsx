@@ -107,7 +107,7 @@ export function ClosingTimeBar({ closing, onCancel, onForceQuit, onRetry }: Clos
           none on a failed start. */}
       {!error && (
         <span aria-hidden="true" style={{ display: 'block', flexShrink: 0, height: 3, background: 'var(--cth-indigo-soft)' }}>
-          <span style={{ display: 'block', height: '100%', width: `${pct}%`, background: done ? 'var(--cth-green)' : 'var(--cth-indigo)', transition: 'width 600ms var(--cth-ease)' }} />
+          <span style={{ display: 'block', height: '100%', transform: `scaleX(${pct / 100})`, transformOrigin: 'left', background: done ? 'var(--cth-green)' : 'var(--cth-indigo)', transition: 'transform 600ms var(--cth-ease)' }} />
         </span>
       )}
       {/* Who is still working, above the bar so it opens upward from it. */}
