@@ -14,7 +14,7 @@ This settles the open proposal in referenceable-customers.md decision 3 ("Market
 | Fact | Receipt |
 |---|---|
 | No pack has a Customer Success role. Every industry pack has Customer Support (front line for customers: questions and complaints). Only the saas consulting and home services cards keep a log of each request; the others work from mail. | `resources/packs/*.json`, agent `kelly` |
-| How Support's replies leave differs by pack: saas consulting sends as the Sending setting allows (send, propose for approval, or draft); the other four cards draft every reply. Asks leave the same way as that card's replies. | `src/shared/workStyleUpdates.ts` `kelly-sending-2026-10` (`packs: ['saas-consulting']`), the other cards' `does` |
+| How Support's replies leave differs by pack: saas consulting sends as the Sending setting allows (send, propose for approval, or draft); the other four cards draft every reply. Asks leave the same way as that card's replies. | `src/shared/workStyleUpdates.ts` `kelly-sending-2026-10` (`packs: ['saas-consulting']`), the other cards' `does` (card wording only: what limits sending is each member's Sending setting, `src/shared/mailboxes.ts:420`, so a member set to send sends asks directly; eng review O6) |
 | Marketing keeps the list of customers the office may reference, quotes only a customer's exact words, and asks teammates in contact with a customer for praise before naming them. | `resources/packs/saas-consulting.json` ryan `workStyle` |
 | Testimonials are Marketing's job to keep; a customer agreeing to be named or giving a testimonial is positive sentiment; "please don't name us" is negative and holds until the customer or owner says otherwise. | `docs/designs/referenceable-customers.md` decision 2 |
 | Unhappy (firm rules): an open issue or escalation, a complaint, a refund or dispute, an angry review, a threat to leave, "please don't name us". | `docs/designs/referenceable-customers.md` decision 4 |
@@ -69,7 +69,7 @@ SELECTIVE EXPANSION (owner, 2026-12-17). Base: D1 to D7. Accepted: E1 to E4.
 - Support keeps `Testimonial asks.csv` in its own folder: one row per customer with last asked, next due, status (asking, paused, stopped, done), why, and source.
 - Ask once, then again each month while the customer is not unhappy.
 - No answer is not a no: the ask repeats next month while the customer is not unhappy, up to 3 asks with no reply; then the row stops (why: no answer), and a later thank you or praise from them reopens it once (D7).
-- An ask counts only once it is sent. Where the card drafts replies, the row is "drafted" until Support sees the ask in sent mail; while a draft waits, Support writes no other ask to that customer.
+- An ask counts only once it is sent. Where the card drafts replies, the row is "drafted" until Support sees the ask in sent mail; while a draft or an ask awaiting approval waits, Support writes no other ask to that customer.
 - Rows added by the backlog but not yet asked are "new"; the weekly job picks the most recent new rows, up to 10.
 - Paused while the customer is unhappy or has an open issue. The weekly job checks paused rows against Support's log and mail and resumes a customer who is no longer unhappy, so a pause never depends on someone remembering to report good news. When another teammate's report paused the row, Support asks that teammate each month whether it is settled (the one check rule) and resumes on their answer.
 - Stopped when the customer says they do not want to give one, asks not to be named (until they or the owner say otherwise), or leaves. Done when they give one. Neither is asked again.
@@ -92,7 +92,7 @@ SELECTIVE EXPANSION (owner, 2026-12-17). Base: D1 to D7. Accepted: E1 to E4.
 | same packs, top level `starterMissions` | `{ "agentId": "kelly", "title": "Testimonial asks", "schedule": "fri 10:00", "focus": <below> }` |
 | `src/main/hive.ts:473` (Michael's rules) | one sentence after "and skip one you already handed on." |
 | (each of the four entries) | `routing`: the routing sentence, with "customer feeling news" unswapped |
-| `src/shared/workStyleUpdates.ts`, `src/renderer/src/shell/workStyleOffers.ts` | `WorkStyleUpdate` gains an optional `routing` line; "Use it" appends it once to the member's own role line (appendOnce, as hire bindings do), so existing Support members get the routing sentence Michael matches on. The member's own role line otherwise stays, as today. Then four newest first entries for card `kelly`, all `whyKey: askMe.workStyleWhy.testimonialAsks`, because one entry carries one fixed duty string and only the name is swapped: `kelly-testimonial-asks-pro-2026-12` (`packs: ['pro-services']`, the client paragraph plus the pro services line), `kelly-testimonial-asks-home-2026-12` (`packs: ['home-services']`, the paragraph plus the home services line), `kelly-testimonial-asks-food-2026-12` (`packs: ['restaurant-food']`, the guest paragraph), `kelly-testimonial-asks-2026-12` (`packs: ['retail-shop','saas-consulting']`, the customer paragraph) |
+| `src/shared/workStyleUpdates.ts`, `src/renderer/src/components/WorkStyleUpdateCards.tsx` | `WorkStyleUpdate` gains an optional `routing` line and `WorkStyleOffer` carries the pending updates' lines. A pure shared function `withUpdateRouting(result, ownRoleLine, lines)` sets `handles` to `appendOnce(result.handles ?? ownRoleLine, line)` for each line; the card applies it to the result `analyze` returns, so the kept result, the preview and "Use it" all use one value and the owner sees it as a marked role line change (eng review F1, O2). A rewrite that leaves the role line alone (`handles` null, `src/shared/jobChange.ts:73`) still gets the line. The member's own role line otherwise stays, as today. Then four newest first entries for card `kelly`, all `whyKey: askMe.workStyleWhy.testimonialAsks`, because one entry carries one fixed duty string and only the name is swapped: `kelly-testimonial-asks-pro-2026-12` (`packs: ['pro-services']`, the client paragraph plus the pro services line), `kelly-testimonial-asks-home-2026-12` (`packs: ['home-services']`, the paragraph plus the home services line), `kelly-testimonial-asks-food-2026-12` (`packs: ['restaurant-food']`, the guest paragraph), `kelly-testimonial-asks-2026-12` (`packs: ['retail-shop','saas-consulting']`, the customer paragraph) |
 | `src/renderer/src/i18n/locales/en.json` | `askMe.workStyleWhy.testimonialAsks` |
 | tests | each pack's Support card carries the paragraph, the routing sentence and the starter job, and the pack still validates; the update entry exists, matches `kelly` in every pack and is newest first; Michael's prompt has the sentence; no dash or agent name (other than Michael) in any new text |
 | `docs/designs/referenceable-customers.md` | decision 3's open proposal points here as decided |
@@ -104,7 +104,7 @@ Word swap: pro services uses client(s) and restaurant food uses guest(s) whereve
 
 Work style paragraph (and the update `duty`):
 
-> Ask customers who are not unhappy for a testimonial: when a thank you, praise or an issue that closed well comes in and their row is new or due, and in the Testimonial asks job. Ask only customers the office has served, never leads. Ask for a few words in their own voice and which uses are fine: their name, their logo, the quote on the website or in social posts. Keep Testimonial asks.csv in your folder, one row per customer with status (new, drafted, asking, paused, stopped, done), times asked, last asked, next due, why and source, with a history file beside it for each row you change. An ask counts once it is sent; while one waits as a draft, write no other. Ask again each month while the customer is not unhappy; after 3 asks with no reply, stop, and reopen the row once if they later thank or praise the office. Pause while they are unhappy or have an open issue; when a teammate's report paused it, ask that teammate each month whether it is settled. Stop when they say no or leave, and when they ask not to be named, until they or the owner say otherwise. Mark the row done when they give one. When a customer gives a testimonial, send Michael their exact words, where and when they came, and the uses they agreed to, and keep the same in your file until a teammate keeps the list of customers the office may reference. When Michael tells you a teammate now keeps that list, send them copies of those rows and keep your file.
+> Ask customers who are not unhappy for a testimonial: when a thank you, praise or an issue that closed well comes in and their row is new or due, and in the Testimonial asks job. Ask only customers the office has served, never leads. Ask for a few words in their own voice and which uses are fine: their name, their logo, the quote on the website or in social posts. Keep Testimonial asks.csv in your folder (status new, drafted, asking, paused, stopped or done; times asked; last asked; next due; why; source, naming the teammate when their report paused it) with a history file beside it. An ask counts once sent; while one waits as a draft or for approval, write no other. Ask monthly while they are not unhappy; after 3 asks with no reply, stop, and reopen once if they later thank or praise the office. Pause while they are unhappy or have an open issue; a pause from a teammate's report ends only when that teammate says it is settled, so ask them monthly. Stop when they say no, leave, or ask not to be named, until they or the owner say otherwise. Mark the row done when they give one. Send Michael their exact words, where and when they came, the uses they agreed to and the file's path, and keep them in your file until a teammate keeps the list of customers the office may reference; then send that teammate copies.
 
 Home services, the line after it (also in its update duty):
 
@@ -124,7 +124,7 @@ Routing sentence, after the first sentence:
 
 Starter job focus (title "Testimonial asks", schedule "fri 10:00"):
 
-> Go through Testimonial asks.csv, your mail and sent mail, and your log if you keep one, and ask the teammate who keeps the customer list who was served lately. Ask each customer whose row is due and who is not unhappy, and check paused rows. Add served customers who have no row as new, most recent first, and ask at most 10 new rows this week; asks at a good moment do not count toward the 10.
+> Go through Testimonial asks.csv, your mail and sent mail, and your log if you keep one, and ask the teammate who keeps the customer list who was served lately. Ask each customer whose row is due and who is not unhappy. Resume rows you paused from your own mail when that is settled, and ask the teammate behind any other pause. Add served customers who have no row as new, most recent first, and ask at most 10 new rows this week; asks at a good moment do not count toward the 10.
 
 Michael's sentence, after "and skip one you already handed on." at `src/main/hive.ts:473`:
 
@@ -248,7 +248,8 @@ Async ordering: the only shared state is the CSV, written by one member; Support
 |---|---|---|---|---|
 | Support card text, five packs | `test/packs.test.cjs` (extend) | Each `kelly` has the paragraph with its word, the routing sentence after the first sentence, the does line, the extra line in home and pro services | Pack still validates; routing under 500, Work style under 3000; no dash; no agent name but Michael; "customer feeling news" and "list of customers the office may reference" unswapped | That agents follow the text (agent behavior, unit only) |
 | Starter job | same | One "Testimonial asks", `fri 10:00`, `agentId: kelly`, focus under 600, in each of the five packs | Schedule parses with each pack's office hours | none beyond protects |
-| Routing on Use it | workStyleOffers test (extend or new) | Use it on a `kelly` offer appends the entry's routing sentence once to the member's own role line | Twice adds it once; the member's custom role line is otherwise unchanged | That Michael then routes to Support (agent behavior) |
+| Routing on the card | `test/work-style-update-card.test.cjs` (extend, `withUpdateRouting` loaded with `loadTs`) | null `handles` gets the line on the member's own role line; a rewritten line gets it appended; a line already holding it is unchanged; a `kelly` offer carries its routing line | The three cases, plus the card calls `withUpdateRouting` on the analyze result | That Michael then routes to Support (agent behavior); a rewrite that says the same in other words still gets the sentence once more (O2, accepted limit) |
+| Duty length | `test/work-style-update-card.test.cjs` (extend) | Every `WORK_STYLE_UPDATES` duty, after the name swap, is at most 1500 characters (`CHANGE_MAX`, `src/main/workStyleConvert.ts:190`) | Fails when a duty would be cut before the rewrite | That the rewrite keeps every line (agent behavior) |
 | Update entries | `test/work-style-update-card.test.cjs` (extend) | Four entries, newest first, each matching only its packs | A `kelly` from each pack gets exactly one offer whose duty equals the pack text; a non `kelly` card gets none | Owner's choice on the card |
 | Michael's sentence | `test/ask-teammates-first.test.cjs` or a new prompt test | Sentence present right after "and skip one you already handed on." | Says "other than the one who reported it" | That Michael routes correctly (agent behavior) |
 | Locale | locale key test (existing pattern) | Key exists in en.json | No dash | none beyond protects |
@@ -294,7 +295,7 @@ Codex was ready, but by the owner's standing rule Codex runs only the adversaria
 | 8 | Low: the routing sentence may make Michael treat Support as the reference list keeper | Fixed: Michael's sentence adds "that does not make them the keeper of any record" |
 | 9 | Low: home services keeps no log | Rejected: its Work style says "Log each request and where it stands." (`resources/packs/home-services.json`, agent `kelly`) |
 
-Approval readiness: PASS. Checked rows and answers: D1 (Customer Support), D2 (Both), D3 (owner's own rule), D4 (Same, publishing stays gated), D5 (Spread out, 10 a week), D6 (Ask me once), D7 (Stop after 3 unanswered), E1 (Add), E2 (Ask both at once), E3 (Keep a file), E4 (Route mood news to Support; Change Michael's rule); scope documents approved 2026-12-17. Fixes applied without a new question are mechanisms required by those answers (E4's routing on Use it, D3's "asked" meaning sent, D6's copies) or corrections of plan claims.
+Approval readiness: PASS. Checked rows and answers: D1 (Customer Support), D2 (Both), D3 (owner's own rule), D4 (Same, publishing stays gated), D5 (Spread out, 10 a week), D6 (Ask me once), D7 (Stop after 3 unanswered), E1 (Add), E2 (Ask both at once), E3 (Keep a file), E4 (Route mood news to Support; Change Michael's rule); scope documents approved 2026-12-17. Fixes applied without a new question are mechanisms required by those answers (E4's routing on Use it, D3's "asked" meaning sent, D6's copies) or corrections of plan claims. Eng review (2026-12-17): no new owner decision; F1, F2, O1 to O6 are mechanics under D1, E4, D6 and the pack update rule, decided under the owner's rule on small mechanics. Approval readiness: PASS.
 
 ## Reality
 
@@ -363,7 +364,7 @@ Synthesized from this review's findings. Each task derives from a specific findi
   - Surfaced by: Exact text; D1 to D7, E1 to E3
   - Files: resources/packs/home-services.json, resources/packs/pro-services.json, resources/packs/restaurant-food.json, resources/packs/retail-shop.json, resources/packs/saas-consulting.json
   - Verify: node --test test/packs.test.cjs test/office-pack.test.cjs
-- [ ] **T2 (P1, human: ~3h / CC: ~15min)** — updates — Four update entries, the optional routing line, and Use it appending it once
+- [ ] **T2 (P1, human: ~3h / CC: ~15min)** — updates — Four update entries, the optional routing line, and `withUpdateRouting` applied to the card's analyze result (eng F1, O2)
   - Surfaced by: E4; outside voice 1
   - Files: src/shared/workStyleUpdates.ts, src/renderer/src/shell/workStyleOffers.ts, src/renderer/src/i18n/locales/en.json
   - Verify: node --test test/work-style-update-card.test.cjs; npm run typecheck
@@ -371,7 +372,7 @@ Synthesized from this review's findings. Each task derives from a specific findi
   - Surfaced by: E4; round 2 Completeness 3; outside voice 8
   - Files: src/main/hive.ts
   - Verify: node --test test/ask-teammates-first.test.cjs
-- [ ] **T4 (P1, human: ~4h / CC: ~15min)** — tests — Pack text, update drift guard, routing on Use it, Michael sentence, locale
+- [ ] **T4 (P1, human: ~4h / CC: ~15min)** — tests — Pack text, update drift guard, duty length under 1500, `withUpdateRouting` three cases, new hire gets no offer, Michael sentence, locale (eng F2, O1, O3)
   - Surfaced by: section 6
   - Files: test/packs.test.cjs, test/work-style-update-card.test.cjs, test/ask-teammates-first.test.cjs
   - Verify: npm test
@@ -430,17 +431,133 @@ Carried from the calendar refresh list on this branch: T7 (sync token probe) and
   +====================================================================+
 ```
 
+## Eng review (2026-12-17)
+
+Target: this plan. CEO plan: `~/.gstack/projects/agentvivekkumar-dontbemichael/ceo-plans/2026-12-17-testimonial-asks.md`.
+
+### Step 0: scope challenge
+
+- Already solves each part: pack cards and starter jobs (`resources/packs/*.json`, `src/shared/starterJobs.ts`), the update registry and card (`src/shared/workStyleUpdates.ts`, `src/renderer/src/components/WorkStyleUpdateCards.tsx`), Michael's hand off (`src/main/hive.ts:473`), When no one fits (`src/main/hive.ts:479`). Nothing new is built where these suffice.
+- Minimum change: text in five packs, four registry entries with one optional field, one card line, one prompt sentence, one locale line, tests and docs.
+- Complexity: about 14 changed files (5 packs, 2 source, 1 component, 1 locale, 3 tests, 3 docs; estimate), 0 new classes or services. The gate trips on file count. The structure question was auto decided as the original arrangement under the owner's rule against code arrangement questions; no smaller arrangement keeps the approved scope (five packs must each carry their own text).
+- Search: no new architectural pattern, infrastructure or concurrency approach; skipped.
+- TODOS.md: nothing blocks or overlaps this plan.
+- Distribution: no new artifact; ships in the app.
+- Result: scope accepted as is.
+
+Findings:
+
+1. [P2] (confidence: 9/10) `src/renderer/src/components/WorkStyleUpdateCards.tsx:159` — the plan appended the routing sentence inside `adoptWorkStyleOffer`, after the card had already previewed the role line from the rewrite (`:159`, `:168`). The owner would not see the added sentence, against the rule that an update card shows every added line. Fix: append it to the rewrite result on the card, so the preview marks it and Use it saves what was shown. Disposition: accepted (mechanism required by E4 and the pack update rule; small mechanics decided under the owner's rule).
+2. [P3] (confidence: 8/10) `src/shared/workStyleUpdates.ts:122` — the "duty already in the job" check compares whitespace flattened text, so a member hired from the new pack text must get no offer, including the two line duties in home and pro services. Fix: a test per pack. Disposition: accepted (required proof of D1).
+3. [P3] (confidence: 7/10) `test/ask-teammates-first.test.cjs:72` and `test/first-task-card.test.cjs:38` pin Michael's hand off sentence and every pack's starter jobs. The new sentence is appended after the pinned text and the new job parses, so both keep passing. Disposition: informational, no change.
+
+### 1. Architecture
+
+The plan adds no new module, service or boundary; the design twice step does not apply. Red flag screen:
+- Hand synced list (flag 8): the paragraph lives in five packs and four registry entries. Fix already in the plan: a test fails the build when an entry's duty differs from its pack's added text.
+- Two ways to do one task (flag 6): none; routing reaches new hires through the pack and existing members through the card, one path each.
+
+Production failure per path: the card's rewrite (an AI call) fails or times out: the card shows its existing error and nothing changes, so the routing line is never half applied. A pack edit with a bad schedule fails pack validation in tests.
+
+No issues found beyond finding 1.
+
+### 2. Code quality
+
+Fits existing patterns: registry entries newest first with `packs`, `appendOnce` for role lines, starter jobs at pack level. No shared code extraction: the only repeated item is pack text, guarded by the drift test. No issues found.
+
+### 3. Tests
+
+Framework: `node tools/run-tests.cjs` (`package.json` `test`), node test files in `test/`.
+
+```
+CODE PATHS                                              USER FLOWS
+[+] resources/packs/*.json (kelly)                      [+] New office hires Support
+  ├── [GAP] paragraph, word swap, extra lines             └── [GAP] gets the text and the Friday job (pack test)
+  ├── [GAP] routing sentence after the first sentence   [+] Existing office, Support already hired
+  ├── [GAP] does line                                     ├── [GAP] one update card per Support member (registry test)
+  └── [GAP] starter job parses, focus under 600           ├── [GAP] card marks the role line change (card test)
+[+] src/shared/workStyleUpdates.ts                        └── [GAP] Keep mine changes nothing (existing test, extend)
+  ├── [GAP] four entries, newest first, packs filter    [+] Hired after ship
+  ├── [GAP] duty equals the pack's added text             └── [GAP] no offer (dedupe test per pack)
+  └── [GAP] new hire gets no offer
+[+] WorkStyleUpdateCards.tsx
+  └── [GAP] routing appended once to the rewrite
+[+] src/main/hive.ts (Michael)
+  └── [GAP] sentence present, after the anchor, excludes the reporter
+[+] en.json
+  └── [GAP] askMe.workStyleWhy.testimonialAsks
+
+Agent behavior: [GAP] [→EVAL] Support follows the cadence; Michael routes feeling news to Support
+
+COVERAGE: 0/14 paths tested today (new work)  |  Code paths: 0/10  |  User flows: 0/4
+QUALITY: all planned tests behavior level  |  GAPS: 14 (0 E2E, 1 eval)
+```
+
+Legend: ★★★ behavior + edge + error  |  ★★ happy path  |  ★ smoke check
+[→E2E] = needs integration test  |  [→EVAL] = needs LLM eval
+
+Every code path gap is covered by the tests in section 6 of the CEO review plus findings 1 and 2. The eval gap stays a no_claim: the repo has no agent eval suite (`package.json` has only `test` scripts), so agent behavior is checked by hand in the dev office (T6). Tests made obsolete: none.
+
+### 4. Performance
+
+No new calls, queries or caches. The weekly job's reading is bounded by the mailbox Support already reads; the card change is one string append. No issues found.
+
+### Outside voice (eng, native Claude; Codex kept to the adversarial pass by owner rule)
+
+| # | Finding | Disposition |
+|---|---|---|
+| O1 | High: pro and home duties (1538, 1549) and food (1425) and base (1440) sit at or over `CHANGE_MAX` 1500 (`src/main/workStyleConvert.ts:190,202`); main cuts them silently before the rewrite | Fixed: paragraph shortened to 1325 (pro 1429, home 1434, food 1319, measured), and a length test for every registry duty |
+| O2 | Medium: a rewrite that keeps the role line returns `handles: null` (`src/shared/jobChange.ts:73`), so appending to "the rewritten line" drops the routing | Fixed: `withUpdateRouting` appends to `handles ?? own role line`, applied to the analyze result. `appendOnce` matches exact text only; a reworded duplicate is an accepted limit |
+| O3 | Medium: a regex test on the TSX would pass with the null branch missing | Fixed: pure shared function tested through `loadTs` with three cases |
+| O4 | Medium: the weekly look resumed paused rows from Support's own mail, undoing a pause from a teammate's report | Fixed: the paragraph and focus say a teammate's pause ends only on that teammate's word; `source` names the teammate |
+| O5 | Low: the D6 card names a testimonial, so `askMissesSource` flags it every turn (`src/shared/ownerRequests.ts:548,711`) | Fixed: Support's message to Michael includes the asks file's path, so he can link it |
+| O6 | Low: "four packs draft" is card wording; the member's Sending setting decides (`src/shared/mailboxes.ts:420`); an ask awaiting approval was not covered by "one draft at a time" | Fixed: audit and cadence text say so; the paragraph says "while one waits as a draft or for approval, write no other" |
+
+Checked by the reviewer and holding: text caps (Work style at most 2680 of 3000, routing at most about 451 of 500, focus 480 of 600 after the change), starter jobs seeded only on hire, Use it or a fresh start, eng finding 3, agents can search sent mail.
+
+Eng review result: 3 eng findings and 6 outside voice findings, all resolved as mechanics under the owner's earlier decisions; no new decision for the owner.
+
+### Eng reality
+
+REALITY: premise-table pass 6 code premises re-checked for eng, unverified=0: CHANGE_MAX 1500, null handles, roleLineChange null, appendOnce exact match, starter jobs seeded on hire or Use it, askMissesSource src/main/workStyleConvert.ts:190
+REALITY: already-done pass no testimonial code on the running branch; only this plan (4698d3e7) docs/designs/testimonial-asks.md:1
+REALITY: surface-check pass loadTs loads src/shared TypeScript in tests as the plan's new test needs test/inbox-zero.test.cjs:19
+REALITY: binding-decisions pass D1 to D7 and E1 to E4 kept; eng changes are mechanics only src/shared/workStyleUpdates.ts:122
+REALITY: numbers pass duty lengths measured with node after shortening [measured: base 1325, pro 1429, home 1434, food 1319, focus 480] src/main/workStyleConvert.ts:190
+REALITY: deferred-asks pass no linked issue; nothing from the owner's request deferred docs/designs/testimonial-asks.md:8
+REALITY: pr-count pass one PR with the running branch, unchanged by this review src/shared/workStyleUpdates.ts:33
+
+Parallelization: sequential implementation, no parallelization opportunity (T2 and T4 depend on the T1 pack text).
+
+
+### Eng completion summary
+
+- Step 0: Scope Challenge, scope accepted as is
+- Reality rows: 7/7 applicable rows emitted (PLAN_REALITY phase=eng complete), 0 unverified premises
+- Architecture Review: 1 issue found (F1)
+- Code Quality Review: 0 issues found
+- Test Review: diagram produced, 1 gap identified beyond the planned tests (F2)
+- Performance Review: 0 issues found
+- NOT in scope: written (CEO review section, unchanged)
+- What already exists: written (CEO review section, unchanged)
+- TODOS.md updates: 0 items proposed to user
+- Failure modes: 0 critical gaps flagged
+- Unresolved decisions: 0 in this review
+- Outside voice: native Claude subagent, completed, 6 findings (1 High, 3 Medium, 2 Low), all fixed; Codex skipped by owner rule
+- Parallelization: 1 lane, 0 parallel / 6 sequential
+- Lake Score: N/A (no owner answers scored in this review)
+
 ## GSTACK REVIEW REPORT
 
 | Review | Trigger | Why | Runs | Status | Findings |
 |--------|---------|-----|------|--------|----------|
-| CEO Review | `/plan-ceo-review` | Scope & strategy | 2 (this plan: 1; the other was the calendar refresh plan) | CLEAR (this run, not yet logged) | 4 proposals, 4 accepted, 0 deferred |
-| Outside Review | native Claude reviewer after CEO review (Codex skipped by the owner's rule) | Independent 2nd opinion | 1 for this plan | completed (native); no completed external review | 9 findings; 8 resolved; 0 unresolved; 1 rejected with evidence |
-| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 0 for this plan (2 on the branch, for the calendar plan) | not run for this plan | none |
-| Design Review | `/plan-design-review` | UI/UX gaps | 0 for this plan (1 on the branch, for the calendar plan) | not run for this plan | none |
-| DX Review | `/plan-devex-review` | Developer experience gaps | 0 | not run | none |
+| CEO Review | `/plan-ceo-review` | Scope & strategy | 2 | CLEAR | 4 proposals, 4 accepted, 0 deferred |
+| Outside Review | native Claude subagent after CEO and Eng | Independent 2nd opinion | 5 | issues found, all resolved | 9 (CEO) and 6 (Eng) findings, all fixed or answered |
+| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 3 | ISSUES OPEN | 2 issues, 0 critical gaps (all resolved in the plan) |
+| Design Review | `/plan-design-review` | UI/UX gaps | 1 | n/a for this plan | no UI scope |
+| DX Review | `/plan-devex-review` | Developer experience gaps | 0 | — | — |
 
-- **OUTSIDE COVERAGE:** codex, plan review phase: skipped by the owner's standing rule (Codex only for the adversarial pass). Native Claude fallback: completed, 9 findings. Spec review: 3 rounds (5, 6, 7 of 10), 34 findings, all applied; the last round's 7 fixes checked against the plan text, not re-reviewed.
-- **VERDICT:** CEO CLEARED for this plan; eng review required.
+- **OUTSIDE COVERAGE:** native Claude subagent only, CEO and Eng phases completed; Codex outside review skipped by the owner's rule (adversarial pass only), so no external model coverage.
+- **VERDICT:** CEO CLEARED; eng review required (ISSUES OPEN means this pass found and fixed issues; a pass with no findings, or `/review` on the built diff, clears it).
 
 NO UNRESOLVED DECISIONS
