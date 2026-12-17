@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format is based on
 
 Don't Be Michael keeps its own version line, starting at 0.0.1.
 
+## [Unreleased]
+
+### Changed
+- **A stuck team member's card tells you what happened and what you can do.** It says what the member was trying to do, such as run a command on this computer or sign in to a connected service, and that this is a fault in the app, not something you did. It offers two choices: Try again, which now really restarts the member, and Leave them for now. If the same thing stops them again, Michael tells you once more.
+- **A calmer closing time bar.** Progress is a thin line along the top, the bar says which business it is switching to, Cancel is the one outlined button, and tomorrow's first events sit in a quiet line underneath with times that never break across two lines.
+
+### Fixed
+- **A team member still stuck after the app restarted them is reported automatically,** with fixed details only: what kind of step stopped them and whether the restart ran, never what they were working on.
+
 ## [0.6.4] (2026-12-17)
 
 ### Added

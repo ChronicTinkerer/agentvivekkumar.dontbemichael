@@ -308,6 +308,8 @@ src/
     scheduleTimes.ts         a schedule's "when" lines (every N or at a time, per day) and the next due slot
     officeTime.ts            the office's own time in words, in every inbox nudge, owner work order and promise note
                              (message ids are UTC), filled in again as a queued message is typed
+    clockParts.ts            a clock time split into its digits and its day period (AM or PM) in the locale's own
+                             order, for the closing bar's Tomorrow line
     hireTemplates.ts         the jobs the hire wizard offers, a hire's own folder, the instant distinct job rules
     workStyleText.ts         work style as plain words and as instructions: the prompts and plain fallbacks
     handoffRule.ts           only Michael assigns: the router sends a teammate's request to another teammate to him
@@ -370,6 +372,10 @@ src/
                              and the Work style helpers use it
     silentEngine.ts          the rules for a team member whose engine stops reporting to the app, and the card's
                              shape (branding/DESIGN.md 7.6b; the watch is main/silentWatch.ts)
+    stuckCause.ts            what a team member stuck on a prompt was trying to do, in plain words from a fixed list,
+                             for Michael's stuck card and the `agent-stuck` failure report; when the owner picks Try
+                             again, Michael writes to the `restart` route and main/hooks.ts (restartRequested) restarts
+                             the member (docs/designs/owner-talks-via-michael.md)
     claudePlan.ts            the owner's Claude plan and its monthly price, for Pulse's costs on a plan
     costFold.ts              the cost running total rule the lifetime ledger and Pulse share
     runCompare.ts            comparing a run that went wrong with one that went well: the pick, the transcript slices,

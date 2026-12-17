@@ -315,7 +315,8 @@ moving, and brings you only the decisions that need you.
 - A team member stuck on a prompt only a person could answer is restarted by the app, never
   handed to you for a 1:1. If the restart does not take, or it happens again within half an
   hour, Michael moves their work to a teammate and tells you once, and closing time does not wait
-  on them.
+  on them. His card says what the member was trying to do and that the app is at fault, and its
+  Try again restarts them.
 - One team member on the internet: Pete, the Research team member, is the only one who opens web
   pages or searches, in every office. A trust layer checks every message to Pete against the kinds
   of data you keep private and cleans Pete's answers. Pete is off until you turn them on, and sees
@@ -423,9 +424,9 @@ moving, and brings you only the decisions that need you.
   text says to check the picture first. It also lists your office's recent automatic reports, so
   your words can be matched to them.
 - Failures the developers can fix in code are reported automatically: a crash, a team member stuck
-  in a loop, a message that could not be delivered because of a bug. Each report is fixed fields
-  only, with no names, messages or files, and anything you can fix yourself is never sent. Setting
-  DO_NOT_TRACK stops it.
+  in a loop or still stuck on a prompt after a restart, a message that could not be delivered
+  because of a bug. Each report is fixed fields only, with no names, messages or files, and
+  anything you can fix yourself is never sent. Setting DO_NOT_TRACK stops it.
 - Copy on every file that opens in a tab: an email draft or a blog post pastes with its headings,
   bold, lists and links into Gmail, Outlook, Google Docs or WordPress, and as clean words with no
   Markdown marks into a plain box such as LinkedIn. A spreadsheet pastes as real cells, a picture
