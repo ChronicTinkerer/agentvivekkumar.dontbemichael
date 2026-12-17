@@ -1,0 +1,1010 @@
+# Read the calendar now: a manual refresh for the Today card
+
+Status: CEO review in progress (2026-12-17). Not built. The "Accepted scope: the spec" section wins over every other part of this file.
+Related: `today-calendar.md` (the Today card, its A1 refresh rule and the after build notes, which
+this builds on), `less-verbose-ui` (owner rule).
+
+## The ask (owner, 2026-12-17)
+
+"give ability to manually refresh cal"
+
+## System audit (before Step 0)
+
+- Review run in worktree `linux-release-signing-status-b0de0b`; code read from the running branch
+  `mit/remove-dead-bits` (main checkout, `c79daf10`), where this lands. No refresh work exists on
+  `origin/main` or the running branch since 2026-12-15 (`git log` on the three Today files).
+- The design doc finder returned `gmail-signin.md` (another feature). The source of truth for this
+  one is `today-calendar.md`: final spec, then the two "After build" owner notes.
+- Prior learning applied: calendar-refresh-15-minutes (confidence 10/10, from 2026-12-16). The owner
+  found 5 minutes too aggressive; 15 minutes is the automatic cadence. This plan does not change it.
+- Landscape: Google Calendar allows 600 query units per user per minute, on a sliding window, and
+  4xx and 5xx answers still count ([Calendar API quotas](https://developers.google.com/workspace/calendar/api/guides/quotas)).
+  Sync tokens cut cost, not staleness; push notifications need a public webhook a desktop app does
+  not have ([Synchronize resources efficiently](https://developers.google.com/calendar/api/guides/sync)).
+  So a manual read is the only way to be fresh sooner than the cadence.
+
+### How refresh works today
+
+```
+ renderer (useToday store)                     main (TodayCalendar)                 Google
+ ─────────────────────────                     ────────────────────                 ──────
+ every 60 s, on show, on focus ──today:get──▶  sync() with config
+                                               any connected copy due?  ──yes──▶   calendarList (hourly)
+                                                 due = no copy, or not covering     events per calendar
+                                                 today..tomorrow, or read ≥15 min,
+                                                 or failed and retry wait passed
+                                               ◀── view() of copies at once
+ card, chip, closing bar re-render ◀──────────  (the read lands; the next tick shows it)
+```
+
+- `src/main/todayCalendar.ts:17` `TODAY_STALE_MS = 15 min`; `:18` network retry 1 min; `:19`
+  calendar list hourly; `:80` `due()`; `:92` `get({ wait, waitMs })`; `:120` `kick()` with one
+  read at a time and an `again` flag (`:124` re-runs a plain `get()`).
+- `src/main/index.ts:5634` `today:get` (app page only, `waitMs` capped at 15 s);
+  `src/preload/index.ts:1501` `todayGet`.
+- `src/renderer/src/shell/useToday.ts:31` `refreshToday({ wait, waitMs })`, 60 s tick (`:48`),
+  visibility refresh (`:58`), a 3 s poll until the first read (`:39`).
+- `src/renderer/src/components/TodayCard.tsx:84` header: clock icon, "Today", date, InfoTip.
+  `:77-79` the card is not rendered at all with no events and no failed read (owner 2026-12-16).
+- Worst staleness today: an event added in Google shows up to 15 minutes plus one tick later; a read
+  that failed with an "other" error waits 15 minutes (`todayCalendar.ts:83`); a calendar newly
+  shared with the account waits up to an hour for the list (`:139`).
+- Existing refresh controls to match: Connectors "Refresh" ghost button that reads "Reading…" while
+  running (`ClaudeConnectorsSettings.tsx:93`); the memory graph's 28 px icon button with a circular
+  arrow (`MemoryGraphPanel.tsx:353`, `iconBtn` at `:490`).
+
+## 0A. Premise
+
+- **Real problem:** the owner changes or adds an event in Google (or a meeting moves) and the Today
+  card, chip and closing bar keep showing the old day for up to about 16 minutes. The owner has no
+  way to say "look again now", so they leave the app for Google Calendar, which is the thing the card
+  was built to save.
+- **Second pain:** after a failed read ("Couldn't read the calendar for a@x.com") that is not an auth
+  failure, the card waits 15 minutes before trying again; the only exits today are Sign in again or
+  waiting.
+- **Target outcome:** one obvious control that reads every connected calendar now, shows that it is
+  reading, and lands the result on the card, the chip and the closing bar together.
+- **Do nothing cost:** stale card for up to 16 minutes after a change; the owner learns to distrust it.
+- **Direct or proxy:** direct. A faster automatic cadence would be a proxy, and the owner already
+  rejected 5 minutes as too aggressive.
+
+Premise table:
+
+| premise | claim | receipt | verdict |
+|---|---|---|---|
+| P1 | Automatic reads happen at most every 15 minutes per account | `src/main/todayCalendar.ts:17,88` | verified |
+| P2 | Nothing lets the owner force a read | no caller passes a force option; `today:get` takes only `wait`/`waitMs` (`src/main/index.ts:5634-5638`) | verified |
+| P3 | The card hides when it has no events and no failed read | `src/renderer/src/components/TodayCard.tsx:77-79` | verified |
+| P4 | One read runs at a time and a request during it queues one more | `src/main/todayCalendar.ts:120-126` | verified |
+| P5 | Members read Google live through `md-google`, not through this cache, so "cal" here is the owner's Today card | `src/main/google.ts` member tools; `today-calendar.md` "Not changed" | verified |
+| P6 | Manual reads cannot exhaust Google quota at human click rates | 600 units per user per minute (quota page); one read is 1 list call per account per hour plus about 1 call per calendar | verified |
+
+unverified=0
+
+## 0B. What exists to reuse
+
+| Sub-problem | Reuse | Plan |
+|---|---|---|
+| Read every account now | `TodayCalendar.kick()`/`readDue()` | add a force path, not a second reader |
+| Coalesce clicks during a read | `running` + `again` (`todayCalendar.ts:120`) | carry the force through `again` |
+| Wait for the result in the window | `get({ wait, waitMs })`, `refreshToday({ wait })` | reuse with `force` |
+| Show it on card, chip and closing bar | `useToday` store publish | nothing new |
+| Reading state wording | `connectors.refreshing` "Reading…" | reuse the pattern, own `today.*` key |
+| Icon button look | `MemoryGraphPanel.tsx` circular arrow, `iconBtn` | reuse the glyph, size to the card header |
+
+REALITY: premise-table pass 6 premises, unverified=0 src/main/todayCalendar.ts:17
+REALITY: already-done pass no refresh work on origin/main or the running branch since 2026-12-15 src/main/todayCalendar.ts:92
+REALITY: surface-check pass today:get and todayGet exist and take only wait and waitMs src/main/index.ts:5634
+REALITY: binding-decisions pass 15 minute cadence (owner 2026-12-16) and the simple card (owner 2026-12-16) kept; decision log has no calendar rows docs/designs/today-calendar.md:1299
+REALITY: numbers pass 15 min stale [measured: src/main/todayCalendar.ts:17]; 60 s network retry [measured: src/main/todayCalendar.ts:18]; hourly list [measured: src/main/todayCalendar.ts:19]; 60 s read deadline [measured: src/main/todayCalendar.ts:20]; 30 s per call [measured: src/main/google.ts:28]; 600 units per user per minute [measured: Google quota page] src/main/todayCalendar.ts:17-20
+REALITY: deferred-asks pass no linked issue docs/designs/today-calendar-refresh.md:7
+REALITY: pr-count finding two PRs: D1, D6, E1 to E3, O1, O2 first; E4 after the owner's probe (no ship-policy file, default one PR per wave) docs/designs/today-calendar-refresh.md:1
+
+## 0C. Dream state
+
+```
+  CURRENT STATE                     THIS PLAN                          12-MONTH IDEAL
+  Card fresh within ~16 min;   ---> One control reads every       ---> The card is simply right: changes in
+  no way to look again; an          connected calendar now and         Google show within a minute without
+  "other" failure waits 15 min.     shows it is reading; failures      polling cost (incremental sync per
+                                    can be retried at once.            calendar), and a manual read is rarely
+                                                                       needed but always there.
+```
+
+This plan moves toward the ideal: the force path is the same path an incremental sync would use later.
+
+## Decision ledger
+
+| ID and owner | Contract and evidence | Current | Proposed | Status | Exact approval and scope |
+|---|---|---|---|---|---|
+| D1 (owner) | Where the owner can ask for a read, given the card hides when empty (P3) | A: icon in the card header, plus a fresh read when Needs you opens and the copy is over 1 minute old | B: header only; C: header plus Settings row (both declined) | approved | Owner answered D1 "Button and read on open (recommended)" (2026-12-17); scope: the header button and the read on open, nothing else |
+| E1 (owner) | A failed read line ("Couldn't read the calendar for a@x.com") that is not an auth failure offers "Try again", the same forced read | add a "Try again" link on non auth failure lines | defer, skip (declined) | approved | Owner answered D2 "Add to this plan (recommended)" (2026-12-17); scope: Try again on failure lines that do not offer Sign in again |
+| E2 (owner) | The refresh button's tooltip says when the calendar was last read ("Read 4 min ago") | tooltip and spoken label name the oldest read; view carries readAt per account | defer, skip (declined) | approved | Owner answered D3 "Add to this plan (recommended)" (2026-12-17); scope: tooltip and spoken label only |
+| E3 (owner) | Closing time always reads fresh for the Tomorrow line, not only when the copy is 15 minutes old | forced read within the same 5 s limit, never delays closing | defer, skip (declined) | approved | Owner answered D4 "Add to this plan (recommended)" (2026-12-17); scope: the closing bar Tomorrow read only |
+| E4 (owner) | Incremental sync (Google sync tokens) so reads cost less | build now, behind a probe with automatic fall back to the full read | defer (recommended, declined), skip (declined) | approved | Owner answered D5 "Add" (2026-12-17); reopened by spec review round 1 (same call count, fewer bytes only, probe edits a real calendar); owner answered D7 "Keep it in this change" (2026-12-17) with those facts. Scope: sync tokens in the Today reader, behind `TODAY_SYNC_TOKENS`, built only after the owner runs the probe in a dev build on a test calendar |
+| D6 (owner) | A read the owner asked for (button, Try again) fails with a network error | quiet rule: line only after 2 failures in a row (`todayCalendar.ts:113`) | A: asked reads (button, Try again) show their line at once; tick and open reads keep the quiet rule | B: quiet rule for all (declined) | approved | Owner answered D6 "Show at once after a press (recommended)" (2026-12-17); scope: asked reads only |
+| O1 (owner) | How a press gets its answer (outside voice 1, 2: High) | no shorter deadline; `reading` in the view; 3 s poll; Reading until done; a press during a read queues the follow up | keep the 15 s deadline and promotion (declined) | approved | Owner answered D8 "Wait for the real answer (recommended)" (2026-12-17); replaces the round 2 and 3 deadline mechanics |
+| O2 (owner) | A read when the window comes back to the front (outside voice 4) | `maxAgeMs: 60_000` on window focus and visibility, 5 s wait | defer, cut (declined) | approved | Owner answered D9 "Include (recommended)" (2026-12-17); scope: focus and visibility reads only |
+
+## 0E. Mode
+
+Mode: SELECTIVE EXPANSION; approved decisions at handoff: D1 (later: E1 to E4, D6, D7; see the ledger). Owner chose it from the four mode menu
+(2026-12-17, question logged, not auto decided).
+
+## 0G. HOLD checks inside SELECTIVE
+
+1. Complexity: about 9 files for D1 and E1 to E3, about 4 more with E4 (reader, cache, tests, a dev probe script); no new class or service.
+2. Minimum change for D1: a force option on the main read, the IPC and preload argument, the store
+   call, the header button, the read on Needs you open, one or two strings, tests, docs. Nothing in it
+   can be deferred without breaking D1, so no deferral question.
+3. Invariants kept: the 15 minute automatic cadence (owner 2026-12-16); the card still hides with no
+   events and no failure (owner 2026-12-16); never counted in Needs you; no motion (6A); fields only,
+   explanations behind an InfoTip (less verbose UI).
+
+## 0F. Cherry-pick candidates (history; all answered, see ledger rows E1 to E4, D7)
+
+Delight scan (five or more, each opt in):
+1. E1 "Try again" on a failed read line. S, low risk. The failure line today offers only Sign in
+   again; a network or Google error otherwise waits 1 to 15 minutes.
+2. E2 Last read time in the button tooltip. S, low risk. Tells the owner whether pressing is worth it.
+3. E3 Closing time reads fresh. S, low risk. The Tomorrow line is the last look before leaving.
+4. E4 Incremental sync (sync tokens). M, medium risk. Offered as a TODO; the owner added it (D5, kept in D7).
+5. Not offered (weak): a keyboard shortcut (Cmd+R reloads the window in development builds and is
+   easy to hit by mistake); refresh from the next event chip (the chip opens the card, which has the
+   button).
+
+## Answered: D1 (owner chose A, 2026-12-17)
+Commitment comparison:
+
+```text
+Commitment                               | Source/approval or pending | Current | A    | B    | C
+Refresh icon in Today card header        | pending                    | none    | yes  | yes  | yes
+Reachable when card is hidden (no events)| pending                    | no      | yes  | no   | yes (Settings)
+Extra reads without a click              | pending                    | none    | on Needs you open, copy over 1 min | none | none
+New surface outside Needs you            | pending                    | none    | none | none | Settings row button
+Forced read semantics (all connected accounts, calendar list too, one at a time) | pending | n/a | same | same | same
+Tests: force path in today-calendar.test.cjs, button in today-card.test.cjs | pending | n/a | + open path | same | + settings button
+```
+
+Coverage score (same work, different coverage of "the owner can refresh when the card is stale"):
+A 10 (covers the hidden card case where the first new event is missing), B 6 (unreachable exactly
+when a newly added first event is missing), C 9 (covered, but from a screen the owner rarely opens).
+
+Question: D1 — D1: Where can the owner ask for a fresh calendar read? Project: dontbemichael, Today card on Needs you. ELI10: The card reads Google every 15 minutes. A refresh button on the card fixes "I just changed a meeting". But the card disappears when there is nothing today or tomorrow, so if you just added your first meeting, there is no card and no button. Stakes: a refresh that is missing in exactly the case it is needed. Recommendation: A because opening Needs you is already "show me my day", so a read then (at most once a minute) covers the hidden card with no new screen. Completeness: A 10/10, B 6/10, C 9/10.
+Header: Refresh
+A) Button and read on open (recommended)
+A circular arrow in the Today card header reads every connected calendar now; opening Needs you also reads when the copy is over 1 minute old. Effort S, risk low, reuses the read path; tests cover both. ✅ Works even when the card is hidden. ✅ No new screen. ❌ Adds reads when the column opens often, at most one a minute.
+B) Button on the card only
+The same header button and nothing else. Effort S, risk low, smallest diff. ✅ Smallest change. ✅ No reads without a click. ❌ Cannot refresh when the card is hidden, which is when a newly added first meeting is missing.
+C) Button plus Settings row
+The header button, plus a "Read calendar now" button on the Google row in Settings, Connections. Effort S, risk low. ✅ Reachable when the card is hidden. ✅ No reads without a click. ❌ The owner has to know to go to Settings; two places to maintain.
+
+## Answered: D2 / E1 (owner chose Add, 2026-12-17)
+Question asked: "Should a failed calendar read line offer Try again?" A) Add to this plan (recommended)
+B) Defer to TODOS.md C) Skip. Options differ in kind; no completeness score. Answer: A.
+
+## Answered: D3 / E2 (owner chose Add, 2026-12-17)
+Commitment comparison:
+
+```text
+Commitment                              | Source/approval or pending | Current | A (add) | B (defer) | C (skip)
+Refresh button tooltip names last read  | pending                    | none    | yes     | TODO      | no
+Visible text added to the card          | less verbose UI rule       | none    | none    | none      | none
+Needs a read time in the view           | pending                    | no      | readAt per account in TodayView | no | no
+```
+
+Note: options differ in kind, not coverage, so there is no completeness score.
+
+Question: D3 — E2: Should the refresh button's tooltip say when the calendar was last read? ELI10: hovering the new button could say "Read 4 min ago" (the oldest account's read time). It tells you whether pressing is worth it. Nothing new shows on the card itself, only in the tooltip. Recommendation: A because it is one tooltip string and it makes the button's effect visible after you press it (the time jumps to "just now"). Note: options differ in kind, not coverage.
+Header: Read time
+A) Add to this plan (recommended)
+The button's tooltip and spoken label say "Refresh, read 4 min ago" ("just now" under a minute). Effort S, risk low; the view carries each account's read time. ✅ Shows the press worked. ✅ No visible text added. ❌ One more field in the view sent to the window.
+B) Defer to TODOS.md
+Write it up for later; the tooltip just says "Refresh". Effort S (zero implementation work now). ✅ Smaller change today. ✅ Kept for later. ❌ Pressing gives no sign it worked when nothing changed.
+C) Skip
+The tooltip says "Refresh" only. Effort S (zero implementation work). ✅ Simplest. ✅ Nothing to keep current. ❌ Same as B, with no TODO.
+Answer: A.
+
+## Answered: D4 / E3 (owner chose Add, 2026-12-17)
+Commitment comparison:
+
+```text
+Commitment                               | Source/approval or pending | Current             | A (add)              | B (defer) | C (skip)
+Closing bar Tomorrow line read            | E5 of today-calendar.md    | stale only, 5 s cap | forced, 5 s cap      | as today  | as today
+Closing ever waits on the read            | E5: never delays closing   | no                  | no                   | no        | no
+Extra Google reads                        | pending                    | none                | one per closing      | none      | none
+```
+
+Note: options differ in kind, not coverage, so there is no completeness score.
+
+Question: D4 — E3: Should closing time always read the calendar fresh for its Tomorrow line? ELI10: when you close the office, the closing bar shows tomorrow's first 3 events. Today it reads Google again only if the last read is 15 minutes old, so a meeting moved 10 minutes ago can show at the old time as you leave. A fresh read there costs one read per closing and still never slows closing (5 second limit, it shows the old list if Google is slow). Recommendation: A because it is the last look before you leave, and it is one flag on a call that already exists. Note: options differ in kind, not coverage.
+Header: Closing
+A) Add to this plan (recommended)
+Closing time asks for a forced read with the same 5 second limit; the line updates if it lands. Effort S, risk low; reuses the D1 force flag. ✅ Tomorrow is right as you leave. ✅ Closing still never waits. ❌ One extra read per closing.
+B) Defer to TODOS.md
+Keep the stale only rule and write it up for later. Effort S (zero implementation work now). ✅ Smaller change today. ✅ Kept for later. ❌ A recent change can still show wrong at closing.
+C) Skip
+Keep closing as it is. Effort S (zero implementation work). ✅ No extra reads. ✅ No change to a shipped flow. ❌ Same as B, with no TODO.
+Answer: A.
+
+## Answered: D5 / E4 (owner chose Add, 2026-12-17, against the Defer recommendation)
+Commitment comparison:
+
+```text
+Commitment                               | Source/approval or pending | Current | A (add)            | B (defer)        | C (skip)
+Incremental sync with sync tokens        | pending                    | none    | built now (M)      | TODO, P3         | none
+Full read on every forced or due read    | today-calendar.md A1       | yes     | replaced by deltas | yes              | yes
+Cadence (15 min automatic)               | owner 2026-12-16           | 15 min  | 15 min             | 15 min           | 15 min
+```
+
+Note: options differ in kind, not coverage, so there is no completeness score.
+
+Question: D5 — E4: Incremental calendar sync, now, later or never? ELI10: every read today fetches two whole days of events. Google can instead hand back only what changed since last time (a "sync token"). That makes each read cheaper, but it is a rework of how the cache stores events and how it handles a token Google throws away. It does not make the card fresher by itself: the 15 minute cadence stays your call. Recommendation: B because the button solves the freshness problem now, and sync tokens are a medium sized rework with its own failure modes, worth doing only if read cost ever shows up. Note: options differ in kind, not coverage.
+Header: Sync tokens
+A) Add to this plan
+Rework the reader to keep a sync token per calendar and fetch only changes, with a full reread when Google refuses the token. Effort M, risk medium. ✅ Cheaper reads. ✅ Path to fresher reads later. ❌ Grows a small change into a rework with new failure modes.
+B) Defer to TODOS.md (recommended)
+Write a P3 TODO with the context and build only the button now. Effort S (zero implementation work now). ✅ Keeps this change small. ✅ The idea is kept with its reasons. ❌ Reads stay full fetches.
+C) Skip
+Drop the idea. Effort S (zero implementation work). ✅ Nothing to track. ✅ No rework risk. ❌ Loses the path to the 12 month ideal.
+Answer: A (Add). The 15 minute cadence is unchanged; E4 changes what a read fetches, not how often.
+
+## Accepted scope: the spec
+
+This section wins over every other part of this file; the sections around it are history. Every line
+traces to D1, D6, E1, E2, E3 or E4 (ledger), or to a spec review fix inside them.
+
+### Read freshness option (main, `src/main/todayCalendar.ts`) — D1, D6
+- `get()` gains `maxAgeMs?: number` and `asked?: boolean`. A connected account's copy is due when
+  `now - lastAttempt >= maxAgeMs`, where `lastAttempt` is `triedAt` (success or failure), as well as by
+  the existing rules. Default `maxAgeMs` is `TODAY_STALE_MS` (15 minutes); the minute tick passes nothing.
+  `maxAgeMs: 0` with `>=` means a press always re-reads every connected account, even straight after a
+  read; that is intended.
+- Callers: the button and Try again pass `{ maxAgeMs: 0, asked: true }`; the closing bar passes
+  `{ maxAgeMs: 0 }`; Needs you opening passes `{ maxAgeMs: 60_000 }`.
+- Due by `maxAgeMs` also skips the failure retry wait (`todayCalendar.ts:83`). Only `maxAgeMs: 0` also
+  reads the calendar list (a newly shared calendar shows at once); `60_000` keeps the hourly list.
+- `needs-attention` accounts are still never read.
+- `maxAgeMs` and `asked` are passed through `kick()` into `readDue()`, which uses them in its own due
+  check (`todayCalendar.ts:131`). A request during a running read stores the smallest `maxAgeMs` and
+  `asked` (any true wins) for the follow up read and clears them once that read starts. Many presses
+  during one read make one follow up read.
+- A `get({ wait })` waits until no read is running (through any queued follow up, as `settle()` does)
+  or until `waitMs`, so a press during a tick read returns the forced result, not the old one.
+- D6: a failure from an `asked` read is recorded with `inARow` at least `TODAY_QUIET_FAILURES`, so its
+  line shows at once. Tick and open reads keep the two in a row rule (parent F1).
+- `view()` adds `readAt` per account (E2) and a `seq` that grows with every landed read. `seq` only
+  orders views in the window; it is not the config generation parent A1 left out (today-calendar.md:84).
+- O1 (owner): no shorter deadline for asked reads; every read keeps `TODAY_DEADLINE_MS` (60 s).
+  `view()` adds `reading: true` while a read or its queued follow up runs. A press during a running read
+  only stores the follow up (smallest `maxAgeMs`, any `asked`); no promotion, no second timer. D6 still
+  applies to the asked follow up when it really fails.
+
+### IPC and preload — D1
+- `today:get` accepts `maxAgeMs` only as a finite number from 0 to 900,000 and `asked` only as `true`;
+  anything else is ignored. App page only, as now. No new channel.
+
+### Window store (`src/renderer/src/shell/useToday.ts`) — D1
+- `refreshToday({ maxAgeMs, asked, wait, waitMs })`. Results are published by the view's `seq` (pure
+  helper `newerView(shown, next)` in `src/shared/todayEvents.ts`): a view with a lower `seq` than the one
+  shown is dropped, whoever asked (today the latest caller wins,
+  `useToday.ts:36`, which drops a waited answer when a tick starts during it).
+- The button and Try again show Reading from the press until a view arrives with `reading` false and a
+  `seq` above the one seen at the press (O1). While a press waits, the store asks every 3 seconds (the
+  existing poll, `useToday.ts:39`). Open, return and closing reads do not set the button's Reading.
+- Wait limits per call: button and Try again 15 seconds (then the 3 s poll carries on); open, return
+  and closing 5 seconds. Nothing is cut off; a slow read lands when it lands.
+
+### Refresh button (`TodayCard.tsx` header) — D1, E2
+- A circular arrow icon button (the memory graph glyph, `MemoryGraphPanel.tsx:354`) before the
+  InfoTip, 28 px target, `ink-3` icon, hover `card-2`, `indigo` focus ring. No spin (6A).
+- While reading: `aria-disabled="true"`, `aria-busy`, presses ignored, tooltip "Reading…". Never the
+  `disabled` attribute, so keyboard focus stays on it.
+- Tooltip and spoken label (E2) from the oldest `readAt` among accounts with a `readAt` and no
+  `failure` in the view: "Refresh, read just now" (under a minute), "Refresh, read 4 min ago", "Refresh,
+  read 2 h ago". "Refresh" when no account qualifies (outside voice 8: no yesterday or dated forms). A pure helper `refreshAge(view, now)` in
+  `src/shared/todayEvents.ts`. Keys `today.refresh`, `today.refreshAge*` (i18n plurals),
+  `today.refreshing` ("Reading…"), `today.tryAgain` ("Try again"); no dashes.
+- Shows whenever the card shows, including the first read state. When a press or Try again leaves
+  the card hidden, focus moves to the Needs you column (its region, `tabIndex -1`).
+
+### Read when Needs you opens — D1
+- Trigger: the board goes from not shown to shown, where shown is `rightColumn === 'board' &&
+  !columnMinimized && floorView` is the office or a file, computed from the store (not from AskMeTab's
+  `boardHidden`, which ignores `rightColumn`, and not inside AskMeTab, which unmounts in person mode).
+  The check runs in an always mounted place: a store subscription set up with the `useToday` store. It
+  covers opening the column, un-minimizing, coming back from another floor view, person to board, and
+  the automatic opens (an ask arriving, Today events, `App.tsx:388-399`). The first evaluation at launch
+  does not count: `start()` already reads then. The rule is a pure helper `boardOpened(prev, next)` in
+  `src/shared/todayEvents.ts`. The window then calls `refreshToday({ maxAgeMs: 60_000, wait: true,
+  waitMs: 5_000 })`. Window focus and the visibility refresh are unchanged (plain).
+- A newly found event makes a hidden card show; the shipped rule then keeps the column open
+  (today-calendar.md, After build). The 60 second age keeps it to at most one read a minute.
+
+### Read when the window comes back — O2
+- When the app window comes back to the front (window `focus` after a blur, or `visibilitychange` to
+  visible), the store asks with `{ maxAgeMs: 60_000, wait: true, waitMs: 5_000 }` instead of the plain
+  refresh it does today on visibility (`useToday.ts:58`). The first evaluation at start does not count.
+  Pure helper `windowReturned(prev, next)` in `src/shared/todayEvents.ts`. At most one read a minute,
+  shared with the read on open (both use the 60 s age).
+
+### Try again on a failed read line — E1
+- Shown only on the line of a **connected** account whose last read failed (`failure` present and
+  `signIn` false and the account is connected). A `needs-attention` account is never read, so its line
+  keeps Sign in again or nothing, as today. Same read as the button; `aria-disabled` while reading.
+  The view gains `retry: true` on those failures so the window does not need the account status.
+
+### Closing bar — E3
+- `ClosingTomorrow` calls `refreshToday({ maxAgeMs: 0, wait: true, waitMs: 5_000 })` each time it
+  mounts (an error then Try again on the closing bar mounts it again). It shows the
+  cached list at once (as shipped, `TodayCard.tsx:223`), replaces it if the read lands, and keeps it if
+  the read fails or is slow. Closing never waits on it. Behavior change against parent E5's wording
+  ("a failed read shows nothing"): the shipped code already shows the cache; this keeps that.
+
+### Incremental sync — E4 (owner D7: keep, behind a probe the owner runs)
+- **Probe (gate, before building).** Runs inside the main process of a dev build, started with
+  `DBM_TODAY_PROBE=<calendar id> npm run dev`; ignored when `app.isPackaged`, so packaged builds never
+  run it. It uses the account's stored sign in through the existing token store, never copies tokens
+  out, and prints pass or fail per check (event ids and fixed words only, no titles) to the dev
+  terminal; the owner pastes the result into this doc. The owner picks a test calendar. Steps: (1) a full read
+  with exactly the new full query: `timeMin`, `timeMax`, `singleEvents=true`, `eventTypes` repeated,
+  `maxResults=250`, paging, **no `orderBy`**; check `nextSyncToken` arrives on the last page. (2) The
+  owner edits one single event, cancels another, moves a whole recurring series to a new time, makes a
+  "this and following" edit, and deletes a recurring series.
+  (3) A delta with `syncToken`, `singleEvents=true` and the same `eventTypes`; check the changes come
+  back, the old instance ids of the moved and split series come back cancelled, the series deletion comes
+  back (as instances or as the series id), and nothing expands without bound. Flow: step (1) runs at
+  start, prints "edit now" and a 3 minute countdown, then step (3) runs in the same process, so the
+  token never leaves memory. A failed probe's result is written here and its code removed in that commit. Any failure, including `eventTypes` being refused with a token, fails the probe: E4 is not
+  built and the owner is told why; D1, D6, E1 to E3 ship without it. The result is recorded in this doc.
+- **Switch.** `TODAY_SYNC_TOKENS`, a constant in `src/main/todayCalendar.ts` (not a build define),
+  true once E4 is built; false means every read is a full read, as today. Turning it off needs a patch
+  release: there is no runtime switch. E4 ships in its own PR after the probe. If the probe has not been run by the time D1, D6, E1 to E3 are ready, they ship
+  and E4 waits.
+- **Full query change.** With the switch on, the full read drops `orderBy=startTime`; order comes
+  from `dedupeRows` (`todayEvents.ts:147`). A calendar whose full read reaches `TODAY_EVENTS_CAP` is read
+  again with `orderBy=startTime` (as today) so it keeps the earliest events, and gets no token.
+- **Reader contract.** `deps.read` takes, per calendar, its token and its typed or untyped choice, and
+  returns per calendar either `{ full: rows, token? }` or `{ delta: { upserts, removes }, token }`.
+  `TodayReadResult` keeps its account level `ok`, `kind`, `signIn`, `cutShort`, `calendars`.
+- **Merge.** A delta applies only after its last page. A failure part way: when the whole account
+  fails (auth or network) the calendar keeps its old rows and token; when only that calendar fails
+  (`other`), it loses its rows and token, as any calendar failing alone does today. Removed: a cancelled event, one the self attendee declined, one `todayRow()` turns
+  into nothing, and every row whose `recurringEventId` equals a cancelled id. Others replace by
+  `(calendarId, eventId)`. When a read lands, stored rows that do not overlap today and tomorrow are
+  dropped, using the same overlap rule as `todaySections` (all day rows by `startDate` and `endDate`,
+  never by `start`, which is 0 for them; a timed event that began yesterday and runs into today stays).
+- **Calendars that leave the list:** on any calendar list read, rows and tokens of calendars no longer
+  listed are dropped.
+- **Full read instead of a delta:** no token (first read, app start); the copy no longer covers today
+  and tomorrow (new day); Google answers 410; the calendar is new in the list or its typed choice
+  changed; a delta reaching 1,000 changes (paging stops, the partial pages are dropped, then a full
+  read); a calendar whose full read stops at `TODAY_EVENTS_CAP` never gets a token, so it stays on full
+  reads.
+- **Tokens cleared** wherever the calendar list is cleared today: a new sign in or any account change
+  (`todayCalendar.ts:73`).
+- **Errors keep today's rules exactly:** an auth or network failure fails the account and keeps its
+  last rows and tokens; a calendar that fails alone loses its rows (as shipped, the skip in
+  `readTodayEvents`, `google.ts` about 619-634) and its token.
+- Tokens live in memory only, never on disk or in logs.
+
+### Tests
+- `test/today-calendar.test.cjs`: `maxAgeMs: 0` reads a fresh copy; `60_000` reads a 2 minute old copy
+  and not a 30 second one; a press during a tick read runs one follow up and the waiting caller gets
+  its result; many presses during a read make one follow up; `asked` network failure shows at once,
+  tick failure stays quiet once (D6); `maxAgeMs: 0` re-reads the list, `60_000` does not; age is from
+  `triedAt` for a failing account; `needs-attention` is never read; `retry` only on connected failures;
+  `seq` grows.
+- IPC: `maxAgeMs` out of range, not a number, or `asked` not `true` is ignored (unit test on the
+  argument check, pulled into a small pure helper).
+- `test/today-events.test.cjs` (pure helpers through `loadTs`): `refreshAge` (just now, min, h,
+  none, every account failed); `newerView` (a lower `seq` never replaces a higher one); `pressDone`
+  (Reading ends only on `reading` false and a higher `seq` than at the press); `windowReturned` (O2:
+  focus or show after a blur or hide; not the first evaluation); `boardOpened` (closed to board, un-minimize, office return from another floor view,
+  automatic opens, person to board; not on other changes, not on the first evaluation).
+- `test/today-calendar.test.cjs` also: `reading` is true through a read and its follow up and false
+  after; a press during a running read queues one asked follow up (no deadline change); an asked read
+  past the 60 s deadline shows its failure at once (D6), a tick read past it stays quiet once; a slow but
+  working account (answers at 40 s) lands its list with no failure line.
+- `test/today-card.test.cjs` (source checks): Reading state uses `aria-disabled`, not `disabled`, on the
+  button and Try again; Try again only where the view says `retry`.
+- E4 (only if built): delta upsert and remove; 410 then full read; the 1,000 cut; cancelled single
+  event and cancelled series id; token cleared on a new sign in; capped calendar never gets a token;
+  a delta failing part way (account level keeps rows and token; calendar level drops them); switch off
+  means full reads; full query has no `orderBy`; a capped calendar is re-read with `orderBy` and keeps
+  the earliest; all day and yesterday started rows survive the window drop; a calendar that left the
+  list loses its rows and token; a moved series and a "this and following" edit leave no stale rows.
+
+### Not changed
+The round 2 known limit (Needs you already open, card hidden) is closed by O2: coming back to the
+window reads anything over a minute old. Left: an owner who never leaves the window sees a Google change
+made elsewhere (a phone, a teammate) at the next 15 minute read or a press.
+
+The 15 minute automatic cadence (owner 2026-12-16). The card hides with no events and no failed read
+(owner 2026-12-16). Never counted in Needs you. Members, grants, Michael, schedules, the broker and the
+`md-google` tools.
+
+## Spec review round 1 (2026-12-17, Claude subagent): score 5/10, FAIL
+
+Findings and what was done (applied fixes are in the spec below; choices go to the ledger):
+- Completeness 1 to 3 (a waiting `get` ends before the queued read; `useToday` drops a waited answer
+  when a tick starts during it; `readDue()` recomputes due without `maxAgeMs`): applied, D1 contract.
+- Completeness 4 (E4 cases: capped calendar has no token, deltas applied whole, 1,000 cut mid paging,
+  tokens cleared on a new sign in, untyped fallback kept per calendar, series removal): applied to E4 if
+  it stays (D7).
+- Completeness 5 (tests named nowhere in the spec): applied, Tests section.
+- Consistency 1 (Try again on accounts never read): applied as a correction of E1 (Try again only for
+  connected accounts whose last read failed; elsewhere it could do nothing).
+- Consistency 2 (E4 changed the calendar failing alone rule): applied, today's rule kept.
+- Consistency 3 (eventTypes with a token): applied, the probe fails E4 if eventTypes is refused.
+- Consistency 4 (CEO 10x overclaimed "within a minute of looking"): applied, claim lowered to what is
+  built; no focus read added.
+- Consistency 5 (stale history lines): applied, history marked superseded.
+- Consistency 6 (E3 vs parent E5 "a failed read shows nothing"): applied, stated: the closing line
+  shows the cached list at once, as the shipped code does (`TodayCard.tsx:223`); a failed forced read
+  leaves it.
+- Clarity 1 (D6 open): asked, ledger row D6.
+- Clarity 2 to 8: decided as small mechanics (owner rule, plan reviews decide small choices):
+  age from the last attempt; list read only on `maxAgeMs: 0`; open trigger named; `reading` counted and
+  set only by the button and Try again; tooltip ages and keys; E4 read contract; `aria-disabled`.
+- Scope note (E4 basis): reopened as D7.
+- Feasibility 1 and 2 (probe query and who runs it): part of D7.
+- Feasibility 5 (no off switch): decided, a constant `TODAY_SYNC_TOKENS` like `GMAIL_SIGNIN`, if E4 stays.
+
+## Answered: D7 / E4 reopened (owner chose Keep, 2026-12-17, against the Defer recommendation)
+Commitment comparison:
+
+```text
+Commitment                         | Source/approval or pending | Current (D5) | A (keep, owner probe) | B (defer) | C (cut)
+Sync tokens in the Today reader     | D5 approved, reopened      | build        | build if probe passes | TODO P3   | none
+Google calls per read               | measured: one events.list per calendar either way | same | same | same | same
+Bytes per read                      | estimate                   | fewer        | fewer                 | as today  | as today
+Probe edits a real calendar         | new fact                   | unstated     | owner runs it on a test calendar in a dev build | none | none
+New failure modes (410, partial delta, series removal) | review | yes | yes, behind TODAY_SYNC_TOKENS | none | none
+```
+
+Note: options differ in kind, not coverage, so there is no completeness score.
+
+Question: D7 — E4 (reopened): Sync tokens, still in this change? ELI10: you chose to add incremental sync. The review found I described it wrong: it does not cut the number of calls to Google (still one per calendar each read), it only sends less data back. It does not make the card fresher; the button does that. It adds new ways to go wrong, and proving it works needs a test where you change and delete events on a real (test) calendar. Recommendation: B because the button, Try again and closing read already deliver the freshness you asked for, and sync tokens cost a rework and a hands on test for a data saving nobody has felt. Note: options differ in kind, not coverage.
+Header: Sync tokens
+A) Keep it in this change
+Build it behind a switch, after you run a probe in a dev build on a test calendar (I prepare the script; you sign in and edit). Effort M, risk medium. ✅ Less data per read. ✅ Ready if reads ever get heavy. ❌ Same call count, new failure modes, and a test you have to run.
+B) Defer to TODOS.md (recommended)
+Ship the button, Try again, read time and closing read now; write sync tokens up as a P3 TODO with these facts. Effort S (zero implementation work now). ✅ Small, safe change. ✅ Kept with the real tradeoff. ❌ Reads stay full fetches.
+C) Cut it
+Drop sync tokens. Effort S (zero implementation work). ✅ Nothing to track. ✅ No rework. ❌ Loses the option if reads ever get heavy.
+Answer: A (Keep).
+
+## Answered: D6 (owner chose A, 2026-12-17)
+Commitment comparison:
+
+```text
+Commitment                                   | Source/approval or pending          | Current          | A (asked reads show at once) | B (quiet rule for all)
+Network failure line after a button press     | parent F1, eng outside voice 5      | after 2 in a row | at once                      | after 2 in a row
+Network failure line after a tick or open read| parent F1                           | after 2 in a row | after 2 in a row             | after 2 in a row
+Wake and unlock flash protection              | parent F1                           | yes              | yes (presses are not wakes)  | yes
+```
+
+Note: options differ in kind, not coverage, so there is no completeness score.
+
+Question: D6 — D6: When you press Refresh and Google can't be reached, should the card say so at once? ELI10: today a network failure shows "Couldn't read the calendar" only after two failures in a row, so waking the laptop never flashes a warning. But if you press Refresh and it fails, the button just stops saying "Reading…" and nothing tells you it failed. Recommendation: A because a press deserves an answer, and a press is never the wake reconnect the quiet rule protects against. Note: options differ in kind, not coverage.
+Header: Failed press
+A) Show at once after a press (recommended)
+A read from the button or Try again that fails shows its line straight away; automatic and on open reads keep the quiet rule. Effort S, risk low; one test. ✅ A press always gets an answer. ✅ Wake reconnects still stay quiet. ❌ Two rules for the same failure.
+B) Keep the quiet rule for all
+A failed press shows nothing until a second failure. Effort S (zero implementation work). ✅ One rule. ✅ No change to shipped behavior. ❌ A failed press looks like it worked.
+Answer: A.
+
+## Spec review round 2 (2026-12-17, Claude subagent): score 7/10, FAIL
+
+All applied in the spec, as corrections or small mechanics inside approved rows (owner rule, plan
+reviews decide small choices); no new owner question:
+- Completeness 1 (a stalled press outlives the 15 s wait): asked reads get a 15 s deadline.
+- Completeness 2 (floor view return): trigger is the board's hidden to shown, pure helper.
+- Completeness 3 (open column, hidden card): written as a known limit; no focus read added.
+- Completeness 4 (calendar leaving the list under E4): rows and token dropped.
+- Completeness 5 (tests): added.
+- Consistency 1 (part way delta vs calendar failure): account level keeps, calendar level drops.
+- Consistency 2 (CEO "disabled"): CEO summary says aria-disabled.
+- Consistency 3 (citation): corrected to `readTodayEvents`.
+- Consistency 4 (`seq` vs A1 "no generation"): one line added.
+- Clarity 1 (switch value): not built until the probe passes, ships on once built, E4 waits if no probe.
+- Clarity 2 (probe mechanism): env variable on a dev build, never packaged, prints to the dev terminal.
+- Clarity 3 (ages): yesterday only for the previous day, a date otherwise, set defined from the view.
+- Clarity 4 (keys): `today.refreshing`, `today.tryAgain`.
+- Feasibility 1 (all day rows dropped by `start`): overlap rule, as `todaySections`.
+- Feasibility 2 (capped calendar without `orderBy`): re-read with `orderBy`, no token.
+- Feasibility 3 (renderer tests cannot run): pure helpers in `todayEvents.ts`, tested through `loadTs`.
+
+## Spec review round 3 (2026-12-17, Claude subagent): score 8/10, FAIL (final round)
+
+- Completeness 1 (a press during a running non asked read waits behind its 60 s deadline): applied,
+  the running read is promoted to asked with a 15 s deadline from the press; test added.
+- Clarity 1 (open trigger cited AskMeTab, which ignores `rightColumn` and unmounts in person mode):
+  applied, computed from the store in an always mounted subscription; first evaluation excluded; test
+  case person to board added.
+
+## Spec review outcome
+
+Three reviewer launches (the cap). Scores: 5, 7, 8. Round 3's two issues were fixed in the spec and
+checked against the amended text, not re reviewed: issues verified: 2 of 2 (applied edits, not a
+verdict). Spec not re-verified after round 3.
+
+## 0H. Document approval
+Owner answered "Approve and continue (recommended)" (2026-12-17): these versions of this plan and the
+CEO summary (`~/.gstack/projects/agentvivekkumar-dontbemichael/ceo-plans/2026-12-17-today-calendar-refresh.md`).
+
+## 0I. Temporal interrogation
+
+```
+  HOUR 1 (foundations):  maxAgeMs and asked through get → kick → readDue; the follow up keeps the
+                         smallest maxAgeMs; a waiting get waits through the follow up; seq in view().
+  HOUR 2-3 (core):       the 15 s asked deadline and promoting a running read (its deadline timer must
+                         be replaceable, so readDue keeps one deadline per read, not a fixed race);
+                         D6 inARow; retry flag; IPC argument helper.
+  HOUR 4-5 (integration):useToday seq ordering and reading count; boardOpened subscription on the store
+                         (useToday imports the store: new, one way); the header button, Try again,
+                         ClosingTomorrow maxAgeMs 0.
+  HOUR 6+ (polish/tests):pure helper tests; then E4 only after the owner's probe result is pasted here.
+```
+
+Feasibility blockers: none for D1, D6, E1 to E3. E4 is blocked on the owner's probe (by design).
+Effort: human team about 2 days for D1, D6, E1 to E3 and 2 to 3 more for E4; CC about 1.5 h and 2 h.
+
+## Review sections
+
+Current scope (Section 1 preface): mode SELECTIVE EXPANSION (owner choice). Accepted: D1, D6, E1, E2,
+E3, E4 (kept by D7). Deferred: none. Rejected: D1 B and C, D6 B, D7 B and C. Pending: none.
+
+### Section 1: Architecture
+
+```
+  renderer                                         main                                  Google
+  ┌──────────────────────────────┐   today:get    ┌──────────────────────────────┐
+  │ TodayCard header [⟳] ─────────┼─{maxAge 0,────▶│ today:get arg helper (new)   │
+  │ Try again (E1) ───────────────┤  asked}        │  ▼                           │
+  │ boardOpened sub (new) ────────┼─{maxAge 60s}──▶│ TodayCalendar.get            │
+  │ ClosingTomorrow (E3) ─────────┼─{maxAge 0}────▶│  kick(maxAge, asked) ────────┼──▶ calendarList
+  │ minute tick / focus ──────────┼─{}────────────▶│  readDue: due(c, maxAge)     │    events (full or
+  │                              │                │  asked deadline 15 s / 60 s  │    delta, E4)
+  │ useToday store               │◀── view{seq,──│  land: rows, readAt, tokens  │
+  │  newerView(seq) (new)        │   readAt,retry}│  view()                      │
+  │  reading count (new)         │                └──────────────────────────────┘
+  └──────────────────────────────┘
+```
+
+- New coupling: `useToday.ts` subscribes to the app store for `boardOpened` (one way, store to
+  calendar store). Justified: it is the one always mounted place that already owns Today reads.
+- Scaling: a read is per account in parallel; 10x accounts is 10x calls per press, still far under 600
+  units per user per minute (each account is its own user). Fine.
+- Single points of failure: one `TodayCalendar`; a stuck read is bounded by the deadlines.
+- Security: no new channel; `today:get` gains two validated arguments (Section 3).
+- Rollback: revert the change (no data on disk to migrate); E4 alone: `TODAY_SYNC_TOKENS` off.
+- Value test: no artifacts about the work; the probe script is a build gate the owner asked for (D7),
+  retired once E4 is built (deleted with the E4 commit, its result kept in this doc).
+- No issues needing a decision.
+
+### Section 2: Error and rescue map
+
+```
+  CODEPATH                          | WHAT CAN GO WRONG                   | CLASS
+  today:get arg helper              | bad maxAgeMs or asked from page      | invalid input
+  TodayCalendar.readDue (asked)     | Google slow past 15 s                | deadline
+                                    | network down                         | network
+                                    | 401 refused, invalid_grant           | auth
+                                    | 403/404/400/410 on one calendar      | other (calendar)
+  readDue promote on press          | running read already past deadline   | none (follow up runs)
+  useToday refreshToday             | IPC rejects (main busy, window gone) | IPC error
+  boardOpened subscription          | fires during closing lock            | none (read only)
+  E4 delta                          | 410 token gone                       | sync token
+                                    | over 1,000 changes                   | delta overflow
+                                    | fails part way                       | network / other
+  E4 probe                          | eventTypes refused with token, etc.  | probe fail
+
+  CLASS            | RESCUED | ACTION                                   | OWNER SEES
+  invalid input    | Y       | ignored, plain get                        | normal card
+  deadline (asked) | Y       | lands as network failure, D6 at once      | failure line + Try again
+  network (asked)  | Y       | D6 at once, retry on next tick or press   | failure line + Try again
+  network (tick)   | Y       | quiet once, then line (parent F1)         | nothing, then line
+  auth             | Y       | marks needs attention, raiseGoogleCard    | line + Sign in again, counted card
+  other (calendar) | Y       | that calendar's rows and token dropped    | other calendars stay
+  IPC error        | Y       | refreshToday returns last view; reading   | button leaves Reading, old list
+                   |         | count decremented in finally              | (rare; main is in process)
+  sync token       | Y       | full read, new token, log fixed words     | nothing
+  delta overflow   | Y       | partial pages dropped, full read, log     | nothing
+  probe fail       | Y       | E4 not built; owner told which check      | (owner, in this doc)
+```
+
+- One gap: the IPC error row is silent (old list, Reading ends). Main runs in the same app, so the
+  call fails only when the app is closing or main crashed, where a card line is moot. Accepted as is;
+  no decision needed (not a behavior the owner chose against).
+
+### Section 3: Security and threat model
+
+| Threat | Likelihood | Impact | Mitigated |
+|---|---|---|---|
+| A page in the window floods `today:get` with `maxAgeMs: 0` to burn Google quota | Low (only the app page passes `fromAppPage`) | Low (one read at a time, follow ups coalesce; 429 already retried once) | yes |
+| Sync tokens or event text written to disk or logs | Low | Medium (calendar data) | yes: memory only; logs fixed words; probe prints ids and fixed words |
+| Probe runs in a shipped build | Low | Medium | yes: `app.isPackaged` guard and an env variable |
+| Join or Open links from a delta skip the host checks | Low | High (opens a planted link) | yes: every changed event goes through the same row builder (`todayRow`) |
+
+No new endpoint for outsiders; event text stays plain text.
+
+### Section 4: Data flow and interaction edge cases
+
+```
+  press ─▶ arg helper ─▶ get(maxAge 0, asked) ─▶ running? ─yes─▶ promote running read (deadline ≤ press+15s)
+                                                   │              + store follow up (asked, maxAge 0)
+                                                   no─▶ kick ─▶ readDue ─▶ full/delta per calendar ─▶ land
+                                                                        └─ shadow: nil list → card hidden
+                                                                        └─ empty calendars → no rows
+                                                                        └─ deadline → network failure (D6)
+                                                                        └─ account removed → dropped
+  view{seq} ─▶ newerView ─▶ publish ─▶ card / chip / closing
+```
+
+Superseded by O1 (owner D8): no promotion and no 15 s deadline; the button's Reading ends on a view with
+`reading` false and a higher `seq`. The schedule below is history.
+
+Async ordering (history, before O1: a press's waiter sees a view at least as new as the read the press caused,
+within 15 s):
+```
+  op A tick read        op B press              shared: running, follow, seq
+  start read (60 s)                              running=A
+                        get(asked) → promote A   A.deadline = min(60 s, now+15 s); follow={0,asked}
+                        wait (through follow)
+  A lands (≤15 s)                                seq=n+1
+                                                 follow starts: running=F, asked, 15 s
+  ...                   (still waiting)
+                                                 F lands, seq=n+2 → waiter returns n+2
+  Other order: A lands before the press → press starts its own read; waiter gets its seq.
+```
+Mechanism: promotion plus waiting through the follow up. Regression proof: the round 3 test (a press
+during a stalled open read) with controlled release points.
+
+| Interaction | Edge case | Handled | How |
+|---|---|---|---|
+| Refresh | double click | yes | `aria-disabled` while reading; extra presses coalesce |
+| Refresh | press, then column hides | yes | read lands in the store; no card needed |
+| Refresh | every account needs attention | yes | nothing to read; returns at once; Sign in lines stay |
+| Refresh | press at 23:59, lands after midnight | yes | land checks coverage; next tick reads the new day |
+| Refresh | laptop sleeps during the 15 s wait | yes | wait ends; tick after wake reads |
+| Try again | account signs in again during the read | yes | `land()` drops results for a changed account |
+| Open read | opened 10 times a minute | yes | 60 s age, at most one read |
+| Closing | switch business while reading | yes | closing never waits; result ignored when the window goes |
+
+No unhandled cases.
+
+### Section 5: Code quality
+
+- `due()` gains one argument; keep one function `due(c, now, maxAgeMs)` (no second due path).
+- `readDue()` deadline becomes a replaceable timer per read (promotion); keep it inside `TodayCalendar`.
+- Pure helpers (`refreshAge`, `newerView`, `boardOpened`, the IPC arg check) keep the window code
+  thin and tested.
+- E4 merge is the largest new function; it must stay under 5 branches by splitting "pick full or
+  delta" from "apply delta".
+No issues needing a decision.
+
+### Section 6: Tests
+
+```
+  NEW THING                       | TYPE | HAPPY                     | FAILURE                       | EDGE
+  maxAgeMs due                    | unit | 0 reads fresh copy        | failing account age by triedAt| 60 s vs 30 s copy
+  follow up and waiting           | unit | press during read waits   | stalled open read, 15 s line  | many presses, one follow up
+  D6 asked failure                | unit | line at once              | tick failure quiet once       | deadline path
+  arg helper                      | unit | valid passes              | NaN, negative, > 15 min       | asked not true
+  newerView                       | unit | higher seq wins           | lower seq dropped             | equal seq
+  refreshAge                      | unit | min, h                    | every account failed          | yesterday, older date, none
+  boardOpened                     | unit | closed→board              | first evaluation ignored      | floor return, person→board
+  button / Try again markup       | src  | aria-disabled             | Try again absent w/o retry    | —
+  E4 merge (if built)             | unit | upsert, remove            | 410, part way failure         | 1,000 cut, capped, all day, left list
+```
+2am Friday test: a press during a stalled read answers in 15 s. Hostile QA: a delta that cancels a
+series by id. Chaos: network drops mid delta. No flaky time: all tests take `now` and fake timers.
+`no_claim` for the unit tests: Google's real behavior (stubbed reader); the probe covers that for E4.
+
+### Section 7: Performance
+
+- A press reads every connected account: about 1 list call plus 1 events call per calendar (plus
+  pages). At human press rates this is far below quota.
+- Open reads: at most one a minute. Closing: one per closing.
+- Memory: rows only for today and tomorrow (E4 drops older rows on landing).
+No issues.
+
+### Section 8: Observability
+
+- Fixed word log lines (no ids, no titles): `today: read asked failed (<kind>)` once per failed press,
+  `today: sync token reset`, `today: delta too large`, `today: sync tokens off` at start when the switch
+  is off. No per read lines (parent rule).
+- Problem reports: unchanged fixed words (`today: read failed`, `today: cut short`).
+- Debuggable from logs: a report "Refresh did nothing" shows whether a press failed and why.
+Decided as small mechanics (fixed words, owner telemetry rule).
+
+### Section 9: Deployment and rollout
+
+- No migration; nothing on disk. Ships in the next release (0.6.6) on Mac, Windows and Linux.
+- E4: not built until the probe passes; then ships on, with `TODAY_SYNC_TOKENS` as the off switch.
+- Rollback: revert, or for E4 set the switch off in a patch release.
+- Post ship check: press Refresh on a connected office, edit an event in Google, press again, see it.
+
+### Section 10: Long term
+
+- Debt: E4 adds a merge path and a token lifecycle (code and test debt, documented here).
+- Reversibility: 4/5 (D1, E1 to E3 trivially reversible; E4 behind a switch).
+- A year on: `maxAgeMs` is a clear single knob; the probe result is kept in this doc.
+- Phase 2: a focus read could close the known limit, if the owner ever asks.
+
+### Section 11: Design and UX
+
+```
+  [card hidden] ──Needs you opens, read finds event──▶ [card with events]
+  [card] ──press ⟳──▶ [⟳ aria-busy, tooltip "Reading…"] ──lands──▶ [card, tooltip "read just now"]
+                                                       └─fails──▶ [amber line + Try again]
+  [amber line] ──Try again──▶ [Reading] ──lands──▶ [line gone]
+```
+
+| Feature | Loading | Empty | Error | Success | Partial |
+|---|---|---|---|---|---|
+| Refresh | Reading tooltip, aria-busy | card hidden (no button) | amber line, Try again | tooltip age resets | one account failed: its line only |
+| Try again | aria-disabled | n/a | line stays | line gone | other lines stay |
+
+- Information order: header (Today, date, ⟳, info), rows, failure lines.
+- No spin (6A); keyboard focus stays on the button; label "Refresh, read 4 min ago".
+- Fields only; the tooltip carries the explanation (less verbose UI).
+- `/plan-design-review` is installed; worth a short pass on the button's place in the header.
+
+## Outside voice (Claude Plan subagent, native fallback; Codex not run under owner rule)
+
+Codex is installed and enabled, but the owner allows Codex only for the adversarial pass with the
+DeepSeek profile (owner rule, 2026-10-25), so the plan review used the native fallback: a Plan
+subagent, completed within the five minute timer. Native findings, not outside coverage.
+VERDICT: FINDINGS (10). Dispositions:
+1. High, the 15 s asked deadline cuts slow but working accounts (verified: calendars are read one after
+   another, `google.ts` loop, 30 s per call): ledger O1, asked.
+2. Medium, promotion is more machinery than needed; a `reading` flag plus the 3 s poll the store
+   already has (`useToday.ts:39`) does it: same row O1.
+3. Medium, P6 counted only the per user quota: factual correction applied to P6 (below); no behavior
+   change.
+4. Medium, D1's "works when the card is hidden" claim does not hold with Needs you already open: the
+   claim is corrected below; the remedy (a read on window focus) is new scope, ledger O2, asked.
+5. Medium, E4 probe misses series edits and "this and following": applied to the probe and the merge
+   tests (inside E4).
+6. Medium, E4 probe mechanics: applied (step 3 runs on its own 3 minutes after step 1, printing a
+   countdown; the probe code is removed in the commit that records a failed probe).
+7. Medium, `TODAY_SYNC_TOKENS` is not a runtime kill switch and E4 is a second PR: corrected (a source
+   constant, true once built; turning it off needs a patch release; pr count two: D1, D6, E1 to E3 first,
+   E4 after the probe).
+8. Low, most tooltip ages are dead: applied, minutes and hours only (a wake reads within seconds).
+9. Low, focus when the card hides after a press: applied, focus moves to the Needs you column.
+10. Low, closing reads once per closing bar mount, not per closing: wording corrected.
+
+### Corrections applied from the outside voice
+- P6 (premise table): per user quota verified (600 units a minute); per project (10,000 units a minute,
+  shared by every install and by members' `md-google` calls) not measured. Reads on open add at most one
+  read per account per minute per open office; at today's install count this is far below the project
+  limit, but it is an estimate [estimated], recheck if installs grow.
+- D1 claim: A covers the hidden card only when Needs you opens; with the column already open the
+  owner closes and reopens it, or waits (round 2 known limit). O2 asks whether to close that gap.
+- E4 probe step (2) adds: move a whole recurring series to a new time, and a "this and following"
+  edit; step (3) checks the old instance ids come back cancelled. Merge tests add both.
+- E4 probe flow: step (1) runs at start, prints "edit now", waits 3 minutes with a countdown, then runs
+  step (3) in the same process (the token never leaves memory). A failed probe's result goes in this doc
+  and its code is removed in that same commit.
+- `TODAY_SYNC_TOKENS` is a constant in `src/main/todayCalendar.ts`, true once E4 is built; off means
+  full reads; turning it off needs a patch release (no runtime switch). E4 ships in its own PR after the
+  probe; D1, D6, E1 to E3 ship first. REALITY pr-count: finding, two PRs.
+- E2 tooltip: "read just now", "read 4 min ago", "read 2 h ago"; "Refresh" when no account qualifies.
+  No "yesterday" or dated forms.
+- Focus: when a press or Try again leaves the card hidden, focus moves to the Needs you column
+  (its region, `tabIndex -1`).
+- E3 wording: one forced read each time the closing Tomorrow line mounts (an error then Try again on
+  the closing bar mounts it again).
+
+## Answered: D8 / O1 (owner chose A, 2026-12-17)
+Commitment comparison:
+
+```text
+Commitment                               | Source/approval or pending    | Current (rounds 2, 3)        | A (reading flag + poll)          | B (keep)
+Asked read deadline                      | round 2 mechanic              | 15 s                         | 60 s, as every read              | 15 s
+Slow but working account after a press   | outside voice 1               | false failure line at once   | its list lands, no false line    | false failure line
+Button Reading state ends                | D1 spec                       | at 15 s                      | when main says the read is done  | at 15 s
+Press during a running read              | round 3 mechanic              | promote, replace its timer   | queue the follow up only         | promote
+D6 (a failed press shows at once)        | owner D6                      | yes                          | yes, when it really fails        | yes
+New state in the view                    | —                             | seq                          | seq + reading                    | seq
+```
+
+Note: options differ in kind, not coverage, so there is no completeness score.
+
+Question: D8 — O1: When you press Refresh, should the button wait for the real answer instead of a 15 second cut off? ELI10: the plan cut a pressed read off at 15 seconds so you always get an answer fast. The outside reviewer found that each account reads its calendars one after another, so a slow but working connection would be cut off and show "Couldn't read the calendar" when nothing was wrong. Better: the button keeps saying Reading until the read really finishes (up to the usual 60 seconds), then shows the new list, or the failure line if it truly failed. It is also simpler code. Recommendation: A because a false failure warning is worse than a few more seconds of Reading, and it removes the most fragile part of the plan.
+Header: Press answer
+A) Wait for the real answer (recommended)
+Main tells the window a read is running; the window checks every 3 seconds; the button says Reading until done. Effort S, risk low; less code than the 15 s cut off. ✅ No false failure lines. ✅ Removes promotion and a second timer. ❌ On a stalled network the button can say Reading for up to 60 seconds.
+B) Keep the 15 second cut off
+Keep the round 2 and 3 design. Effort S, risk medium. ✅ Always answers within 15 seconds. ✅ Already written down. ❌ A slow but working account shows a false failure line.
+Answer: A.
+
+## Answered: D9 / O2 (owner chose Include, 2026-12-17)
+Asked: "Should the calendar also read when you come back to the app window?" A) Include (recommended):
+focus or show reads anything over a minute old, 5 s wait, at most one a minute; B) Defer to TODOS.md;
+C) Cut. Options differ in kind; no completeness score. Answer: A. Note: this question was asked before
+its payload was saved (a failed save, caught and recorded here); the asked text is above.
+
+## TODO choices
+None remain: no item was deferred (E4 is accepted, gated on the probe, and ships in a second PR).
+
+## Approval readiness
+Checked rows: D1 (owner D1 answer), E1 (D2), E2 (D3), E3 (D4), E4 (D5, kept by D7), D6 (D6), O1 (D8),
+O2 (D9), mode (0E menu answer, not a remedy approval), documents (0H answer). Corrections applied from
+the three spec rounds and the outside voice are inside these rows and change no owner choice.
+Approval readiness: PASS (D1, E1, E2, E3, E4/D7, D6, O1, O2).
+
+## Required outputs
+
+### Reality rows
+The seven `REALITY:` lines are in 0B above (pr-count now a finding: two PRs). PLAN_REALITY is recorded
+in the report.
+
+### NOT in scope
+- Icon on the card only (D1 B): declined, owner D1; unreachable when the card is hidden.
+- Settings row "Read calendar now" (D1 C): declined, owner D1.
+- Quiet rule for a failed press (D6 B): declined, owner D6.
+- 15 s cut off and promotion (O1 B): declined, owner D8; false failure lines.
+- Deferring or cutting sync tokens (D7 B, C): declined, owner D7.
+- Push notifications: rejected, a desktop app cannot receive Google's webhooks.
+- A faster automatic cadence: rejected, owner set 15 minutes (2026-12-16).
+- A keyboard shortcut: not offered, Cmd+R reloads development builds.
+- Refresh from the next event chip: not offered, the chip opens the card that has the button.
+
+### What already exists
+- `TodayCalendar` copy, due rules, one read at a time and `again` (`todayCalendar.ts`): reused, extended.
+- `today:get` and `todayGet`: reused with two more validated arguments.
+- `useToday` store, minute tick, visibility refresh and the 3 s poll: reused (the poll now also serves
+  a press).
+- Failure line with Sign in again (`TodayCard.tsx:160`): reused, Try again added beside it.
+- Memory graph refresh glyph and Connectors "Reading…" wording: reused patterns.
+- `readTodayEvents` row builder (`todayRow`), Join and Open checks: reused for deltas.
+
+### Dream state delta
+After this plan the card is right whenever the owner looks (press, open, return, closing) and says when
+a press fails. Left for the 12 month ideal: changes made elsewhere while the owner never leaves the window
+still wait up to 15 minutes; cheaper reads arrive with E4 if the probe passes.
+
+### Error and rescue registry
+See Section 2 (13 rows). After O1: the "deadline (asked)" row is replaced by "an asked read past the
+60 s deadline: D6 at once"; a slow but working account lands with no line. One accepted silent row: an
+IPC error while the app is closing (old list, Reading ends). 0 critical gaps.
+
+### Failure modes registry
+```
+  CODEPATH                 | FAILURE MODE               | RESCUED? | TEST? | USER SEES?               | LOGGED?
+  ------------------------ | -------------------------- | -------- | ----- | ------------------------ | -------
+  press read               | network down               | Y        | Y     | failure line at once (D6)| Y fixed words
+  press read               | slow but working (40 s)    | Y        | Y     | Reading, then new list   | N (not a failure)
+  press read               | auth refused               | Y        | Y     | Sign in again, card      | Y
+  press during a read      | lost press                 | Y        | Y     | follow up result         | N
+  open / return read       | network blip               | Y        | Y     | nothing (quiet once)     | Y on 2nd
+  window view ordering     | older view over newer      | Y        | Y     | newest view              | N
+  Try again                | needs attention account    | Y (hidden)| Y    | Sign in again only       | N
+  closing read             | slow or failed             | Y        | Y     | cached Tomorrow line     | Y on failure
+  E4 delta                 | 410 / overflow / part way  | Y        | Y     | nothing (full read)      | Y fixed words
+  E4 delta                 | series moved, ids stale    | Y (probe)| Y     | no stale rows            | N
+  IPC                      | error while closing        | Y        | N     | old list                 | N
+```
+0 critical gaps (no row is unrescued, untested and silent at once).
+
+### Scope expansion decisions
+Accepted: E1 Try again, E2 read time, E3 closing read, E4 sync tokens (kept, D7), O2 read on return.
+Deferred: none. Skipped: none (declined alternatives are in NOT in scope).
+
+### Diagrams
+System architecture (Section 1), data flow with shadow paths (Section 4), state (Section 11 user flow,
+button Reading state), error flow (Section 2 tables), deployment sequence (Section 9 two PRs), rollback
+(Section 1: revert, or the E4 constant in a patch release).
+
+### Stale diagram audit
+Files touched: `todayCalendar.ts` (header comment describes A1; update it for `maxAgeMs`, `reading`,
+the follow up), `useToday.ts` (header comment: add press, open and return reads), `today-calendar.md`
+(the "How refresh works" description in its A1 section; add one line pointing here). No ASCII diagrams
+in those code files.
+
+## Implementation Tasks
+Synthesized from this review's findings. Each task derives from a specific finding above. Run with
+Claude Code or Codex; checkbox as you ship. Effort ratio assumption: features ~30x, tests ~50x.
+
+- [ ] **T1 (P1, human: ~4h / CC: ~25min)** main: freshness option, follow up, reading, seq, D6
+  - Surfaced by: spec, Read freshness option; O1; D6
+  - Files: `src/main/todayCalendar.ts`, `test/today-calendar.test.cjs`
+  - Verify: `node --test test/today-calendar.test.cjs`
+- [ ] **T2 (P1, human: ~1h / CC: ~5min)** IPC: validated `maxAgeMs` and `asked`
+  - Surfaced by: spec, IPC and preload; Section 3
+  - Files: `src/main/index.ts`, `src/preload/index.ts`, `src/shared/todayEvents.ts`
+  - Verify: helper test in `test/today-events.test.cjs`; `npm run typecheck`
+- [ ] **T3 (P1, human: ~2h / CC: ~10min)** pure helpers: `refreshAge`, `newerView`, `pressDone`,
+  `boardOpened`, `windowReturned`
+  - Surfaced by: round 2 Feasibility 3; O1; O2
+  - Files: `src/shared/todayEvents.ts`, `test/today-events.test.cjs`
+  - Verify: `node --test test/today-events.test.cjs`
+- [ ] **T4 (P1, human: ~2h / CC: ~15min)** window store: seq ordering, press Reading with the 3 s
+  poll, read on board open and on window return
+  - Surfaced by: round 1 Completeness 2; round 3 Clarity 1; O1; O2
+  - Files: `src/renderer/src/shell/useToday.ts`
+  - Verify: `npm run typecheck:web`; dev office: open Needs you, switch windows, watch reads in the log
+- [ ] **T5 (P1, human: ~3h / CC: ~15min)** card: header button, Try again, focus, closing read, strings
+  - Surfaced by: D1, E1, E2, E3; outside voice 8, 9, 10
+  - Files: `src/renderer/src/components/TodayCard.tsx`, `src/renderer/src/i18n/locales/en.json`,
+    `test/today-card.test.cjs`
+  - Verify: `node --test test/today-card.test.cjs`; dev office: press, edit in Google, press again
+- [ ] **T6 (P2, human: ~1h / CC: ~5min)** docs: changelog, features, design pointers, comments
+  - Surfaced by: stale diagram audit; versioning rule (FEATURES.md each land)
+  - Files: `CHANGELOG.md`, `docs/FEATURES.md`, `docs/designs/today-calendar.md`,
+    `docs/designs/today-calendar-refresh.md`
+  - Verify: read through; no dashes in user facing copy
+- [ ] **T7 (P1 for E4, human: ~2h / CC: ~15min)** E4 probe, dev builds only; owner runs it
+  - Surfaced by: D7; round 2 Clarity 2; outside voice 5, 6
+  - Files: `src/main/google.ts`, `src/main/index.ts` (behind `DBM_TODAY_PROBE` and `!app.isPackaged`)
+  - Verify: owner runs `DBM_TODAY_PROBE=<calendar id> npm run dev` and pastes the result here
+- [ ] **T8 (P2, human: ~2d / CC: ~1.5h)** E4 sync tokens, second PR, only if T7 passes
+  - Surfaced by: E4 spec; rounds 1 to 3; outside voice 5, 7
+  - Files: `src/main/google.ts`, `src/main/todayCalendar.ts`, `test/today-calendar.test.cjs`
+  - Verify: E4 tests in the spec's Tests list; dev office reads after edits in Google
+
+### Completion Summary
+```
+  +====================================================================+
+  |            MEGA PLAN REVIEW — COMPLETION SUMMARY                   |
+  +====================================================================+
+  | Mode selected        | SELECTIVE EXPANSION                         |
+  | System Audit         | refresh = 15 min stale rule only; card hides|
+  |                      | when empty; calendars read one by one       |
+  | Step 0               | D1 A; E1 to E4 added; E4 kept after reopen  |
+  | Section 1  (Arch)    | 0 issues found                              |
+  | Section 2  (Errors)  | 13 error paths mapped, 0 GAPS (1 accepted)  |
+  | Section 3  (Security)| 4 issues found, 0 High severity unmitigated |
+  | Section 4  (Data/UX) | 8 edge cases mapped, 0 unhandled            |
+  | Section 5  (Quality) | 0 issues found                              |
+  | Section 6  (Tests)   | Diagram produced, 0 gaps                    |
+  | Section 7  (Perf)    | 0 issues found                              |
+  | Section 8  (Observ)  | 0 gaps found                                |
+  | Section 9  (Deploy)  | 1 risk flagged (E4 second PR, no runtime off)|
+  | Section 10 (Future)  | Reversibility: 4/5, debt items: 1           |
+  | Section 11 (Design)  | 0 issues                                    |
+  +--------------------------------------------------------------------+
+  | NOT in scope         | written (9 items)                           |
+  | What already exists  | written                                     |
+  | Dream state delta    | written                                     |
+  | Error/rescue registry| 13 rows, 0 CRITICAL GAPS                    |
+  | Failure modes        | 11 total, 0 CRITICAL GAPS                   |
+  | TODOS.md updates     | 0 items proposed                            |
+  | Scope proposals      | 5 proposed, 5 accepted (EXP + SEL)          |
+  | CEO plan             | written                                     |
+  | Outside voice        | native Claude Plan subagent, completed      |
+  |                      | (Codex not run under owner rule)            |
+  | Lake Score           | 1/1 recommendations chose complete option   |
+  | Diagrams produced    | 6 (arch, data flow, state, error, deploy,   |
+  |                      | rollback)                                   |
+  | Stale diagrams found | 0 (3 header comments to update, T6)         |
+  | Unresolved decisions | 0                                           |
+  | Reality rows         | 7/7 rows (PLAN_REALITY below), 0 unverified |
+  +====================================================================+
+```
+
+### Unresolved Decisions
+None. Every question was answered.
+
+PLAN_REALITY: phase=ceo rows=7/7 missing=none unverified=0 verdict=complete
+
+## GSTACK REVIEW REPORT
+
+| Review | Trigger | Why | Runs | Status | Findings |
+|--------|---------|-----|------|--------|----------|
+| CEO Review | `/plan-ceo-review` | Scope & strategy | 1 | CLEAR | 5 proposals, 5 accepted, 0 deferred |
+| Outside Review | native Claude Plan subagent (Codex not run under owner rule) | Independent 2nd opinion | 1 | completed (native, not outside coverage) | 10 findings; 10 resolved (2 by owner answers, 8 corrections); 0 unresolved |
+| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 0 | — | — |
+| Design Review | `/plan-design-review` | UI/UX gaps | 0 | — | — |
+| DX Review | `/plan-devex-review` | Developer experience gaps | 0 | — | — |
+
+- **OUTSIDE COVERAGE:** Codex plan review: skipped under the owner's rule (Codex only for the adversarial DeepSeek pass); native fallback (Claude Plan subagent) completed within the five minute timer with 10 findings, all resolved; no completed external review.
+- **CROSS-MODEL:** not applicable; no external reviewer completed.
+- **VERDICT:** CEO CLEARED. eng review required
+
+NO UNRESOLVED DECISIONS
