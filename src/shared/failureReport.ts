@@ -249,7 +249,9 @@ const DETAIL: Readonly<Record<FailureKind, (d: string) => boolean>> = {
   // A member still stuck: what it was trying to do, and whether the app's
   // restart ran (restarted) or no window could run it (no-window).
   'agent-stuck': (d) => {
-    const [tool, how] = d.split(':');
+    const parts = d.split(':');
+    if (parts.length !== 2) return false;
+    const [tool, how] = parts;
     return (STUCK_REPORT_TOOLS as readonly string[]).includes(tool) && (how === 'restarted' || how === 'no-window');
   },
   'bridge-install': (d) => ERROR_CODE.test(d),

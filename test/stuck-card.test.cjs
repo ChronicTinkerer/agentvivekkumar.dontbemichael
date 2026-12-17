@@ -297,3 +297,34 @@ test('one report per incident even when the wake note ends the episode, and outs
   assert.deepEqual(calls, [], 'an Object member name never reaches the app');
   assert.match(o.hive.inbox('god').at(-1).body, /must be the id of a team member/);
 });
+
+test('a timed out restart whose note could not go is tried again, approval prompts are read, and report details have exactly two parts', async (t) => {
+  // Value: protects=the owner hears about a member whose restarted session never started even when the first note fails; approval worded prompts get their real cause; agent-stuck details stay two fixed fields; fails_when=checkStuckRestarts does not re-arm after a failed note, the cause regex reads only "permission", or the validator ignores trailing parts; why_new=timeout path was only tested with a working inbox; seam=none; no_claim=how many retries run before Michael's inbox recovers
+  const o = await office(t);
+  await o.server.handle(prompt);
+  const realSend = o.hive.send.bind(o.hive);
+  let fail = true;
+  o.hive.send = (...a) => { if (fail && a[0] && a[0].to === 'god') throw new Error('inbox locked'); return realSend(...a); };
+  const timers = [];
+  const realSet = global.setTimeout;
+  global.setTimeout = (fn, ms) => { timers.push(fn); return { unref() {} }; };
+  try {
+    o.tick(61_000);
+    o.server.checkStuckRestarts();
+    assert.equal(o.stuckAsks().length, 0);
+    assert.equal(timers.length, 1, 'a failed note arms another check');
+    fail = false;
+    o.tick(61_000);
+    timers[0]();
+    assert.equal(o.stuckAsks().length, 1, 'Michael hears it on the retry');
+    assert.equal(o.reports.length, 1);
+    assert.equal(timers.length, 1, 'no further check once the note went');
+  } finally { global.setTimeout = realSet; }
+
+  assert.equal(stuckCause({ notification_type: 'permission_prompt', message: 'Claude needs your approval to use Bash' }).tool, 'bash');
+  const { validateReport } = loadTs('src/shared/failureReport.ts');
+  const report = (detail) => validateReport({ kind: 'agent-stuck', detail, errorName: 'Error', frames: [], fingerprint: '0123456789ab', appVersion: '0.6.4', os: 'darwin', osVersion: '15.0.0', arch: 'arm64', engine: 'claude', engineVersion: 'unknown', count: 1 });
+  assert.equal(report('bash:restarted'), null);
+  assert.equal(report('other:no-window'), null);
+  for (const bad of ['bash:restarted:extra', 'bash', 'rm:restarted', 'bash:timed-out', '']) assert.equal(report(bad), 'detail', bad);
+});

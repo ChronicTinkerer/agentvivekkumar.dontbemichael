@@ -39,7 +39,7 @@ export function stuckCause(p: { notification_type?: string; notificationType?: s
 }
 
 function toolOf(message: string): StuckTool {
-  const m = /permission to use ([A-Za-z0-9_:.-]+)/i.exec(message);
+  const m = /(?:permission|approval) to use ([A-Za-z0-9_:.-]+)/i.exec(message);
   if (!m) return 'other';
   const name = m[1].replace(/[.:]+$/, '');
   if (/^mcp__/i.test(name)) return 'mcp';

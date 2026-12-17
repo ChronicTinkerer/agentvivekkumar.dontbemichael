@@ -1442,6 +1442,11 @@ export class HookServer {
     try {
       this.hive.send({ to: agentId, act: 'inform', ...RESTARTED_NOTE }, 'system', 'restarted');
     } catch { /* Michael checks on them below */ }
+    this.armStuckCheck();
+  }
+
+  /** Checks restarted members after STUCK_CONFIRM_MS. */
+  private armStuckCheck(): void {
     const t = setTimeout(() => this.checkStuckRestarts(), STUCK_CONFIRM_MS + 1_000);
     (t as { unref?: () => void }).unref?.();
   }
@@ -1471,11 +1476,16 @@ export class HookServer {
    *  the member is still stuck. Run by a timer after each restart. */
   checkStuckRestarts(): void {
     const now = this.now();
+    let unsent = false;
     for (const [agentId, ep] of this.stuckEpisodes) {
       if (ep.restarted && !ep.confirmed && !ep.escalated && now - ep.at >= STUCK_CONFIRM_MS) {
         ep.timedOut = this.escalateStuck(agentId, ep, false);
+        if (!ep.timedOut) unsent = true;
       }
     }
+    // A note that could not go is tried again: a member whose new session
+    // never started sends no prompt event that would retry it (outside review).
+    if (unsent) this.armStuckCheck();
   }
 
   /** The member's session started again (the restart worked) or it moved on
