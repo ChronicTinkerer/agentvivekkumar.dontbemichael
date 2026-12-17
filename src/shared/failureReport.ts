@@ -58,6 +58,8 @@ export const HIDDEN_ERRORS: Readonly<Record<string, string | null>> = {
   'unreadable: json': 'answer-not-json',
   // 0.5.8 and earlier sent both as shape (#801).
   'unreadable: shape': 'answer-wrong-shape',
+  // From 0.6.4 no-kind means no key of any asked shape (#830); before, a
+  // question or a job missing its text without a kind reported it too.
   'unreadable: no-kind': 'answer-no-kind',
   'unreadable: other-kind': 'answer-other-kind',
   'unreadable: opening': 'answer-wrong-opening',
