@@ -384,7 +384,7 @@ moving, and brings you only the decisions that need you.
   and one field per social link with the site named. Team setup shows the members side by side
   and asks for one office folder.
 - Runs on your computer with the Claude plan you already have. Plain words, no developer settings.
-  A Windows 11 (x64) build ships with every release.
+  A Windows 11 (x64) build and a Linux (x86_64) .deb and AppImage ship with every release.
 - Run two separate businesses on one computer, such as a bakery and a real estate agency. Each
   keeps its own settings, saved passwords and keys, files, history and, if you choose, its own
   Claude account. The business name in the top bar switches between them: the open office closes

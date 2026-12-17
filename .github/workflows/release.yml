@@ -1,11 +1,14 @@
 name: Release
 
-# Build the Mac installer and publish it to a GitHub Release whenever a v* tag
-# is pushed. Run manually (workflow_dispatch) to dry-build without publishing.
-# Mac, and Windows as a beta (owner, 2026-10-04; docs/designs/windows-11-installer.md).
-# Windows builds on every tag but only its leg may fail; tools/release-assets.cjs
-# publishes Windows files on rc tags, and on clean tags only once the repository
-# variable WINDOWS_RELEASE is "on". Linux stays configured in electron-builder.yml.
+# Build the Mac, Windows and Linux installers and publish them to a GitHub
+# Release whenever a v* tag is pushed. Run manually (workflow_dispatch) to
+# dry-build without publishing. Windows came first as a beta (owner, 2026-10-04;
+# docs/designs/windows-11-installer.md); Linux ships with every release since
+# 0.6.4 (owner, 2026-12-16): a .deb for Ubuntu and Debian and an AppImage for
+# other distributions, both x86_64. Only the Mac leg must pass: a failed Windows
+# or Linux leg ships the release without that platform, and tools/release-assets.cjs
+# drops its files and its section of the notes. Windows files go out on rc tags,
+# and on clean tags only once the repository variable WINDOWS_RELEASE is "on".
 on:
   push:
     tags:
@@ -26,8 +29,8 @@ jobs:
     permissions:
       contents: write
       id-token: write
-    # Windows is a beta: its failure never blocks the Mac release (R1).
-    continue-on-error: ${{ matrix.os == 'windows-2022' }}
+    # Only the Mac leg blocks: a Windows or Linux failure never stops the Mac release (R1).
+    continue-on-error: ${{ matrix.os != 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -37,8 +40,12 @@ jobs:
           # windows-2022, as in ci.yml: node-gyp cannot find the newer image's Visual Studio 18.
           - os: windows-2022
             args: --win
-          # - os: ubuntu-latest
-          #   args: --linux
+          # ubuntu-24.04, as in ci.yml, where the .deb is tested. The native
+          # modules are built against this image's glibc, so the packages need
+          # Ubuntu 24.04, Debian 13 or a system as new. No signing: electron-builder.yml
+          # builds the AppImage and the .deb, and latest-linux.yml names both.
+          - os: ubuntu-24.04
+            args: --linux
     steps:
       - uses: actions/checkout@v4
 
@@ -221,7 +228,7 @@ jobs:
         run: |
           cd dist
           # hash only the distributable artifacts, not blockmaps/yml
-          files=$(ls *.dmg *.zip *.exe *.AppImage 2>/dev/null || true)
+          files=$(ls *.dmg *.zip *.exe *.AppImage *.deb 2>/dev/null || true)
           [ -z "$files" ] && { echo "no artifacts to hash"; exit 0; }
           if command -v sha256sum >/dev/null 2>&1; then
             sha256sum $files > "SHA256SUMS-${{ matrix.os }}.txt"
@@ -236,12 +243,14 @@ jobs:
           name: ${{ matrix.os }}-dist
           # zip + latest*.yml + blockmaps feed electron-updater (auto-update):
           # latest-mac.yml points Squirrel.Mac at the zip; nsis/AppImage use
-          # latest.yml/latest-linux.yml + blockmaps for differential download.
+          # latest.yml/latest-linux.yml + blockmaps for differential download,
+          # and a .deb install updates from the .deb latest-linux.yml names.
           path: |
             dist/*.dmg
             dist/*.zip
             dist/*.exe
             dist/*.AppImage
+            dist/*.deb
             dist/*.blockmap
             dist/latest*.yml
             dist/SHA256SUMS-*.txt
@@ -262,6 +271,7 @@ jobs:
       - name: Choose assets, checksums and notes
         # Windows files only on rc tags, or once WINDOWS_RELEASE is "on"; a release
         # without Windows also drops its checksum lines and the notes' Windows section.
+        # Linux files go out whenever the Linux leg built them; otherwise the same.
         env:
           TAG: ${{ github.ref_name }}
           WINDOWS_RELEASE: ${{ vars.WINDOWS_RELEASE }}
@@ -289,6 +299,7 @@ jobs:
             release/*.zip
             release/*.exe
             release/*.AppImage
+            release/*.deb
             release/*.blockmap
             release/latest*.yml
             release/SHA256SUMS.txt

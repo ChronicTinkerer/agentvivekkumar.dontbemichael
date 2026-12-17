@@ -25,7 +25,7 @@ runs on your computer.
 <p>
   <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-FF6B6B.svg?style=flat-square&labelColor=1A1320"></a>
   <img alt="Status: early release" src="https://img.shields.io/badge/status-early%20release-FFFDF5.svg?style=flat-square&labelColor=1A1320">
-  <img alt="Platform: macOS and Windows 11" src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%2011-FFFDF5.svg?style=flat-square&labelColor=1A1320">
+  <img alt="Platform: macOS, Windows 11 and Linux" src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%2011%20%7C%20Linux-FFFDF5.svg?style=flat-square&labelColor=1A1320">
   <a href="https://dontbemichael.com"><img alt="Website: dontbemichael.com" src="https://img.shields.io/badge/web-dontbemichael.com-FF6B6B.svg?style=flat-square&labelColor=1A1320"></a>
 </p>
 
@@ -315,8 +315,19 @@ Setup takes it from there.
    signature, it may say **Windows protected your PC**: click **More info**, check the publisher
    reads Vivek Kumar, then click **Run anyway**.
 
-You only do step 2 once. It runs on Windows 11 PCs with x64 processors; ARM PCs aren't supported. Linux will
-follow.
+You only do step 2 once. It runs on Windows 11 PCs with x64 processors; ARM PCs aren't supported.
+
+**On Linux**
+
+1. From the same [latest release](https://github.com/agentvivekkumar/dontbemichael/releases/latest),
+   download the file ending in `-linux-x86_64.deb` for Ubuntu or Debian, or the one ending in
+   `-linux-x86_64.AppImage` for other distributions.
+2. Open the `.deb` with your software installer, or run `sudo apt install ./` followed by its file
+   name. For the AppImage, make it executable with `chmod +x`, then run it; some systems need FUSE
+   (`libfuse2`) first.
+
+It needs an x86_64 machine with Ubuntu 24.04, Debian 13 or a system as new. On Ubuntu 23.10 and
+later the AppImage does not start; use the `.deb` there.
 
 ## Your data
 
