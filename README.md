@@ -44,7 +44,7 @@ runs on your computer.
 
 > [!TIP]
 > **New in 0.6.4: your day on Needs you.** With Google Calendar signed in, the Today card shows
-> the rest of your day, tomorrow when it thins out, and Join for the next call.
+> the rest of your day, tomorrow when it thins out, and Join for the next call. Linux ships too.
 
 ## Contents
 

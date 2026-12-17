@@ -442,6 +442,8 @@ moving, and brings you only the decisions that need you.
   stays open on a click outside while they show; "Nothing needs you" opens it on the card.
 - A job change no longer fails when Claude's answer leaves out the line that says what kind of
   answer it is (#830); when part of the new job is missing, the failure report says which part.
+- Linux ships with every release: a .deb for Ubuntu and Debian and an AppImage for other
+  distributions, both x86_64, and the app updates itself from either.
 
 ### 0.6.3 (2026-12-16)
 - Michael's roster says a member has gone quiet, not busy, when it sits idle 20 minutes with mail

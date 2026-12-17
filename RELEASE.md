@@ -6,6 +6,7 @@
 
 - **Today on Needs you,** the rest of your day from Google Calendar, tomorrow when it thins out, a countdown and Join for the next call.
 - **A next event chip in the bottom bar,** and tomorrow's first three events when you close the office.
+- **Linux ships,** as a .deb for Ubuntu and Debian and an AppImage for other distributions.
 - A job change no longer fails when Claude leaves out one line of its answer.
 
 Every feature, release by release: [docs/FEATURES.md](https://github.com/agentvivekkumar/dontbemichael/blob/main/docs/FEATURES.md)

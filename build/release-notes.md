@@ -1,4 +1,4 @@
 - **Today on Needs you: your day from Google Calendar.**
 - Tomorrow shows when your day thins out, with Join for the next call.
 - A next event chip, and tomorrow's first events at closing time.
-- A job change no longer fails on a missing line in Claude's answer.
+- Linux ships: a .deb for Ubuntu and Debian, and an AppImage.

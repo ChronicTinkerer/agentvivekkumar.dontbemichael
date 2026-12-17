@@ -11,6 +11,7 @@ Don't Be Michael keeps its own version line, starting at 0.0.1.
 ### Added
 - **Today on Needs you.** With a Google account signed in with Calendar, a card at the top of Needs you shows the rest of your day from your own calendar and the shared ones you can edit, and adds tomorrow once fewer than 3 meetings or bookings are left today. It shows 3 events with the rest behind one link, counts down to the next one, has Join for Meet, Zoom, Teams, Webex and GoTo calls from 10 minutes before, opens an event in Google on a click, and says how many cards wait on you about its guests. The app reads your calendars itself about every 15 minutes, keeps them in memory only, and never counts them in Needs you.
 - **A next event chip in the bottom bar,** and tomorrow's first three events on the closing time bar.
+- **Linux ships with every release:** a .deb for Ubuntu and Debian and an AppImage for other distributions, both x86_64, and the app updates itself from either. A Linux build that fails never holds up the Mac release.
 
 ### Changed
 - **Needs you opens by itself when the Today card has events,** tomorrow's included, and a click elsewhere no longer closes it while they show. **Nothing needs you** opens it on the card.
