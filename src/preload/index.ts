@@ -912,6 +912,17 @@ const api = {
   mailSave: (input: { id?: string; provider: MailProvider; address: string; password: string; imap?: MailServer; smtp?: MailServer }): Promise<{ ok: true; record: MailboxRecord } | { ok: false; kind: string; reason: string }> =>
     ipcRenderer.invoke('mail:save', input),
   mailRemove: (id: string): Promise<{ ok: boolean; affected: string[] }> => ipcRenderer.invoke('mail:remove', id),
+  /** A Gmail mailbox through Sign in with Google (docs/designs/gmail-signin.md):
+   *  add, fix or switch (`id`). Tokens stay in main. */
+  mailGoogleSignIn: (input: { id?: string; provider: MailProvider; address: string }): Promise<{ ok: true; record: MailboxRecord } | { ok: false; kind: string; reason: string; cancelled?: boolean }> =>
+    ipcRenderer.invoke('mail:googleSignIn', input),
+  /** The Gmail sign in left the browser and is testing the mailbox: Cancel
+   *  stops working from here. Returns the unsubscribe. */
+  onMailGoogleSignInTesting: (cb: () => void): (() => void) => {
+    const listener = (): void => cb();
+    ipcRenderer.on('mail:googleSignInTesting', listener);
+    return () => ipcRenderer.removeListener('mail:googleSignInTesting', listener);
+  },
   /** Keep mail in the inbox on one mailbox (docs/designs/keep-mail-in-inbox.md). */
   mailSetKeepInInbox: (id: string, keep: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke('mail:setKeepInInbox', id, keep),
   /** `move: true` confirms taking a mailbox another agent holds (one agent per
@@ -1485,13 +1496,15 @@ const api = {
     ipcRenderer.invoke('whatsapp:decide', id, how, body, note),
   /** The WhatsApp account (no key) and who holds it. */
   /** Google through the app's own sign in (docs/designs/google-workspace.md). */
-  googleGet: (): Promise<{ available: boolean; accounts: GoogleAccount[] }> => ipcRenderer.invoke('google:get'),
+  googleGet: (): Promise<{ available: boolean; gmail?: boolean; accounts: GoogleAccount[] }> => ipcRenderer.invoke('google:get'),
   /** The owner's Today card (docs/designs/today-calendar.md): the day from their calendars. */
   todayGet: (opts?: { wait?: boolean; waitMs?: number }): Promise<TodayView> => ipcRenderer.invoke('today:get', opts),
   googleSignIn: (services?: string[], loginHint?: string): Promise<{ ok: true; account: GoogleAccount } | { ok: false; reason: string; cancelled?: boolean }> =>
     ipcRenderer.invoke('google:signIn', services, loginHint),
   /** Opens the waiting sign in's page again, after its tab was closed. */
   googleReopen: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('google:reopen'),
+  /** Cancels the waiting browser sign in (the dialog's Cancel or Escape). */
+  googleCancelSignIn: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('google:cancelSignIn'),
   googleRemove: (accountId: string): Promise<{ ok: boolean; revoked: boolean; affected: string[]; keptElsewhere?: boolean }> => ipcRenderer.invoke('google:remove', accountId),
   googleSetCapability: (agentId: string, accountId: string, service: string, level: 'read' | 'change' | null): Promise<{ ok: boolean; restartNeeded: boolean; reason?: string }> =>
     ipcRenderer.invoke('google:setCapability', agentId, accountId, service, level),

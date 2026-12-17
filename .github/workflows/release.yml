@@ -81,6 +81,9 @@ jobs:
           # as not in this build.
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          # Gmail through Sign in with Google (docs/designs/gmail-signin.md, GS-6):
+          # turn "on" only once Google approves the Gmail scope for the project.
+          GMAIL_SIGNIN: 'off'
 
       # Sign from a keychain this job creates, not from CSC_LINK. electron-builder
       # 25 makes its own keychain from CSC_LINK, then calls set-key-partition-list

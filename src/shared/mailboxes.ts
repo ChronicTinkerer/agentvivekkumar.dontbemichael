@@ -33,7 +33,16 @@ export interface MailboxRecord {
   provider: MailProvider;
   imap: MailServer;
   smtp: MailServer;
-  /** Set by the broker: connected, or needs the owner (MB-7). */
+  /** How the mailbox logs in (docs/designs/gmail-signin.md). Absent: an app
+   *  password in the secret store (`mail:<id>`). `google`: the access token of
+   *  the linked Google account (`googleAccountId`), whose sign in Settings,
+   *  Connections, Google holds (GS-5). */
+  auth?: 'password' | 'google';
+  /** The Google account a signed in Gmail mailbox uses. */
+  googleAccountId?: string;
+  /** Set by the broker: connected, or needs the owner (MB-7). A signed in
+   *  mailbox also needs the owner when its Google account does: read
+   *  `mailboxNeedsAttention`, never this alone. */
   status: 'connected' | 'needs-attention';
   /** Plain words for the owner when status is needs-attention. */
   statusReason?: string;
@@ -269,6 +278,8 @@ export function guessServers(address: string): { imap: MailServer; smtp: MailSer
 
 export interface MailAccessConfig {
   mailboxes?: MailboxRecord[];
+  /** The Google accounts, for signed in mailboxes' status (mailboxNeedsAttention). */
+  google?: MailboxGoogleView[];
   agentCapabilities?: { [agentId: string]: AgentCapabilities };
 }
 
@@ -300,12 +311,44 @@ export function sendOnlyGrant(cfg: MailAccessConfig, agentId: string): SendOnlyG
   return { mailbox: g.mailbox, sending: asSendingMode(g.sending) };
 }
 
+/** What a signed in mailbox needs from its Google account. Only what
+ *  mailboxNeedsAttention reads, so the renderer and main pass their config. */
+export interface MailboxGoogleView {
+  id: string;
+  status: 'connected' | 'needs-attention';
+  statusReason?: string;
+  mail?: boolean;
+}
+
+export const GOOGLE_ACCOUNT_GONE = 'Its Google account was removed in Settings. Sign in again.';
+export const GMAIL_ACCESS_OFF = 'Gmail access was turned off at Google. Sign in again.';
+
+/** Whether a mailbox needs the owner, and why (docs/designs/gmail-signin.md,
+ *  eng A2). A signed in mailbox follows its Google account first: the account
+ *  removed, refused by Google, or no longer allowing Gmail; then its own
+ *  status (a failure only the mailbox has, such as IMAP turned off). One rule
+ *  for every screen, the grant pause and the send check, so the two Settings
+ *  rows never disagree. */
+export function mailboxNeedsAttention(
+  cfg: { google?: MailboxGoogleView[] },
+  rec: Pick<MailboxRecord, 'auth' | 'googleAccountId' | 'status' | 'statusReason'>
+): { needs: boolean; reason?: string } {
+  if (rec.auth === 'google') {
+    const acct = (cfg.google ?? []).find((a) => a.id === rec.googleAccountId);
+    if (!acct) return { needs: true, reason: GOOGLE_ACCOUNT_GONE };
+    if (acct.status === 'needs-attention') return { needs: true, reason: acct.statusReason || 'Google no longer accepts this sign in. Sign in again.' };
+    if (!acct.mail) return { needs: true, reason: GMAIL_ACCESS_OFF };
+  }
+  return rec.status === 'needs-attention' ? { needs: true, reason: rec.statusReason } : { needs: false };
+}
+
 /** Whether nobody on the team can read a mailbox now, so a grant on it pauses
  *  (S3, D10): no current owner (the member with Can check email on and it
  *  picked), or the mailbox needs attention, since a broken login can stop the
  *  reading while sending still works (ship D10). */
 export function grantPaused(cfg: MailAccessConfig, mailboxId: string, present?: (agentId: string) => boolean): boolean {
-  if ((cfg.mailboxes ?? []).find((m) => m.id === mailboxId)?.status === 'needs-attention') return true;
+  const rec = (cfg.mailboxes ?? []).find((m) => m.id === mailboxId);
+  if (rec && mailboxNeedsAttention(cfg, rec).needs) return true;
   const holder = mailboxHolder(cfg.agentCapabilities, mailboxId);
   return !holder || (present ? !present(holder) : false);
 }

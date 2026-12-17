@@ -38,6 +38,7 @@ import { family, sceneTokens, type Family } from './theme';
 import { HUB, HUB_CARD, POST_GY, cardRect, channelSpots, departmentOf, isCornerSlot, planStudio, roleOf, type PodPlan, type Slot } from './layout';
 import { FLIGHT_MS, bendFor, useStudioLife } from './life';
 import { SHOW_MAILBOXES, SHOW_WHATSAPP } from '@shared/buildFeatures';
+import { mailboxNeedsAttention } from '@shared/mailboxes';
 import { whatsappHolder } from '@shared/whatsapp';
 import { ChannelBase, DECOR, Decor, Flow, Hub, MailPost, PhoneStand, Platform, Pod, PodGlow, StudioDefs, plateAt, plateWidth, type DeskState } from './StudioArt';
 
@@ -189,9 +190,10 @@ export const StudioStage = memo(function StudioStage({ config: initialConfig, bl
   const channels: ChannelPost[] = [
     ...(SHOW_MAILBOXES ? config.mailboxes ?? [] : []).map((m): ChannelPost => {
       const owner = mailOwnerOf(m.id);
+      const status = mailboxNeedsAttention(config, m);
       return {
         id: m.id, kind: 'mail', label: `${m.address.split('@')[0]}@`, title: m.address, owner, ownerId: owner?.id,
-        broken: m.status === 'needs-attention', reason: m.statusReason
+        broken: status.needs, reason: status.reason
       };
     }),
     ...(wa ? [{

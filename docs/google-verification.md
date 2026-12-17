@@ -85,6 +85,35 @@ with the demo video https://youtu.be/f_HMUhliE58 and No on all four questionnair
   Docs) and to read or update only files the app created or that the owner opened with the app. The
   app cannot see the rest of the owner's Drive."
 
+## Gmail: `https://mail.google.com/` (restricted, not submitted yet)
+
+Decided 2026-12-16 (`docs/designs/gmail-signin.md`, GS-2 and GS-3): a Gmail mailbox can be signed in
+with Google instead of an app password, in this same project. The code ships with the build flag
+`GMAIL_SIGNIN` off, so no official build asks for this scope until Google approves it. Restricted
+means a separate review and, when Google's Trust and Safety team asks, a CASA security assessment
+that is renewed each year.
+
+Why the full scope and not `gmail.modify` and `gmail.send`: the app reads and sends mail over IMAP and
+SMTP, the same way it does for every other provider, and Gmail accepts a Google sign in there only
+with `https://mail.google.com/`. If the reviewer asks for the narrower Gmail API scopes instead, that
+is a rewrite of Gmail reading and sending (GS-3 records this).
+
+Draft for "How will the scopes be used?" (the owner reads it before it is pasted, with the privacy
+policy's limited use and AI wording, which lives in the website repo):
+
+> The business owner connects a mailbox, such as sales@ or support@, so that one AI assistant the
+> owner picks can read new mail in it, sort it, and draft or send replies. Each mailbox is given to
+> the assistant the owner chooses, and the owner chooses for each one whether replies go out at once,
+> only after the owner approves each one, or stay as drafts. Mail is read and sent over IMAP and SMTP
+> with the owner's Google sign in. Nothing is deleted. Mail content is read on the owner's computer
+> and sent to the AI model the owner uses only to do the job the owner gave; it is not used to train
+> models, not sold, and not shared with anyone else. The sign in is stored encrypted on the owner's
+> computer and can be removed in the app, which also cancels it at Google.
+
+Demo video additions: add a Gmail mailbox in Settings, Connections, Mailboxes with Sign in with
+Google; the consent screen showing Gmail; the assistant reading a new email and a reply approved and
+sent from Needs you; removing the mailbox.
+
 ## Demo video shot list
 
 Google's rules for the video: it shows the real sign in with the consent screen in English, the

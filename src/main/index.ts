@@ -128,14 +128,20 @@ import { createFailureSender, SEND_EVERY_MS } from './failureSender';
  *  release CI from FAILURE_REPORT_KEY, '' in every other build. */
 declare const __REPORT_KEY__: string;
 declare const __GOOGLE_CLIENT_ID__: string;
+/** Gmail through Sign in with Google (docs/designs/gmail-signin.md, GS-6). */
+declare const __GMAIL_SIGNIN__: boolean;
 declare const __GOOGLE_CLIENT_SECRET__: string;
 /** The build's Google key (docs/designs/google-workspace.md); null in forks
  *  and source builds without one, where Google shows as unavailable. */
 const googleClient = SHOW_GOOGLE ? googleClientFrom(__GOOGLE_CLIENT_ID__, __GOOGLE_CLIENT_SECRET__) : null;
+/** Whether a Gmail mailbox can be signed in with Google in this build. Off
+ *  until Google approves the Gmail scope; a mailbox already signed in keeps
+ *  working either way (GS-7). */
+const GMAIL_SIGNIN = SHOW_GOOGLE && __GMAIL_SIGNIN__ && !!googleClient;
 import { writeFileAtomic } from './atomicFile';
 import { IntegrationBroker } from './integrationBroker';
 import * as integrations from './integrations';
-import { MailService, handleMailRequest, saveMailbox, removeMailbox, setMailboxKeep, setAgentCapabilities, setSendOnly, cannotStoreReason, classifyMailError, type AddMailboxInput } from './mail';
+import { MailService, MailError, GoogleAccountMailError, GOOGLE_MAIL_REFUSED, handleMailRequest, saveGmailSignIn, saveMailbox, removeMailbox, setMailboxKeep, setAgentCapabilities, setSendOnly, cannotStoreReason, classifyMailError, type AddMailboxInput } from './mail';
 import { EMAIL_IPC, gmailMessageUrl, parseEmailHref, type OpenAttachmentResult, type OriginalFailure, type OriginalResult } from '../shared/emailLink';
 import { fetchableUrl, frameNavigationAllowed, remotePictureUrls } from '../shared/emailFrame';
 import { fetchPictures } from './emailPictures';
@@ -144,7 +150,7 @@ import { openExternalGuarded } from './openExternal';
 import { standingFitCheck } from './standingCheck';
 import { fileFitCheck } from './fileFitCheck';
 import { terminalOverflowEvent } from '../shared/terminalOverflow';
-import { PROVIDER_PRESETS, grantPaused, hasMailTools, mailAccess, mailboxAddress, secretRefForMailbox, sendOnlyGrant, sendingFor, sendingMode, sendingWords, type SendingMode } from '../shared/mailboxes';
+import { PROVIDER_PRESETS, grantPaused, hasMailTools, mailAccess, mailboxAddress, mailboxNeedsAttention, secretRefForMailbox, sendOnlyGrant, sendingFor, sendingMode, sendingWords, type SendingMode } from '../shared/mailboxes';
 import { levelFor } from '../shared/agentDefinition';
 import { claudeBinFor, readClaudeMcpList } from './claudeMcpList';
 import { GIT_MCP_SERVER, GOOGLE_MCP_SERVER, INTEGRATIONS_MCP_SERVER, WHATSAPP_MCP_SERVER, connectorCarryOver, emailCalendarAllowed, isEmailCalendarKey, isMailConnectorKey, isQuickBooksKey, renamedKeys, spawnConnectorPlan, usableConnectors, type SpawnConnectorPlan } from '../shared/claudeConnectors';
@@ -162,7 +168,7 @@ import { WorkerWakeWatchdog, type WorkerWakeFacts } from './workerWake';
 import { inboxNudgeText } from '../shared/hiveNudge';
 import { resolveGodName } from '../shared/godIdentity';
 import { SHOW_DELIVERY_SWITCH, SHOW_GOOGLE, SHOW_LOCAL_GIT, SHOW_MAILBOXES, SHOW_WHATSAPP } from '../shared/buildFeatures';
-import { GOOGLE_SERVICES, hasGoogleTools, scopesFor, secretRefForGoogle, type GoogleAccount, type GoogleLevel, type GoogleService } from '../shared/google';
+import { GMAIL_SCOPE, GOOGLE_SERVICES, gmailScopes, hasGoogleTools, scopesFor, secretRefForGoogle, type GoogleAccount, type GoogleLevel, type GoogleService } from '../shared/google';
 import { TodayCalendar } from './todayCalendar';
 import { KEY_REFUSED_REASON, OTHER_BUILD_REASON, checkKeyFingerprints, handleGoogleRequest, readTodayEvents, makeHeldCalendarChange, markGoogleNeedsAttention, removeGoogleAccount, saveGoogleSignIn, setGoogleCapability, type GoogleAdminDeps, type GoogleRequestDeps } from './google';
 import { CalendarHeldStore } from './calendarHeld';
@@ -1264,6 +1270,14 @@ const worktreeOrigins = new Map<string, string>();
 const mailService = new MailService({
   getConfig: () => readConfig(),
   getPassword: (id) => integrations.getSecret(secretRefForMailbox(id)),
+  // A Gmail mailbox signed in with Google (docs/designs/gmail-signin.md) logs
+  // in with its Google account's token. Read at call time: googleTokens and
+  // googleClient are set up below.
+  getAccessToken: (id, minValidMs) => mailboxAccessToken(id, minValidMs),
+  forgetAccessToken: (id) => {
+    const acct = (readConfig().mailboxes ?? []).find((m) => m.id === id)?.googleAccountId;
+    if (acct) googleTokens.forget(acct);
+  },
   markStatus: (id, status, reason) => markMailboxStatus(id, status, reason),
   journalPath: officeDataPath('mail-send-journal.json'),
   // Keep mail in the inbox (docs/designs/keep-mail-in-inbox.md). Read at call
@@ -1271,6 +1285,29 @@ const mailService = new MailService({
   handled: new MailHandledStore(() => persist.database(), () => pulseOffice()),
   log: (line) => console.log(line)
 });
+
+/** A signed in mailbox's access token, through its Google account. The
+ *  account's own status comes first (mailboxNeedsAttention): a removed,
+ *  refused or Gmail-less account is the account's problem, shown on both
+ *  rows, so it is a GoogleAccountMailError and the mailbox is not marked too. */
+async function mailboxAccessToken(id: string, minValidMs: number): Promise<{ token: string; expiresAt: number }> {
+  const cfg = readConfig();
+  const rec = (cfg.mailboxes ?? []).find((m) => m.id === id);
+  if (!rec?.googleAccountId) throw new MailError('auth', GOOGLE_MAIL_REFUSED);
+  const status = mailboxNeedsAttention(cfg, { ...rec, status: 'connected', statusReason: undefined });
+  if (status.needs) throw new GoogleAccountMailError('auth', status.reason ?? GOOGLE_MAIL_REFUSED);
+  if (!googleClient) throw new GoogleAccountMailError('auth', 'This build has no Google sign in. The official download includes it.');
+  try {
+    return await googleTokens.getFresh(rec.googleAccountId, minValidMs);
+  } catch (e) {
+    if (e instanceof GoogleAuthError) {
+      // Google refused the account's sign in: googleTokens marked the account.
+      if (e.kind === 'invalid_grant' || e.kind === 'invalid_client') throw new GoogleAccountMailError('auth', e.kind === 'invalid_client' ? KEY_REFUSED_REASON : GOOGLE_MAIL_REFUSED);
+      throw new GoogleAccountMailError('network', "Couldn't reach Google to sign in to the mailbox. Try again in a moment.");
+    }
+    throw e;
+  }
+}
 
 /** MB-7: a mailbox that stops accepting its password is marked "needs you" in
  *  Settings and raises one Ask me card; a later success clears both. */
@@ -1554,6 +1591,17 @@ function raiseGoogleCard(acct: GoogleAccount, reason: string): void {
     const q = { q: `**${acct.email} stopped working with Google: ${reason}**\n\nOpen [Settings, Connections, Google](dbm:settings/connections/google) and choose Sign in again.`, askedAt: new Date().toISOString(), raisedBy: 'god' };
     if (!hive.addTask({ id: cardId, title: `${acct.email} needs you`, status: 'blocked', dependsOn: [], priority: 1, createdAt: new Date().toISOString(), humanQA: [q] })) hive.patchTask(cardId, { status: 'blocked', humanQA: [q] });
   } catch (e) { console.error('[google] ask me card:', e); }
+}
+
+/** A Google account signed in again: its signed in mailboxes open new
+ *  connections and their Ask me cards close (the mailbox rows read the
+ *  account's status, so they show connected at once). */
+function googleSignedInAgain(accountId: string): void {
+  for (const m of readConfig().mailboxes ?? []) {
+    if (m.auth !== 'google' || m.googleAccountId !== accountId) continue;
+    mailService.close(m.id);
+    if (m.status === 'needs-attention') markMailboxStatus(m.id, 'connected');
+  }
 }
 
 function closeGoogleCard(id: string, result: string): void {
@@ -5469,32 +5517,98 @@ ipcMain.handle('mail:setSendOnly', (_evt, agentId: unknown, grant: unknown) => {
 let googleSigningIn = false;
 // The page of the sign in now waiting, so a closed tab can be opened again.
 let googleSignInUrl: string | null = null;
+// Cancels the sign in now waiting (the dialog's Cancel or Escape).
+let googleSignInAbort: AbortController | null = null;
+
+/** One browser sign in at a time, for a Google account (Settings, Google) or
+ *  a Gmail mailbox (Settings, Mailboxes; docs/designs/gmail-signin.md, eng
+ *  A2): the guard, Reopen and Cancel are shared, so two can never race. */
+async function runBrowserSignIn(scopes: readonly string[], loginHint: unknown): Promise<Awaited<ReturnType<typeof googleSignIn>>> {
+  if (!googleClient) return { ok: false, reason: 'This build has no Google sign in. The official download includes it.' };
+  if (googleSigningIn) return { ok: false, reason: 'A Google sign in is already open in your browser. Finish it there first.' };
+  googleSigningIn = true;
+  const abort = new AbortController();
+  googleSignInAbort = abort;
+  try {
+    return await googleSignIn({
+      client: googleClient,
+      scopes,
+      loginHint: typeof loginHint === 'string' && loginHint.includes('@') ? loginHint.trim().slice(0, 320) : undefined,
+      openExternal: (url) => shell.openExternal(url),
+      onUrl: (url) => { googleSignInUrl = url; },
+      signal: abort.signal
+    });
+  } finally {
+    googleSigningIn = false;
+    googleSignInUrl = null;
+    if (googleSignInAbort === abort) googleSignInAbort = null;
+  }
+}
 ipcMain.handle('google:get', () => {
   const cfg = readConfig();
-  return { available: SHOW_GOOGLE && !!googleClient, accounts: SHOW_GOOGLE ? cfg.google ?? [] : [] };
+  return { available: SHOW_GOOGLE && !!googleClient, gmail: GMAIL_SIGNIN, accounts: SHOW_GOOGLE ? cfg.google ?? [] : [] };
 });
 ipcMain.handle('google:signIn', async (evt, services: unknown, loginHint: unknown) => {
   if (!SHOW_GOOGLE || !fromAppPage(evt)) return { ok: false, reason: 'Google is not available.' };
   if (!googleClient) return { ok: false, reason: 'This build has no Google sign in. The official download includes it.' };
-  if (googleSigningIn) return { ok: false, reason: 'A Google sign in is already open in your browser. Finish it there first.' };
   const wanted = Array.isArray(services) ? GOOGLE_SERVICES.filter((s) => services.includes(s)) : [...GOOGLE_SERVICES];
-  googleSigningIn = true;
-  try {
-    const res = await googleSignIn({
-      client: googleClient,
-      scopes: scopesFor(wanted.length ? wanted : GOOGLE_SERVICES),
-      loginHint: typeof loginHint === 'string' && loginHint.includes('@') ? loginHint.slice(0, 320) : undefined,
-      openExternal: (url) => shell.openExternal(url),
-      onUrl: (url) => { googleSignInUrl = url; }
-    });
-    if (!res.ok) return { ok: false, reason: res.reason, cancelled: res.cancelled === true };
-    const saved = saveGoogleSignIn(googleAdmin, res.email, res.tokens.refresh_token, res.tokens.scope, keyFingerprint(googleClient));
-    if (saved.ok) closeGoogleCard(saved.account.id, `${saved.account.email} is signed in again.`);
-    return saved;
-  } finally {
-    googleSigningIn = false;
-    googleSignInUrl = null;
+  // Signing an account in again keeps Gmail for its signed in mailboxes: a
+  // refused grant is gone at Google, so include_granted_scopes alone would
+  // not bring Gmail back (docs/designs/gmail-signin.md, D-DR3).
+  const cfg = readConfig();
+  const hinted = typeof loginHint === 'string' ? loginHint.trim().toLowerCase() : '';
+  const acct = hinted ? (cfg.google ?? []).find((a) => a.email.toLowerCase() === hinted) : undefined;
+  const keepsMail = GMAIL_SIGNIN && !!acct?.mail && (cfg.mailboxes ?? []).some((m) => m.auth === 'google' && m.googleAccountId === acct.id);
+  const scopes = scopesFor(wanted.length ? wanted : GOOGLE_SERVICES);
+  const res = await runBrowserSignIn(keepsMail ? [...scopes, GMAIL_SCOPE] : scopes, loginHint);
+  if (!res.ok) return { ok: false, reason: res.reason, cancelled: res.cancelled === true };
+  const saved = saveGoogleSignIn(googleAdmin, res.email, res.tokens.refresh_token, res.tokens.scope, keyFingerprint(googleClient));
+  if (saved.ok) {
+    closeGoogleCard(saved.account.id, `${saved.account.email} is signed in again.`);
+    googleSignedInAgain(saved.account.id);
   }
+  return saved;
+});
+/** The dialog's Cancel or Escape while the browser sign in waits. */
+ipcMain.handle('google:cancelSignIn', (evt) => {
+  if (!fromAppPage(evt) || !googleSignInAbort) return { ok: false };
+  googleSignInAbort.abort();
+  return { ok: true };
+});
+/** A Gmail mailbox through Sign in with Google (docs/designs/gmail-signin.md):
+ *  add one, fix one, or switch one from its app password (`id`). */
+ipcMain.handle('mail:googleSignIn', async (evt, input: unknown) => {
+  if (!GMAIL_SIGNIN || !fromAppPage(evt) || !googleClient) return { ok: false, kind: 'unsupported', reason: 'Gmail sign in is not in this build.' };
+  if (!input || typeof input !== 'object') return { ok: false, kind: 'invalid', reason: 'Nothing to save.' };
+  const i = input as { id?: unknown; provider?: unknown; address?: unknown };
+  const address = typeof i.address === 'string' ? i.address.trim() : '';
+  const id = typeof i.id === 'string' ? i.id : undefined;
+  const provider: 'gmail' | 'google-workspace' = i.provider === 'google-workspace' ? 'google-workspace' : 'gmail';
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address)) return { ok: false, kind: 'invalid', reason: 'That does not look like an email address.' };
+  const before = id ? (readConfig().mailboxes ?? []).find((m) => m.id === id) : undefined;
+  // Ids and fixed words only, never an address or a token (Section 8).
+  console.log(`[mail] gmail sign in: start (${before ? `${before.auth === 'google' ? 'fix' : 'switch'} ${before.id}` : 'new'})`);
+  const res = await runBrowserSignIn(gmailScopes(), address);
+  if (!res.ok) console.log(`[mail] gmail sign in: browser ${res.cancelled ? 'cancelled' : 'refused'}`);
+  if (!res.ok) return { ok: false, kind: res.cancelled ? 'cancelled' : 'auth', reason: res.reason, cancelled: res.cancelled === true };
+  try { evt.sender.send('mail:googleSignInTesting'); } catch { /* window gone */ }
+  const client = googleClient;
+  const out = await saveGmailSignIn(mailService, mailAdmin, {
+    saveAccount: (email, refreshToken, scope) => saveGoogleSignIn(googleAdmin, email, refreshToken, scope, keyFingerprint(client)),
+    prime: (accountId, token, expiresIn) => googleTokens.prime(accountId, token, expiresIn)
+  }, PROVIDER_PRESETS, { id, provider, address }, {
+    email: res.email, refreshToken: res.tokens.refresh_token, accessToken: res.tokens.access_token, expiresIn: res.tokens.expires_in, scope: res.tokens.scope
+  });
+  console.log(out.ok ? `[mail] gmail sign in: saved ${out.record.id}` : `[mail] gmail sign in: not saved (${out.kind})`);
+  if (out.ok) {
+    if (out.record.googleAccountId) {
+      closeGoogleCard(out.record.googleAccountId, `${out.record.address} is signed in again.`);
+      googleSignedInAgain(out.record.googleAccountId);
+    }
+    if (before) closeMailboxCard(out.record.id, `${out.record.address} is connected again.`);
+    else mailboxNotes.mailboxAdded(out.record.address);
+  }
+  return out;
 });
 ipcMain.handle('google:reopen', async (evt) => {
   if (!fromAppPage(evt) || !googleSignInUrl) return { ok: false };
@@ -5502,7 +5616,10 @@ ipcMain.handle('google:reopen', async (evt) => {
 });
 ipcMain.handle('google:remove', async (evt, accountId: unknown) => {
   if (!fromAppPage(evt) || typeof accountId !== 'string') return { ok: false, revoked: false, affected: [] };
+  // Mailboxes signed in through this account stop (GS-5): the window warned.
+  const linked = (readConfig().mailboxes ?? []).filter((m) => m.auth === 'google' && m.googleAccountId === accountId).map((m) => m.id);
   const res = await removeGoogleAccount(googleAdmin, accountId);
+  for (const id of linked) mailService.close(id);
   closeGoogleCard(accountId, 'The Google account was removed in Settings.');
   return res;
 });
