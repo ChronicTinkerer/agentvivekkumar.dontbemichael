@@ -121,6 +121,7 @@ import { MailHoldStore } from './mailHolds';
 import { readRelease } from '../shared/mailHolds';
 import { createMemorySampler } from './memorySampler';
 import { createFailureReporter, FLUSH_MS } from './failureReport';
+import { quietConsoleStreams } from './consoleStreams';
 import { agoBucket, breakerArm, crashContextFor, EXIT_OTHERS_WINDOW_MS, exitOthers, hiddenFailContext, hiddenFailReason, loopAgentContext, loopAgentDetail, textSizeBucket } from '../shared/failureReport';
 import { createFailureSender, SEND_EVERY_MS } from './failureSender';
 
@@ -341,6 +342,8 @@ if (AUTO_FAILURE_REPORTS && __REPORT_KEY__ && !dntSet()) {
 // rather than letting the default handler exit the process.
 // (Restored during the #71 merge — the PR's rebase dropped these handlers.)
 // Each one is also an automatic failure report (docs/designs/auto-report-failures.md).
+// A closed console first: its failed writes are dropped, never uncaught (issue 838).
+quietConsoleStreams([process.stdout, process.stderr]);
 process.on('uncaughtException', (err) => {
   console.error('[main] uncaughtException (kept alive):', err);
   failures.reportFailure('main-uncaught', err, { context: crashContextFor(err) });

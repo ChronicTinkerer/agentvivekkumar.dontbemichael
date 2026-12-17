@@ -16,6 +16,7 @@ Don't Be Michael keeps its own version line, starting at 0.0.1.
 - **The Today card shows only meetings and bookings.** Out of office and focus time are time blocks, not meetings, so they no longer appear on the card, in the next event chip or on the closing time bar.
 
 ### Fixed
+- **A closed console no longer floods failure reports.** On Linux, when the launcher or terminal that started the app went away, every line the app wrote to its console failed and was reported as a crash. Those writes are now dropped quietly.
 - **Email pictures and hire links also refuse Teredo addresses** (2001::/32), which can carry an address on your own network. Thanks to Qedix by Qohere (@qedix, https://qedix.qohere.ai), whose report named them.
 
 ## [0.6.5] (2026-12-17)
