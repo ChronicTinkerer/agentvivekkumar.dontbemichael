@@ -121,13 +121,14 @@ export function missingCommand(tail: string | undefined): MissingCommand | null 
   for (let i = lines.length - 1; i >= 0; i--) {
     const l = lines[i];
     // cmd.exe: 'node' is not recognized as an internal or external command
-    // (the name quoted, or bare when it has no spaces).
+    // (the name quoted, or bare when it has no spaces). cmd echoes the name as
+    // it was typed, so npm's launcher, which runs "%_prog%", gives '"node"'.
     const cmd = l.match(/(?:'([^']+)'|"([^"]+)"|(\S+)) is not recognized as an internal or external command/i);
     // sh and bash: "claude: command not found" (after any "bash: " or "line 1: "); zsh: "command not found: claude".
     const sh = l.match(/command not found:\s*(\S+)/i) ?? l.match(/(?:^|:\s)([^\s:]+): command not found/i);
     const name = cmd ? (cmd[1] ?? cmd[2] ?? cmd[3]) : sh?.[1];
     if (!name) continue;
-    const base = name.split(/[\\/]/).pop()!.toLowerCase().replace(/\.(exe|cmd|bat|com|ps1)$/, '');
+    const base = name.replace(/^["']+|["']+$/g, '').split(/[\\/]/).pop()!.toLowerCase().replace(/\.(exe|cmd|bat|com|ps1)$/, '');
     return base === 'claude' ? 'claude' : base === 'node' ? 'node' : 'other';
   }
   return null;

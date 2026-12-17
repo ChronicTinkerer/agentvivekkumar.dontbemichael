@@ -170,6 +170,8 @@ test('#836: a missing command report says which command and how Claude was start
   const { missingCommand, MISSING_COMMANDS, PTY_LAUNCHES } = loadTs('src/shared/agentExit.ts');
   const F = loadTs('src/shared/failureReport.ts');
   assert.equal(missingCommand("'node' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n"), 'node');
+  assert.equal(missingCommand("'\"node\"' is not recognized as an internal or external command,\r\n"), 'node', "npm's launcher runs \"%_prog%\", and cmd echoes the quotes (#837)");
+  assert.equal(missingCommand("'\"C:\\Users\\Pat Smith\\AppData\\Roaming\\npm\\claude.cmd\"' is not recognized as an internal or external command,\r\n"), 'claude', 'a quoted path with a space');
   assert.equal(missingCommand("'C:\\Users\\Pat\\AppData\\Roaming\\npm\\claude.cmd' is not recognized as an internal or external command,\r\n"), 'claude', 'a full path is reduced to its fixed word');
   assert.equal(missingCommand('claude is not recognized as an internal or external command,\r\n'), 'claude', 'cmd.exe leaves a name without spaces unquoted');
   assert.equal(missingCommand('bash: claude: command not found\r\n'), 'claude');
