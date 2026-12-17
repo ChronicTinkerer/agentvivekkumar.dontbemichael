@@ -267,33 +267,42 @@ traces to D1, D6, E1, E2, E3 or E4 (ledger), or to a spec review fix inside them
 - `needs-attention` accounts are still never read.
 - `maxAgeMs` and `asked` are passed through `kick()` into `readDue()`, which uses them in its own due
   check (`todayCalendar.ts:131`). A request during a running read stores the smallest `maxAgeMs` and
-  `asked` (any true wins) for the follow up read and clears them once that read starts. Many presses
+  `asked` (any true wins) for the follow up read and clears them when the follow up is evaluated, read
+  or not (eng outside voice 6), so a press's options never reach a later tick read. Many presses
   during one read make one follow up read.
 - A `get({ wait })` waits until no read is running (through any queued follow up, as `settle()` does)
-  or until `waitMs`, so a press during a tick read returns the forced result, not the old one.
+  or until `waitMs`, one deadline for the whole wait, not one per follow up: one real timer promise made once and raced on
+  each turn, never `deps.now` (eng Q2, outside voice 7), so a press during a tick read returns the forced result, not the old one.
 - D6: a failure from an `asked` read is recorded with `inARow` at least `TODAY_QUIET_FAILURES`, so its
   line shows at once. Tick and open reads keep the two in a row rule (parent F1).
-- `view()` adds `readAt` per account (E2) and a `seq` that grows with every landed read. `seq` only
-  orders views in the window; it is not the config generation parent A1 left out (today-calendar.md:84).
+- `view()` adds `readAt` per account (E2) and `reading` (O1). No `seq` (eng outside voice 2).
 - O1 (owner): no shorter deadline for asked reads; every read keeps `TODAY_DEADLINE_MS` (60 s).
   `view()` adds `reading: true` while a read or its queued follow up runs. A press during a running read
   only stores the follow up (smallest `maxAgeMs`, any `asked`); no promotion, no second timer. D6 still
   applies to the asked follow up when it really fails.
 
 ### IPC and preload — D1
-- `today:get` accepts `maxAgeMs` only as a finite number from 0 to 900,000 and `asked` only as `true`;
+- `TODAY_STALE_MS` (15 minutes) and `TODAY_LOOK_AGE_MS` (60 s, the open and return age) move to
+  `src/shared/todayEvents.ts`; main, the IPC check and the window import them, and `todayCalendar.ts`
+  re-exports `TODAY_STALE_MS` so `test/today-calendar.test.cjs:11` keeps working (eng A2, outside voice 9).
+- `today:get` accepts `maxAgeMs` only as a finite number from 0 to `TODAY_STALE_MS` and `asked` only as `true`;
   anything else is ignored. App page only, as now. No new channel.
 
 ### Window store (`src/renderer/src/shell/useToday.ts`) — D1
-- `refreshToday({ maxAgeMs, asked, wait, waitMs })`. Results are published by the view's `seq` (pure
-  helper `newerView(shown, next)` in `src/shared/todayEvents.ts`): a view with a lower `seq` than the one
-  shown is dropped, whoever asked (today the latest caller wins,
-  `useToday.ts:36`, which drops a waited answer when a tick starts during it).
-- The button and Try again show Reading from the press until a view arrives with `reading` false and a
-  `seq` above the one seen at the press (O1). While a press waits, the store asks every 3 seconds (the
-  existing poll, `useToday.ts:39`). Open, return and closing reads do not set the button's Reading.
-- Wait limits per call: button and Try again 15 seconds (then the 3 s poll carries on); open, return
-  and closing 5 seconds. Nothing is cut off; a slow read lands when it lands.
+- `refreshToday({ maxAgeMs, asked, wait, waitMs })`. The latest caller guard (`useToday.ts:36`, which
+  drops a waited answer when a tick starts during it) is removed: every answer is published in arrival
+  order. Main builds each view when its call resolves and replies over one ordered channel, so arrival
+  order is build order (eng outside voice 2). No `seq`, no `newerView`.
+- Press (button and Try again): a loop of waited calls, first `{ maxAgeMs: 0, asked: true, wait: true,
+  waitMs: 15_000 }`, then `{ wait: true, waitMs: 15_000 }` while the answer says `reading: true`.
+  Reading ends when an answer says `reading: false` (O1) or a call fails (the card keeps its list). A
+  press that starts no read (only a needs attention account) ends after one answer (eng A1). The 60 s
+  deadline and one follow up bound it to about 8 turns. A press during Reading is ignored. Open, return
+  and closing reads do not set Reading.
+- The 3 s first read poll (`useToday.ts:39`) is unchanged, and is also rescheduled after a failed call.
+- The store is built by a factory `createTodayStore(deps)` taking `todayGet`, the document and window
+  event targets, the window focus event and the app store; the module's default instance uses the real
+  ones. Tests drive the factory through `loadTs` (eng outside voice 5).
 
 ### Refresh button (`TodayCard.tsx` header) — D1, E2
 - A circular arrow icon button (the memory graph glyph, `MemoryGraphPanel.tsx:354`) before the
@@ -306,7 +315,9 @@ traces to D1, D6, E1, E2, E3 or E4 (ledger), or to a spec review fix inside them
   `src/shared/todayEvents.ts`. Keys `today.refresh`, `today.refreshAge*` (i18n plurals),
   `today.refreshing` ("Reading…"), `today.tryAgain` ("Try again"); no dashes.
 - Shows whenever the card shows, including the first read state. When a press or Try again leaves
-  the card hidden, focus moves to the Needs you column (its region, `tabIndex -1`).
+  the card hidden, focus moves to the Needs you column: its root (`AskMeTab.tsx:466`) gets
+  `role="region"`, a label and `tabIndex -1`, and the press handler focuses it by id after the loop,
+  since the hidden card renders nothing (eng outside voice 8).
 
 ### Read when Needs you opens — D1
 - Trigger: the board goes from not shown to shown, where shown is `rightColumn === 'board' &&
@@ -316,23 +327,26 @@ traces to D1, D6, E1, E2, E3 or E4 (ledger), or to a spec review fix inside them
   covers opening the column, un-minimizing, coming back from another floor view, person to board, and
   the automatic opens (an ask arriving, Today events, `App.tsx:388-399`). The first evaluation at launch
   does not count: `start()` already reads then. The rule is a pure helper `boardOpened(prev, next)` in
-  `src/shared/todayEvents.ts`. The window then calls `refreshToday({ maxAgeMs: 60_000, wait: true,
-  waitMs: 5_000 })`. Window focus and the visibility refresh are unchanged (plain).
+  `src/shared/todayEvents.ts`. The window then calls `refreshToday({ maxAgeMs: TODAY_LOOK_AGE_MS, wait: true,
+  waitMs: 5_000 })`.
 - A newly found event makes a hidden card show; the shipped rule then keeps the column open
   (today-calendar.md, After build). The 60 second age keeps it to at most one read a minute.
 
 ### Read when the window comes back — O2
-- When the app window comes back to the front (window `focus` after a blur, or `visibilitychange` to
-  visible), the store asks with `{ maxAgeMs: 60_000, wait: true, waitMs: 5_000 }` instead of the plain
-  refresh it does today on visibility (`useToday.ts:58`). The first evaluation at start does not count.
-  Pure helper `windowReturned(prev, next)` in `src/shared/todayEvents.ts`. At most one read a minute,
+- When the app window comes back to the front: main's window `focus` event (`index.ts:3601`) sent to
+  the page as `today:windowFocus` (preload `onTodayWindowFocus`, the one new channel), or
+  `visibilitychange` to visible. The page's own `focus` event is not used: clicking into the email and
+  case study frames (`EmailTabView.tsx:145`, `CaseStudyScreen.tsx:213`) blurs and refocuses the page
+  without leaving the app (eng outside voice 4). The store asks with `{ maxAgeMs: 60_000, wait: true, waitMs: 5_000 }` instead of the plain
+  refresh it does today on visibility (`useToday.ts:58`). At most one read a minute,
   shared with the read on open (both use the 60 s age).
 
 ### Try again on a failed read line — E1
 - Shown only on the line of a **connected** account whose last read failed (`failure` present and
   `signIn` false and the account is connected). A `needs-attention` account is never read, so its line
   keeps Sign in again or nothing, as today. Same read as the button; `aria-disabled` while reading.
-  The view gains `retry: true` on those failures so the window does not need the account status.
+  The view gains `retry: true` on those failures so the window does not need the account status, and
+  `todaySections` carries it into its `failures` entries, which the card renders (eng outside voice 9).
 
 ### Closing bar — E3
 - `ClosingTomorrow` calls `refreshToday({ maxAgeMs: 0, wait: true, waitMs: 5_000 })` each time it
@@ -394,13 +408,20 @@ traces to D1, D6, E1, E2, E3 or E4 (ledger), or to a spec review fix inside them
   its result; many presses during a read make one follow up; `asked` network failure shows at once,
   tick failure stays quiet once (D6); `maxAgeMs: 0` re-reads the list, `60_000` does not; age is from
   `triedAt` for a failing account; `needs-attention` is never read; `retry` only on connected failures;
-  `seq` grows.
+  `reading` is false once the read and its follow up end.
 - IPC: `maxAgeMs` out of range, not a number, or `asked` not `true` is ignored (unit test on the
   argument check, pulled into a small pure helper).
+- Eng review additions, main: `get({ maxAgeMs: 0, asked: true })` with only a needs attention account
+  starts no read and answers `reading: false`; follow up options are cleared when the follow up starts
+  no read, so the next tick read keeps the quiet rule and the hourly list.
+- Eng review additions, store (`test/today-store.test.cjs`, the factory through `loadTs`, fake
+  `todayGet` and event targets): an older call's answer arriving last is published (guard gone); a press
+  ends on `reading: false`, on a failed call, and after one answer when no read starts; a press during
+  Reading is ignored; the first read poll is rescheduled after a failed call; `today:windowFocus` and
+  visible read with the 60 s age; the board trigger does not fire on its first evaluation; `stop()` then
+  `start()` leaves one listener of each kind and one store subscription.
 - `test/today-events.test.cjs` (pure helpers through `loadTs`): `refreshAge` (just now, min, h,
-  none, every account failed); `newerView` (a lower `seq` never replaces a higher one); `pressDone`
-  (Reading ends only on `reading` false and a higher `seq` than at the press); `windowReturned` (O2:
-  focus or show after a blur or hide; not the first evaluation); `boardOpened` (closed to board, un-minimize, office return from another floor view,
+  none, every account failed); `todaySections` carries `retry`; `boardOpened` (closed to board, un-minimize, office return from another floor view,
   automatic opens, person to board; not on other changes, not on the first evaluation).
 - `test/today-calendar.test.cjs` also: `reading` is true through a read and its follow up and false
   after; a press during a running read queues one asked follow up (no deadline change); an asked read
@@ -552,6 +573,9 @@ Feasibility blockers: none for D1, D6, E1 to E3. E4 is blocked on the owner's pr
 Effort: human team about 2 days for D1, D6, E1 to E3 and 2 to 3 more for E4; CC about 1.5 h and 2 h.
 
 ## Review sections
+
+Note (eng review, 2026-12-17): the `seq`, `newerView` and promotion mechanics drawn below are
+superseded by the spec (eng outside voice 2 and 3); these CEO sections are history.
 
 Current scope (Section 1 preface): mode SELECTIVE EXPANSION (owner choice). Accepted: D1, D6, E1, E2,
 E3, E4 (kept by D7). Deferred: none. Rejected: D1 B and C, D6 B, D7 B and C. Pending: none.
@@ -919,8 +943,8 @@ Claude Code or Codex; checkbox as you ship. Effort ratio assumption: features ~3
   - Surfaced by: spec, IPC and preload; Section 3
   - Files: `src/main/index.ts`, `src/preload/index.ts`, `src/shared/todayEvents.ts`
   - Verify: helper test in `test/today-events.test.cjs`; `npm run typecheck`
-- [ ] **T3 (P1, human: ~2h / CC: ~10min)** pure helpers: `refreshAge`, `newerView`, `pressDone`,
-  `boardOpened`, `windowReturned`
+- [ ] **T3 (P1, human: ~2h / CC: ~10min)** pure helpers: `refreshAge`, `boardOpened`, the IPC arg
+  check, `todaySections` retry (eng review: no `newerView`, `pressDone` or `windowReturned`)
   - Surfaced by: round 2 Feasibility 3; O1; O2
   - Files: `src/shared/todayEvents.ts`, `test/today-events.test.cjs`
   - Verify: `node --test test/today-events.test.cjs`
@@ -993,17 +1017,281 @@ None. Every question was answered.
 
 PLAN_REALITY: phase=ceo rows=7/7 missing=none unverified=0 verdict=complete
 
+
+# Eng review (/plan-eng-review, 2026-12-17)
+
+Target: this plan (named path). Report file: this file. Mode: FULL_REVIEW (scope accepted as is).
+
+## Eng Step 0: Scope challenge
+
+**What exists.** Single flight read with one queued follow up (`todayCalendar.ts:120-126`), due rules
+(`:80-89`), deadline landing (`:146-154`), the window store with the minute tick, visibility refresh and
+3 s first read poll (`useToday.ts:31-60`), the validated IPC handler (`src/main/index.ts:5634-5639`), one
+`TodayCalendar` per process (`index.ts:1662`; a business switch relaunches, `index.ts:270`). The plan
+extends these; nothing is rebuilt.
+
+**Minimum change.** The approved scope (D1, D6, E1 to E3, O1, O2) is the minimum for the asks; E4 is
+already its own later PR behind the owner's probe. No further cut proposed.
+
+**Complexity.** First PR, proposed changed files [estimated from the spec]: product source 8
+(`todayCalendar.ts`, `index.ts`, `preload/index.ts`, `shared/todayEvents.ts`, `useToday.ts`,
+`TodayCard.tsx`, `en.json`, `ClosingTimeBar.tsx` unchanged but checked), tests 3 (existing files), docs 4.
+New classes or services: 0. The 8 file gate trips. Feature cuts: none proposed. Structure: decided
+without a question under the owner's standing rule (no code arrangement questions; take the
+recommendation): Original arrangement, since every new helper already lands in an existing file
+(`src/shared/todayEvents.ts`) and no smaller arrangement keeps the approved contracts.
+Scope record: feature answers: none asked (no cuts); structure: Original arrangement (owner rule,
+auto); accepted scope: the spec as approved (D1, D6, E1, E2, E3, E4/D7 gated, O1, O2); pending
+remedies: none.
+
+**Search check.** No new library, infrastructure or concurrency primitive: single flight with a
+queued follow up already ships; answers stay in build order over the one ordered IPC channel [Layer 1]. Web search
+skipped as not needed.
+
+**TODOS cross reference.** `TODOS.md` has no Today calendar item; nothing blocks this plan and no
+TODO is needed. **Distribution.** No new artifact; ships in the normal app release.
+
+**Reality rows (eng).**
+REALITY: premise-table pass 6 premises from the CEO table rechecked against code, unverified=0 docs/designs/today-calendar-refresh.md:56
+REALITY: already-done pass origin/main since 2026-12-16 has only the shipped Today card commits (7fd25b23 and earlier), no refresh work src/main/todayCalendar.ts:1
+REALITY: surface-check pass `today:get` handler and its `waitMs` cap verified src/main/index.ts:5634-5639
+REALITY: binding-decisions pass owner answers D1 to D9 kept; 15 minute cadence (owner 2026-12-16) kept src/main/todayCalendar.ts:17
+REALITY: numbers pass 15 min [measured: src/main/todayCalendar.ts:17]; 60 s deadline [measured: src/main/todayCalendar.ts:20]; 15 s IPC wait cap [measured: src/main/index.ts:5637]; 3 s poll [measured: src/renderer/src/shell/useToday.ts:15] src/main/todayCalendar.ts:17-20
+REALITY: deferred-asks pass no linked issue; the owner's ask (manual refresh) is fully covered docs/designs/today-calendar-refresh.md:7
+REALITY: pr-count finding two PRs (first: D1, D6, E1 to E3, O1, O2; second: E4 after the probe); the split costs one more ship and land cycle; no user facing text spans both docs/designs/today-calendar-refresh.md:344
+
+Findings: S1 [INFORMATIONAL] (confidence: 9/10) complexity gate tripped at 8 product files, 0 new
+classes; resolved by the owner rule above. Dispositions: S1 accepted (structure auto decided).
+
+## Eng Section 1: Architecture
+
+```
+  window (useToday store)                          main (TodayCalendar)
+  ───────────────────────                          ────────────────────
+  press / Try again ──refreshToday({0, asked})──▶  get(): sync, due(maxAgeMs) ──kick()──┐
+  board opened / window returned                    │  running? store follow up opts    │
+     ──refreshToday({TODAY_LOOK_AGE_MS})──────────▶ │  (smallest maxAgeMs, any asked)   │
+  closing mount ──refreshToday({0})───────────────▶ │                                   ▼
+  minute tick ──refreshToday()────────────────────▶ │                     readDue(opts): one read per
+                                                    │                     connected due account, 60 s
+  answers published in arrival order ◀──view()────┘                     deadline; land(); reading
+  press: waited calls while reading:true;                                 =false at read end; asked
+  ends on reading:false or a failed call                                  failure shows at once (D6)
+  main window focus ──today:windowFocus──▶ store (60 s age read)
+```
+
+Design twice: no new module, service or public boundary (three pure helpers in an existing shared
+file and two optional fields on an existing call); skipped.
+
+Red flags: hand synced list (8) found, A2. No others: one owner per state (main owns copies, window
+owns only display state), no pass through layer added.
+
+[CRITICAL] (confidence: 9/10) docs/designs/today-calendar-refresh.md:291 — A1: "until a view arrives
+with `reading` false and a `seq` above the one seen at the press" never ends when the press starts no
+read. `todayCalendar.ts:95` kicks only when `a.status === 'connected'` and due; `todayCalendar.ts:112`
+gives a needs attention account a failure line, and `todayEvents.ts:193` (`|| s.failures.length > 0`)
+shows the card for it, with the button. An owner whose only account needs signing in again presses
+Refresh: no read, no `seq` change, Reading forever and the 3 s poll forever. Fix: Reading ends on the
+first press answer with `reading: false` (final form after the outside voice: a loop of waited calls). Covered by D8 (owner: "the button says Reading until done"; main saying not reading is done).
+
+[INFORMATIONAL] (confidence: 8/10) docs/designs/today-calendar-refresh.md:285 — A2: the IPC bound
+900,000 restates `TODAY_STALE_MS` (`todayCalendar.ts:17`) and the 60 s open and return age is written
+in two triggers. An agent changing the cadence in main would leave the bound behind. Fix: both
+constants in `src/shared/todayEvents.ts`, imported by main, the IPC check and the window. Small
+mechanic, decided (owner rule: decide small choices).
+
+Production failure per new path: press while offline (D6 line at once, tested); focus storm while
+switching windows (60 s age, tested); closing mount during a slow read (cached Tomorrow line, kept);
+press with no connected account (A1, fixed).
+
+Dispositions: A1 accepted (correction under D8, spec updated); A2 accepted (decided small mechanic,
+spec updated).
+
+## Eng Section 2: Code quality
+
+[INFORMATIONAL] (confidence: 9/10) docs/designs/today-calendar-refresh.md:322 — Q1: "Window focus and
+the visibility refresh are unchanged (plain)" contradicted O2 (read on return). Removed.
+
+[INFORMATIONAL] (confidence: 7/10) src/main/todayCalendar.ts:96-99 — Q2: today a waiting `get()` races
+one `running` promise against `waitMs`; waiting "through any queued follow up" needs a loop, and a timer
+per loop turn would stretch the 15 s cap. Fix: one deadline for the whole wait. Implementation of the
+approved D1 contract, spec updated.
+
+Shared code: no extraction proposed (no two verified callers with the same contract).
+
+Dispositions: Q1 accepted (correction); Q2 accepted (correction).
+
+## Eng Section 3: Tests
+
+Framework: node:test through `npm test` (`tools/run-tests.cjs`); pure TS helpers through `loadTs`.
+
+```
+CODE PATHS                                                   USER FLOWS
+[+] src/main/todayCalendar.ts                                [+] Press Refresh
+  ├── due(maxAgeMs) 0 / 60 s / default  [GAP] planned          ├── [GAP] online: Reading, new list
+  ├── list re-read only at 0            [GAP] planned          ├── [GAP] offline: line at once (D6)
+  ├── follow up opts merge              [GAP] planned          ├── [GAP] slow 40 s: no false line (O1)
+  ├── asked failure inARow (D6)         [GAP] planned          └── [GAP] only needs attention: ends at once (A1)
+  ├── seq per land and read end         [GAP] planned        [+] Try again (connected failure only) [GAP] planned
+  ├── reading through follow up         [GAP] planned        [+] Needs you opens / window returns
+  ├── tick unchanged (15 min)           [★★★ TESTED] :125      ├── [GAP] boardOpened cases planned
+  ├── quiet network for tick reads      [★★★ TESTED] :149      └── [GAP] focus event read (store) cases planned
+  ├── follow up after a read            [★★★ TESTED] :204    [+] Closing bar fresh read
+  └── deadline lands as network         [★★★ TESTED] :233      └── [★★ TESTED] cached line shown (today-card)
+[+] src/shared/todayEvents.ts helpers
+  ├── refreshAge, todaySections retry   [GAP] planned
+  └── store factory (press loop, order, poll, listeners) [GAP] planned (outside voice 5)
+  └── IPC arg check                      [GAP] planned
+[+] TodayCard.tsx source checks (aria-disabled, retry)  [GAP] planned
+
+COVERAGE: 6/23 paths tested today; every GAP has a planned test in the spec's Tests list
+QUALITY: ★★★:4 ★★:1  |  GAPS: 17 (0 E2E, 0 eval; Electron window flows covered by pure helpers)
+```
+
+Regression contract (carried forward, approved in the plan's "Not changed" at 0H): the existing 15
+`today-calendar` tests and 9 `today-card` tests pass unchanged; in particular `:125` (tick reads only
+past 15 minutes), `:149` (tick network failures quiet once), `:204` (one follow up), `:233` and `:250`
+(deadline). CRITICAL to keep: the minute tick and the first read poll behave as shipped.
+
+Gaps found by this review and added to the spec's Tests: A1 (no connected account press), and after
+the outside voice the store factory tests (arrival order, press loop end, poll reschedule, listeners). Decided as
+test shape under the owner rule. Value cards are in the test plan artifact. Tests made obsolete: none.
+
+Dispositions: test gaps accepted (spec Tests updated).
+
+## Eng Section 4: Performance
+
+No issues found. Scale per press: one calendar list call plus one events call per calendar, per
+connected account (unknown calendar counts; at most `TODAY_EVENTS_CAP` rows each). Open and return
+reads: at most one a minute per account (60 s age). Calendars are read one after another with a 30 s
+call timeout (`google.ts:28`); the 60 s deadline bounds a read. No queries in loops, no unbounded cache
+(copies keyed by account, two days of rows).
+
+## Eng outside voice (Claude Plan subagent, native fallback; Codex not run under owner rule)
+
+Completed in 269 s, inside the five minute timer. Native findings, not outside coverage.
+VERDICT: FINDINGS (1 High, 4 Medium, 5 Low). Every claim was checked against the code. Dispositions,
+all taken as the recommendation under the owner's standing rule (plan reviews: decide small choices;
+no code arrangement questions), since each is how an approved behavior is built, not a new behavior:
+1. High, the Tests list (`pressDone` "higher `seq`") still encoded the A1 bug: fixed, the line is gone.
+2. Medium, `seq` and `newerView` were not needed (answers arrive in build order): applied, both
+   removed; the latest caller guard is deleted instead.
+3. Medium, the press needed less machinery and stuck on a failed call: applied, a loop of waited
+   calls ending on `reading: false` or a failure; `pressDone` and `pollAgain` removed.
+4. Medium, the page's focus event fires on clicks into the email and case study frames: applied,
+   main's window focus event is used (one new channel). Keeps O2 to what the owner chose, coming back
+   to the app window.
+5. Medium, no behavior test for the store: applied, a store factory with its own test file.
+6. Low, follow up options outliving their press: applied, cleared when evaluated.
+7. Low, the wait loop on a frozen test clock: applied, one real timer promise.
+8. Low, the Needs you column had no focus target: applied, `AskMeTab.tsx` added to the change.
+9. Low, `retry` through `todaySections` and the `TODAY_STALE_MS` import: applied.
+10. Low, the 60 s age makes return reads close to once a minute: kept. The owner saw this cost in
+    D9 ("at most one a minute"); the frame fix in 4 removes the in app part of it.
+
+## Eng TODO choices
+None: no finding was deferred, so no TODO is proposed.
+
+## Eng approval readiness
+Checked: A1 (covered by D8, the owner's "Reading until done"), A2, Q1, Q2, test gaps and outside voice
+1 to 9 (implementation of approved D1, D6, E1, E3, O1, O2; decided under the owner's standing rule on
+small mechanics and test shape), outside voice 10 (kept by D9). No new behavior was approved here.
+Approval readiness: PASS (A1/D8, A2, Q1, Q2, tests, OV1 to OV9, OV10/D9).
+
+## Eng required outputs
+
+### NOT in scope (eng)
+- A shorter return age or a longer one: D9 set 60 s (OV10 kept).
+- An end to end Electron test of the press: the store factory and main unit tests cover the logic;
+  Electron's reply order is relied on, not tested.
+- E4 sync tokens: second PR after the owner's probe (D7), reviewed again when built.
+
+### What already exists (eng)
+Reused: single flight read and follow up, due rules, deadline landing, the validated `today:get`
+handler, main's window focus handler (`index.ts:3601`), the first read poll. Rebuilt: none. Removed:
+the latest caller guard (`useToday.ts:36`). Net new: two optional `get` fields, `reading`, `readAt`,
+`retry`, one channel, a store factory.
+
+### Failure modes (eng)
+```
+  NEW PATH                 | REALISTIC FAILURE                 | TEST | HANDLED          | USER SEES
+  press loop               | IPC call rejects (app closing)    | Y    | loop ends        | old list, button ready
+  press loop               | no connected account              | Y    | ends after 1     | button ready at once
+  press loop               | slow 40 s account                 | Y    | waits (O1)       | Reading, then list
+  follow up options        | press read starts nothing         | Y    | cleared          | ticks stay quiet
+  window focus channel     | event lost or window not ready    | N    | next tick or open| read up to 15 min later
+  board / focus listeners  | leaked after stop/start           | Y    | one of each      | nothing
+```
+Critical gaps (untested, unhandled and silent): 0. The lost focus event is handled by the existing
+tick and is visible as an older list, not silent loss.
+
+### Worktree parallelization
+| Step | Modules touched | Depends on |
+|------|----------------|------------|
+| Main read options, reading, IPC | src/main/, src/preload/, src/shared/ | — |
+| Window store factory and triggers | src/renderer/src/shell/, src/shared/ | main step (view fields) |
+| Card button, Try again, column focus | src/renderer/src/components/, i18n | store step |
+| E4 sync tokens (second PR) | src/main/ | owner probe |
+Sequential implementation, no parallelization opportunity: each step needs the previous one's fields,
+and they share `src/shared/todayEvents.ts`.
+
+## Implementation Tasks
+Synthesized from this review's findings. Each task derives from a specific finding above. Run with
+Claude Code or Codex; checkbox as you ship. Ratios: features ~30x, tests ~50x. These replace the CEO
+list's T1 to T5 for the first PR (same scope, eng corrections in); T6 to T8 stand.
+
+- [ ] **T1 (P1, human: ~4h / CC: ~25min)** — main — read options, follow up options cleared when evaluated, one wait deadline, `reading`, `readAt`, `retry`, D6
+  - Surfaced by: Eng Section 2 Q2; outside voice 6, 7; eng A1 (main side)
+  - Files: `src/main/todayCalendar.ts`, `test/today-calendar.test.cjs`
+  - Verify: `node --test test/today-calendar.test.cjs`
+- [ ] **T2 (P1, human: ~1h / CC: ~10min)** — shared and IPC — constants in shared, arg check, `today:windowFocus`
+  - Surfaced by: Eng A2; outside voice 4, 9
+  - Files: `src/shared/todayEvents.ts`, `src/main/index.ts`, `src/preload/index.ts`
+  - Verify: `npm run typecheck`; arg check test in `test/today-events.test.cjs`
+- [ ] **T3 (P1, human: ~3h / CC: ~20min)** — window store — factory, guard removed, press loop, focus and board triggers
+  - Surfaced by: outside voice 2, 3, 4, 5; eng A1
+  - Files: `src/renderer/src/shell/useToday.ts`, `test/today-store.test.cjs`
+  - Verify: `node --test test/today-store.test.cjs`
+- [ ] **T4 (P1, human: ~3h / CC: ~15min)** — Today card — button, Try again via `todaySections` retry, column focus, closing read, strings
+  - Surfaced by: D1, E1, E2, E3; outside voice 8, 9
+  - Files: `src/renderer/src/components/TodayCard.tsx`, `src/renderer/src/components/AskMeTab.tsx`, `src/renderer/src/i18n/locales/en.json`, `test/today-card.test.cjs`, `test/today-events.test.cjs`
+  - Verify: `npm test`; dev office: press, edit in Google, come back to the window
+- [ ] **T5 (P2, human: ~1h / CC: ~5min)** — docs — changelog, features, design pointers, header comments
+  - Surfaced by: CEO stale diagram audit; versioning rule
+  - Files: `CHANGELOG.md`, `docs/FEATURES.md`, `docs/designs/today-calendar.md`
+  - Verify: read through; no dashes in user facing copy
+
+_No new tasks from Performance._ E4 stays CEO T7 (probe) and T8 (second PR).
+
+### Eng completion summary
+- Step 0: Scope Challenge — scope accepted as-is (structure: original arrangement, owner rule)
+- Reality rows: 7/7 applicable rows emitted (PLAN_REALITY below), 0 unverified premises
+- Architecture Review: 2 issues found (A1 critical, fixed under D8; A2)
+- Code Quality Review: 2 issues found (Q1, Q2)
+- Test Review: diagram produced, 2 gaps identified (A1 case; store behavior tests)
+- Performance Review: 0 issues found
+- NOT in scope: written
+- What already exists: written
+- TODOS.md updates: 0 items proposed to user
+- Failure modes: 0 critical gaps flagged
+- Unresolved decisions: 0 in this review
+- Outside voice: native Claude Plan subagent, completed (10 findings, all resolved); Codex not run under owner rule; no outside coverage
+- Parallelization: 0 lanes, 0 parallel / 4 sequential
+- Lake Score: N/A (no answers scored for Completeness in this review)
+
+PLAN_REALITY: phase=eng rows=7/7 missing=none unverified=0 verdict=complete
+
 ## GSTACK REVIEW REPORT
 
 | Review | Trigger | Why | Runs | Status | Findings |
 |--------|---------|-----|------|--------|----------|
 | CEO Review | `/plan-ceo-review` | Scope & strategy | 1 | CLEAR | 5 proposals, 5 accepted, 0 deferred |
-| Outside Review | native Claude Plan subagent (Codex not run under owner rule) | Independent 2nd opinion | 1 | completed (native, not outside coverage) | 10 findings; 10 resolved (2 by owner answers, 8 corrections); 0 unresolved |
-| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 0 | — | — |
+| Outside Review | native Claude Plan subagent, after CEO and Eng (Codex not run under owner rule) | Independent 2nd opinion | 2 | completed (native, not outside coverage) | CEO: 10 findings, eng: 10 findings; all resolved |
+| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 1 | ISSUES OPEN | 6 issues, 0 critical gaps (all 6 resolved in the plan) |
 | Design Review | `/plan-design-review` | UI/UX gaps | 0 | — | — |
 | DX Review | `/plan-devex-review` | Developer experience gaps | 0 | — | — |
 
-- **OUTSIDE COVERAGE:** Codex plan review: skipped under the owner's rule (Codex only for the adversarial DeepSeek pass); native fallback (Claude Plan subagent) completed within the five minute timer with 10 findings, all resolved; no completed external review.
+- **OUTSIDE COVERAGE:** Codex plan review skipped at both phases under the owner's rule (Codex only for the adversarial DeepSeek pass); native fallback (Claude Plan subagent) completed within the five minute timer each time (CEO 10 findings, eng 10 findings), all resolved; no completed external review.
 - **CROSS-MODEL:** not applicable; no external reviewer completed.
 - **VERDICT:** CEO CLEARED. eng review required
 
