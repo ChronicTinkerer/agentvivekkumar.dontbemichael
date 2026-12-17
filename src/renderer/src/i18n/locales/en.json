@@ -2012,7 +2012,7 @@
     "confirmForce": "Quit without waiting? Unsaved work is lost.",
     "keepClosing": "Keep closing",
     "tryAgain": "Try again",
-    "switching": "Closing {{from}} to open {{to}}",
+    "switching": "Switching to {{to}}",
     "opening": "Opening {{to}}…",
     "newBusiness": "a new business",
     "cancelSwitch": "Cancel switch",

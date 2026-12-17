@@ -449,7 +449,7 @@ export interface ClosingTimeEvent {
   godLive: boolean;
   /** The app reopens itself after closing. */
   relaunch: boolean;
-  /** Closing to open another business: "Closing <from> to open <to>" (to is
+  /** Closing to open another business: "Switching to <to>" (to is
    *  null for a business with no name yet). */
   switching?: { from: string; to: string | null };
 }

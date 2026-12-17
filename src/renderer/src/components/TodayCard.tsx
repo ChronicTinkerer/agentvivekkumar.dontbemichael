@@ -18,7 +18,8 @@ import { openPlace } from '@/markdown/PlaceChip';
 import { useStore } from '@/store/store';
 import { refreshToday, useToday } from '@/shell/useToday';
 import { InfoTip } from './InfoTip';
-import { partLabel } from './fieldText';
+import { hint, partLabel } from './fieldText';
+import { clockParts } from '@shared/clockParts';
 
 const clockTime = (t: number, lng: string): string => new Date(t).toLocaleTimeString(lng, { hour: 'numeric', minute: '2-digit' });
 const dayLabel = (t: number, lng: string): string => new Date(t).toLocaleDateString(lng, { weekday: 'short', day: 'numeric', month: 'short' });
@@ -227,13 +228,25 @@ export function ClosingTomorrow() {
   const end = new Date(t1.getFullYear(), t1.getMonth(), t1.getDate() + 2).getTime();
   const tomorrow = (view ? todaySections(view, start).today : []).filter((e) => e.allDay || e.start < end).slice(0, 3);
   if (!tomorrow.length) return null;
+  // A quiet footer under the closing bar (design review 2026-12-16): a tinted
+  // strip starting at the bar's text column (14 + 32 moon + 12), the shared grey
+  // hint as its label, one line that never wraps. A time's digits are mono and never break;
+  // its AM or PM is small; a long title stops at 210 px so short ones stay whole.
   return (
-    <div role="group" aria-label={t('today.closingTomorrow')} style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', borderTop: '1px solid var(--cth-line)', margin: '0 14px', padding: '10px 0 12px', fontSize: 12, color: 'var(--cth-ink-2)' }}>
-      <span style={partLabel}>{t('today.closingTomorrow')}</span>
+    <div role="group" aria-label={t('today.closingTomorrow')} style={{ display: 'flex', alignItems: 'baseline', gap: 16, minWidth: 0, overflow: 'hidden', background: 'var(--cth-card-2)', borderTop: '1px solid var(--cth-line)', padding: '9px 14px 10px 58px', fontSize: 12, lineHeight: '16px', color: 'var(--cth-ink-2)' }}>
+      <span style={{ ...hint, lineHeight: '16px', flexShrink: 0 }}>{t('today.closingTomorrow')}</span>
       {tomorrow.map((e) => (
-        <span key={`${e.accountId}|${e.eventId}`} style={{ display: 'inline-flex', gap: 4, minWidth: 0, maxWidth: 260 }}>
-          <span style={{ fontFamily: 'var(--cth-font-mono)', fontWeight: 600, color: 'var(--cth-ink)' }}>{e.allDay ? t('today.allDay') : clockTime(e.start, i18n.language)}</span>
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--cth-ink)' }}>{titleOf(e, t)}</span>
+        <span key={`${e.accountId}|${e.eventId}`} style={{ display: 'inline-flex', alignItems: 'baseline', gap: 6, flex: '0 1 auto', minWidth: 0 }}>
+          {e.allDay
+            ? <span style={{ flexShrink: 0, whiteSpace: 'nowrap', fontWeight: 500, color: 'var(--cth-ink)' }}>{t('today.allDay')}</span>
+            : (
+              <span style={{ flexShrink: 0, whiteSpace: 'nowrap', color: 'var(--cth-ink)' }}>
+                {clockParts(e.start, i18n.language).map((p, i) => p.period
+                  ? <small key={i} style={{ fontSize: 10.5, fontWeight: 500, color: 'var(--cth-ink-3)', margin: '0 2px' }}>{p.text}</small>
+                  : <span key={i} style={{ fontFamily: 'var(--cth-font-mono)', fontWeight: 500 }}>{p.text}</span>)}
+              </span>
+            )}
+          <span style={{ minWidth: 0, maxWidth: 210, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{titleOf(e, t)}</span>
         </span>
       ))}
     </div>

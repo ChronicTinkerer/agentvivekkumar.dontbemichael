@@ -116,7 +116,8 @@ test('renderer: the bar says the switch, Cancel switch keeps the office, Switch 
   assert.equal((settings.match(/if \(res\.ok && res\.closing\) \{ switchingAfterClosing\(snap\); return; \}/g) || []).length, 2, 'both Settings switches step aside for the bar');
 
   const en = JSON.parse(read('src/renderer/src/i18n/locales/en.json')).closingBar;
-  assert.equal(en.switching, 'Closing {{from}} to open {{to}}');
+  // The title already says Closing time, so the status names only where it goes (design review 2026-12-16).
+  assert.equal(en.switching, 'Switching to {{to}}');
   assert.equal(en.confirmSwitchPlural, '{{count}} people are still working. Switch anyway?');
   for (const k of ['switching', 'opening', 'newBusiness', 'cancelSwitch', 'switchNow', 'confirmSwitch', 'confirmSwitchPlural', 'confirmSwitchNone', 'switchAnyway', 'switchingNow']) {
     assert.ok(en[k], k);

@@ -1241,11 +1241,17 @@ Centered overlay over the stage (never over the right column), 528 px wide, `r-2
 - Toasts (completion, update, Claude Code update): bottom right above the bottom bar,
   `card`, `line`, `r-xl`, `shadow-lg`, 360 px max, up to 4 stacked. Auto dismiss per today.
 - Closing time is not a dialog (owner, 2026-09-30): quitting with people at work starts it
-  at once, and a closing bar takes the bottom bar's place: `card`, `r-xl`, `shadow-lg`, the
-  moon mark, "Closing time" and the counter strip ("5 / 8 workers confirmed"), a progress
-  line, "3 still working" as a 24 px `indigo-soft` pill with a chevron (up to open, down while open)
-  inside a 28 px target, opening the rows (Remind, Close without them; one scroller, 300 px), "Cancel and go back
-  to work", and "Force quit now", which asks once because unsaved work is lost.
+  at once, and a closing bar takes the bottom bar's place: `card`, `r-xl`, `shadow-lg`, 720 px
+  max. Its progress is a 3 px line along the top edge, `indigo` on `indigo-soft` (`green` when
+  done, none on a failed start). Then the moon mark; "Closing time" 13.5/600 on its own line; under
+  it the counter strip ("5 / 8 workers confirmed", or "Switching to <B>") in 12.5 `ink-2`, which
+  gives way first, and "3 still working" as a 24 px `indigo-soft` pill with a chevron (up to open,
+  down while open) inside a 28 px target, opening the rows (Remind, Close without them; one
+  scroller, 300 px). On the right "Cancel and go back to work", the one outlined button, and
+  "Force quit now" as a `coral-text` text button, which asks once because unsaved work is lost.
+  With a calendar, a footer lists up to 3 of tomorrow's events: `card-2`, a `line` hairline, text
+  from the title's column, "Tomorrow" in the hint style (12 `ink-3`), times in mono 500 that never wrap with a
+  12 hour AM or PM in 10.5 `ink-3`, titles 12 `ink-2` capped at 210 px (design review 2026-12-16).
 - A person who has gone home at closing time (confirmed, or closed without) is gone from the
   floor (owner, 2026-10-03; `docs/designs/closing-floor.md`): their desk goes dark and they
   leave the pod's chip and card; a pod with nobody left loses its chip, fading out with the

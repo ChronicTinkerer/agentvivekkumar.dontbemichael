@@ -91,7 +91,7 @@ export function BusinessMenu() {
     setError('');
     const res = await window.cth.changeHome(home, 'fresh').catch((e) => ({ ok: false, error: String(e) }));
     setBusy(false);
-    // ok: closing time took over (its bar says "Closing A to open B"), or the
+    // ok: closing time took over (its bar says "Switching to B"), or the
     // app is reopening on the other business.
     if (res.ok) { close(false); return; }
     setError(res.error ?? t('businessMenu.couldNotSwitch'));

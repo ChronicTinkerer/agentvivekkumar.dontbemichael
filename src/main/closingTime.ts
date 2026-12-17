@@ -67,7 +67,7 @@ export interface ClosingTimeEvent {
   /** The app reopens itself after closing (a Claude Code update, cliUpdate.ts). */
   relaunch: boolean;
   /** Closing to open another business (docs/designs/separate-businesses.md,
-   *  D10, D20): the names the bar shows, "Closing <from> to open <to>". `to`
+   *  D10, D20): the names the bar shows, "Switching to <to>". `to`
    *  is null for a business with no name yet. Absent on a plain closing. */
   switching?: { from: string; to: string | null };
 }
