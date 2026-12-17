@@ -98,17 +98,21 @@ SMTP, the same way it does for every other provider, and Gmail accepts a Google 
 with `https://mail.google.com/`. If the reviewer asks for the narrower Gmail API scopes instead, that
 is a rewrite of Gmail reading and sending (GS-3 records this).
 
-Draft for "How will the scopes be used?" (the owner reads it before it is pasted, with the privacy
-policy's limited use and AI wording, which lives in the website repo):
+Pasted into Gmail's "How will the scopes be used?" on 2026-12-17 (850 of 1000 characters; owner
+approved; saved, not submitted). "What features will you use?" and the YouTube link are still empty:
 
 > The business owner connects a mailbox, such as sales@ or support@, so that one AI assistant the
-> owner picks can read new mail in it, sort it, and draft or send replies. Each mailbox is given to
-> the assistant the owner chooses, and the owner chooses for each one whether replies go out at once,
-> only after the owner approves each one, or stay as drafts. Mail is read and sent over IMAP and SMTP
-> with the owner's Google sign in. Nothing is deleted. Mail content is read on the owner's computer
-> and sent to the AI model the owner uses only to do the job the owner gave; it is not used to train
-> models, not sold, and not shared with anyone else. The sign in is stored encrypted on the owner's
-> computer and can be removed in the app, which also cancels it at Google.
+> owner picks can read new mail in it, sort it, and draft or send replies. The owner chooses for each
+> mailbox whether replies go out at once, only after the owner approves each one, or stay as drafts.
+> Mail is read and sent over IMAP and SMTP with the owner's Google sign in, and Gmail accepts a sign
+> in there only with this scope; gmail.modify and gmail.send do not work over IMAP and SMTP. Nothing
+> is deleted. Mail stays on the owner's computer and is sent only to the AI model service the owner
+> uses (Claude by Anthropic) to do the job the owner gave. It is never sold, used for ads or used to
+> train AI models. There is no Don't Be Michael server. The owner can remove access in the app
+> (Settings, Connections, Google, Remove) or in their Google account.
+
+Removing only the mailbox does not cancel access at Google: the account stays for Calendar and Drive.
+Removing the Google account revokes it (`removeGoogleAccount`, unless another business uses it).
 
 Demo video additions: add a Gmail mailbox in Settings, Connections, Mailboxes with Sign in with
 Google; the consent screen showing Gmail; the assistant reading a new email and a reply approved and
