@@ -101,8 +101,8 @@ is a rewrite of Gmail reading and sending (GS-3 records this).
 Pasted into Gmail's "How will the scopes be used?" on 2026-12-17 (850 of 1000 characters; owner
 approved; saved, not submitted). "What features will you use?" is set to Email productivity only
 (the choices are Email backup/takeout, Email client, Email productivity, Email reporting and
-monitoring; owners do not read their mailbox in the app, so not Email client). The YouTube link is
-still empty:
+monitoring; owners do not read their mailbox in the app, so not Email client). The demo video
+https://youtu.be/VijuqBS8j3U is in the form's YouTube link on 2026-12-17 (saved, not submitted). The pasted wording:
 
 > The business owner connects a mailbox, such as sales@ or support@, so that one AI assistant the
 > owner picks can read new mail in it, sort it, and draft or send replies. The owner chooses for each
