@@ -21,6 +21,7 @@ import { MAX_KEPT_OPEN, type ResearchKept } from '../shared/researchKept';
  */
 import { placeLinkRule } from '../shared/settingsPlaces';
 import { SHOW_WHATSAPP } from '../shared/buildFeatures';
+import { ownValue } from '../shared/ownValue';
 import { claudeSettingsDir } from './claudeHome';
 import { WEB_SETTINGS_UNREADABLE, WEB_TOOLS, type SandboxNetwork } from '../shared/webAccess';
 import {
@@ -4352,7 +4353,7 @@ export class HiveManager {
               try {
                 reply = id !== (reg.godId ?? 'god')
                   ? 'Only Michael can ask the app to restart a team member. Ask Michael.'
-                  : typeof restart === 'string' && reg.agents[restart.trim()]
+                  : typeof restart === 'string' && ownValue(reg.agents, restart.trim())
                     ? this.restartHandler(restart.trim())
                     : 'Not restarted: "restart" must be the id of a team member, like "restart": "nick".';
               } catch (e) {

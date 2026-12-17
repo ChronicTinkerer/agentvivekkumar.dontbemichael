@@ -182,3 +182,118 @@ test('the hive hands Michael\'s restart request to the app, answers him, and ref
   assert.equal(o.hive.inbox('god').length, before, 'a plain reply is dropped quietly');
   assert.match(read('src/main/index.ts'), /hive\.onRestartRequest\(\(agentId\) => hookServer\.restartRequested\(agentId\)\);/);
 });
+
+test('the failure report follows Michael\'s note: never for Michael, not before the note goes, once on a restart that never started', async (t) => {
+  // Value: protects=D3 reports only a team member Michael heard is stuck, once per episode, on every raise path; fails_when=Michael is reported, a failed note still reports, a retry reports twice, the timed out path skips it, or a throwing listener breaks the hook; why_new=existing D3 test walks only the restart then prompt again and no window paths; seam=none; no_claim=reports more than 30 minutes apart
+  // Michael stopped twice: the owner gets his notice, and no failure report.
+  const m = await office(t);
+  const godPrompt = { ...prompt, agent_id: 'god' };
+  await m.server.handle(godPrompt);
+  await m.server.handle({ agent_id: 'god', session_id: 's2', hook_event_name: 'SessionStart', source: 'resume' });
+  m.tick(10 * 60_000);
+  await m.server.handle(godPrompt);
+  assert.deepEqual(m.restarts, ['god']);
+  assert.deepEqual(m.reports, [], 'Michael is never an automatic failure report');
+
+  // The note to Michael could not go: no report until it does, then one.
+  const f = await office(t);
+  f.noWindow();
+  const realSend = f.hive.send.bind(f.hive);
+  let fail = true;
+  f.hive.send = (...a) => { if (fail) { fail = false; throw new Error('inbox locked'); } return realSend(...a); };
+  await f.server.handle(prompt);
+  assert.equal(f.stuckAsks().length, 0);
+  assert.deepEqual(f.reports, [], 'nothing reported while Michael has not heard');
+  await f.server.handle(prompt);
+  assert.equal(f.stuckAsks().length, 1);
+  assert.deepEqual(f.reports, [{ id: 'pam', tool: 'bash', restarted: false }]);
+  f.tick(10 * 60_000);
+  await f.server.handle(prompt);
+  assert.equal(f.reports.length, 1);
+
+  // The app's restart ran but the new session never started: reported once,
+  // and the owner's Try again that also never starts adds no second report.
+  const o = await office(t);
+  await o.server.handle(prompt);
+  assert.deepEqual(o.restarts, ['pam']);
+  o.tick(61_000);
+  o.server.checkStuckRestarts();
+  assert.equal(o.stuckAsks().length, 1);
+  assert.equal(o.reports.length, 1);
+  assert.equal(o.reports[0].id, 'pam');
+  assert.equal(o.reports[0].tool, 'bash');
+  assert.equal(o.reports[0].restarted, true, 'the restart ran, so it is never reported as no window');
+  assert.match(o.server.restartRequested('pam'), /^The app restarted Pam\./);
+  o.tick(61_000);
+  o.server.checkStuckRestarts();
+  assert.equal(o.stuckAsks().length, 2, 'Michael hears the Try again did not take either');
+  assert.equal(o.reports.length, 1, 'one report for the episode');
+
+  // A report listener that throws never stops Michael hearing it or the stuck mark.
+  const x = await office(t);
+  x.noWindow();
+  x.server.onStuckReport = () => { throw new Error('reporter gone'); };
+  const quiet = console.error;
+  console.error = () => {};
+  try { await x.server.handle(prompt); } finally { console.error = quiet; }
+  assert.equal(x.stuckAsks().length, 1);
+  assert.equal(x.server.isStuck('pam'), true);
+  assert.deepEqual(x.changes, ['pam']);
+});
+
+test('the restart route survives a failing app, trims the id, refuses a non text id, and Research is never named restart', async (t) => {
+  // Value: protects=D2's route answers Michael on every input and never throws out of the router; fails_when=a throwing handler escapes routeOnce or leaves Michael unanswered, a padded id is refused, a number reaches the app, or Research is named Restart; why_new=route test covers only success, non Michael, unknown id and plain reply; seam=none; no_claim=a crash replay of a delivered request (journal path)
+  const o = await office(t);
+  const outbox = (id) => path.join(o.home, 'hive', 'agents', id, 'outbox');
+  const drop = (id, msg) => fs.writeFileSync(path.join(outbox(id), `m-${Date.now()}-${Math.random()}.json`), JSON.stringify(msg));
+  const calls = [];
+  let boom = true;
+  o.hive.onRestartRequest((id) => { calls.push(id); if (boom) throw new Error('window gone'); return 'The app restarted Pam.'; });
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    drop('god', { to: 'restart', act: 'request', subject: 'Try Pam again', body: 'The owner picked Try Pam again.', restart: 'pam' });
+    o.hive.routeOnce();
+  } finally { console.error = quiet; }
+  assert.deepEqual(calls, ['pam']);
+  assert.equal(o.hive.inbox('god').at(-1).body, 'Not restarted: the app hit an error. Try again later.');
+  boom = false;
+  drop('god', { to: 'restart', act: 'request', subject: 'Try Pam again', body: '', restart: '  pam ' });
+  o.hive.routeOnce();
+  assert.deepEqual(calls, ['pam', 'pam'], 'the id is trimmed');
+  assert.equal(o.hive.inbox('god').at(-1).body, 'The app restarted Pam.');
+  drop('god', { to: 'restart', act: 'request', subject: 'r', body: '', restart: 42 });
+  o.hive.routeOnce();
+  assert.deepEqual(calls, ['pam', 'pam'], 'a number never reaches the app');
+  assert.match(o.hive.inbox('god').at(-1).body, /must be the id of a team member/);
+  const { cleanResearchName } = loadTs('src/shared/research.ts');
+  assert.equal(cleanResearchName('Restart'), undefined);
+  assert.equal(cleanResearchName('restart'), undefined);
+});
+
+test('one report per incident even when the wake note ends the episode, and outside names never find Object members', async (t) => {
+  // Value: protects=D3 one report per stuck incident and the ownValue rule for text from hooks and outboxes; fails_when=the report window lives only on the episode (the wake note's UserPromptSubmit ends it), or TOOL_OF or the member check use a plain index; why_new=earlier tests never send the wake prompt and never use Object member names; seam=none; no_claim=reports more than 30 minutes apart
+  const o = await office(t);
+  await stuckPam(o);
+  assert.equal(o.reports.length, 1);
+  assert.match(o.server.restartRequested('pam'), /^The app restarted Pam\./);
+  await o.server.handle({ agent_id: 'pam', session_id: 's3', hook_event_name: 'SessionStart', source: 'resume' });
+  await o.server.handle({ agent_id: 'pam', session_id: 's3', hook_event_name: 'UserPromptSubmit', prompt: 'inbox' });
+  o.tick(2 * 60_000);
+  await o.server.handle(prompt);
+  assert.equal(o.server.isStuck('pam'), true, 'Michael hears the Try again did not take');
+  assert.equal(o.reports.length, 1, 'the same incident is not reported twice');
+
+  for (const n of ['constructor', '__proto__', 'toString']) {
+    const c = stuckCause({ notification_type: 'permission_prompt', message: `Claude needs your permission to use ${n}` });
+    assert.equal(c.tool, 'other');
+    assert.equal(typeof c.words, 'string');
+  }
+  const outbox = path.join(o.home, 'hive', 'agents', 'god', 'outbox');
+  const calls = [];
+  o.hive.onRestartRequest((id) => { calls.push(id); return 'ok'; });
+  fs.writeFileSync(path.join(outbox, `m-${Date.now()}.json`), JSON.stringify({ to: 'restart', act: 'request', subject: 'r', body: '', restart: 'constructor' }));
+  o.hive.routeOnce();
+  assert.deepEqual(calls, [], 'an Object member name never reaches the app');
+  assert.match(o.hive.inbox('god').at(-1).body, /must be the id of a team member/);
+});

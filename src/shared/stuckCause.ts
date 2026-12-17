@@ -6,6 +6,8 @@
  * failure report can carry it too (D3).
  */
 
+import { ownValue } from './ownValue';
+
 export const STUCK_TOOLS = ['bash', 'file-write', 'file-read', 'web', 'mcp', 'question', 'other'] as const;
 export type StuckTool = (typeof STUCK_TOOLS)[number];
 
@@ -41,5 +43,6 @@ function toolOf(message: string): StuckTool {
   if (!m) return 'other';
   const name = m[1].replace(/[.:]+$/, '');
   if (/^mcp__/i.test(name)) return 'mcp';
-  return TOOL_OF[name.toLowerCase()] ?? 'other';
+  // The name comes from the hook's message: "constructor" must not find Object.
+  return ownValue(TOOL_OF, name.toLowerCase()) ?? 'other';
 }

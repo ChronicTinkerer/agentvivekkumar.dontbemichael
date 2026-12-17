@@ -1371,6 +1371,10 @@ export class HookServer {
   private stuckEpisodes = new Map<string, StuckEpisode>();
   /** agentId → when the app last restarted it for a prompt; outlives the episode. */
   private stuckRestartAt = new Map<string, number>();
+  /** agentId → when the app last filed a stuck report for it; outlives the
+   *  episode, since the note that wakes a restarted member ends its episode
+   *  before it can stop again, and a stop that soon is the same incident. */
+  private stuckReportAt = new Map<string, number>();
 
   /** The one automatic restart a member gets per STUCK_AGAIN_MS, shared by the
    *  stuck path and the not reporting watch (issue #326, eng R4). */
@@ -1416,9 +1420,14 @@ export class HookServer {
     ep.escalated = true;
     this.stuckEpisodes.set(agentId, ep);
     this.stuckChanged(agentId);
-    if (!ep.reported && !this.isGod(agentId)) {
+    const lastReport = this.stuckReportAt.get(agentId);
+    const reportedLately = lastReport !== undefined && this.now() - lastReport < STUCK_AGAIN_MS;
+    if (!ep.reported && !reportedLately && !this.isGod(agentId)) {
       ep.reported = true;
-      try { this.onStuckReport?.(agentId, { tool: ep.cause.tool, restarted }); } catch (e) { console.error('[hooks] stuck report:', e); }
+      this.stuckReportAt.set(agentId, this.now());
+      // ep.restarted, not the note's flag: a restart whose session never
+      // started did run, so it is not reported as "no window".
+      try { this.onStuckReport?.(agentId, { tool: ep.cause.tool, restarted: ep.restarted }); } catch (e) { console.error('[hooks] stuck report:', e); }
     }
     return true;
   }

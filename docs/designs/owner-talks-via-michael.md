@@ -81,7 +81,8 @@ help either."
   `"restart": "<member id>"`; the app restarts a member it marked stuck (one restart per raise,
   `hooks.ts` `restartRequested`), clears the relay's repeat guard so the same stop is raised
   again, and answers him. A member still stuck after the app's restart is an `agent-stuck`
-  failure report (tool, and restarted or no-window, only), once per episode.
+  failure report (tool, and restarted or no-window, only), once per episode and at most once
+  per member in 30 minutes.
 
 ### 4A. "Message {{godName}} about {{name}}" jumps to Michael (owner choice 2026-09-25)
 
