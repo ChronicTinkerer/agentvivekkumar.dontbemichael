@@ -1,5 +1,23 @@
 # TODOS
 
+## Mixed topic emails (deferred from the CEO review of docs/designs/mixed-topic-messages.md, 2026-12-18)
+
+### Catch a part of an incoming email that nobody picked up
+
+**What:** a quick model lists each incoming email's parts once, and Michael is told when a part has no card and no reply after an hour.
+
+**Why:** the reply check (built in this plan) catches a reply that skips a part, but a part that needs work and never gets a reply, like "please update my address", has no net.
+
+**Pros:** an independent reader for every email; a dropped part becomes visible without the owner checking the mailbox.
+
+**Cons:** a model call for every incoming email, paid daily, and a new per email record of parts.
+
+**Context:** Deferred from plan: docs/designs/mixed-topic-messages.md (E3, owner answer "Defer to TODOS.md (recommended)", 2026-12-18). Trigger to revisit: the reply check's miss count (how often a draft goes back for a skipped part) shows parts are being skipped in practice. Start from the reply check's prompt and parse in this plan and `src/main/standingCheck.ts`.
+
+**Effort:** L (human) / M (CC)
+**Priority:** P3
+**Depends on:** the reply coverage check shipping and a few weeks of its miss counts.
+
 ## Group emails (deferred from the CEO review of docs/designs/one-approval-many-recipients.md, 2026-12-10)
 
 ### Pick the people for a group email from a list
