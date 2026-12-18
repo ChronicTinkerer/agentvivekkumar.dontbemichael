@@ -590,6 +590,9 @@ export class ClosingTimeController {
         this.acked.add(msg.from);
         // Closed without, but confirmed anyway: it moves to confirmed.
         this.excused.delete(msg.from);
+        // The last one in during a break that holds Michael: he can't confirm,
+        // so the app closes (issue 847).
+        if (this.breakEndsClose()) { this.concludeNow(); return; }
         this.emitProgress();
         this.tellMichaelAllIn();
       }
@@ -641,13 +644,14 @@ export class ClosingTimeController {
     try { return this.godOnBreak?.() === true; } catch { return false; }
   }
 
-  /** A break holds Michael and no team member is still working: each is held
-   *  too (not reporting), stuck or excused. A member on another engine keeps
-   *  working through a break, so the bar waits for it as before and the owner
-   *  can close anyway (issue 847, ship review). */
+  /** A break holds Michael and no team member is still being waited on: each
+   *  confirmed, was closed without, is held too (not reporting), stuck or no
+   *  longer running. A member on another engine keeps working through a break,
+   *  so the bar waits for it as before, and closes once it confirms, since
+   *  Michael can't (issue 847, ship and land reviews). */
   private breakEndsClose(): boolean {
     if (!this.isGodOnBreak()) return false;
-    return [...this.workers].every((id) => this.excused.has(id) || this.isSilent(id) || this.isStuck(id));
+    try { return this.pendingIds().length === 0; } catch { return false; }
   }
 
   /**

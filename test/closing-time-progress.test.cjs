@@ -981,3 +981,15 @@ test('a break that holds Michael does not close over a member on another engine'
   t.mock.timers.tick(2_500);
   assert.equal(f.concluded, 0);
 });
+
+test('during a break that holds Michael, the close ends once the member on another engine confirms', (t) => {
+  // Value: protects=Close office still ends on a break after the last working member confirms (Michael can't send COMPLETE); fails_when=a confirmed member counts as still working, so the close waits on Michael forever (issue 847 again); why_new=land review of the ship fix; seam=ClosingTimeController with not reporting standing in for heldByBreak; no_claim=heldByBreak itself
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = floor({ t, workers: ['pam', 'cody'], godOnBreak: { on: true }, silent: new Set(['pam']) });
+  f.ct.start();
+  assert.notEqual(last(f.events).phase, 'complete', 'cody is still working');
+  f.route('cody', 'CLOSING-TIME-ACK');
+  assert.equal(last(f.events).phase, 'complete', 'cody confirmed and Michael is held: the app closes');
+  t.mock.timers.tick(2_500);
+  assert.equal(f.concluded, 1);
+});
