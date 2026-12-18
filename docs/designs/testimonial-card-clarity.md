@@ -12,7 +12,7 @@ Status: CEO review in progress (2026-12-17). Follows `docs/designs/testimonial-a
 
 | # | Finding | Evidence |
 |---|---|---|
-| F1 | The testimonial duty is one line of about 1,320 characters, a whole procedure (CSV columns, six statuses, history file, draft rule, cadence, pause, stop, hand off). Every other line in Support's job is short. | [measured: resources/packs/*.json, kelly] testimonial line 1,319 to 1,325 chars in all five packs (home services adds a second line of 108); the longest other line is 186 to 525 chars; saas: other lines 47 to 315 |
+| F1 | The testimonial duty is one line of about 1,320 characters, a whole procedure (CSV columns, six statuses, history file, draft rule, cadence, pause, stop, hand off). Every other line in Support's job is short. | [measured: resources/packs/*.json, kelly] testimonial line 1,319 to 1,325 chars in the packs (home services adds a second line of 108); the registry update duties are 1,325 to 1,434 chars (pro services 1,429, home services 1,434, one string each); the longest other line is 186 to 525 chars; saas: other lines 47 to 315 |
 | F2 | "What Kelly handles" gets three insertions for one duty: Claude's rewrite adds "and testimonial asks from happy customers or well closed issues" and `or "ask for a testimonial"`, then the app appends the routing sentence "Acts on customer feeling news: ..." | screenshot; `withUpdateRouting` appends to whatever Claude returned (src/shared/workStyleUpdates.ts); the update prompt lets Claude change handles ("Change handles only to add the requests the duty brings", workStyleText.ts toRevisePrompt) |
 | F3 | The card shows the full changed lines and nothing shorter: the pack card renders the exact line changes in place of Claude's summary sentences. | JobChangeReview.tsx:71 and :483 (`changes ?? summary`); owner D2 2026-11-07 chose "The exact lines" over a summary sentence (work-style-update-card-clarity.md:29) |
 | F4 | Nothing is shipped: 0.6.6 is not released, so the five testimonial update entries can change in place, with no new keys and no migration. Only the dev office has seen the card, and Use it was not pressed. | git log: 6c1a7f76, fdafacdf, 189fa750 on the running branch, unpushed |
@@ -153,7 +153,7 @@ No new input surface. Summary text is Claude output rendered as text (React esca
 
 ### 4. Data flow and edge cases
 - Nil summary: covered above. Empty role change: no role rows, the count omits "role line".
-- Owner edited job, update removes a line: removed rows show under the fold with the minus mark; the summary must mention it (prompt line 227 already says the summary names every duty it changed or removed).
+- Owner edited job, update removes a line: removed rows show under the fold with the minus mark; the update mode summary rule gains: "Name every current line you changed or removed." (line 227 today says only "Say only what changed or was described"); the "Also changes" line shows it regardless.
 - Very long single sentence (no break): one row, wraps; no truncation, so nothing is hidden.
 - Double click on the fold: a toggle, idempotent.
 - Stale card after the member's job changes: unchanged behavior (the analysis is dropped when the job changes).
@@ -240,16 +240,92 @@ Every pack update card reads as a few sentences with exact words one tap away. L
 - Reality: premise table 4 claims with receipts (F1 to F4), unverified=0; already-done: nothing on origin/main touches these files since the ask; surface-check: no CLI or routes; numbers measured from resources/packs and Claude runs.
 - Critical gaps: 0.
 
+## Eng review (2026-12-17)
+
+### Scope challenge
+- What exists: `Preview` already renders the summary list, Show all and the "See the whole new job" fold (JobChangeReview.tsx:474, :533); `changesOf` is the seam both cards use (JobChangeReview.tsx:71; WorkStyleUpdateCards.tsx:81; JobChangeAskCard.tsx:98); `withUpdateRouting` already falls back to the own role line when handles is null (workStyleUpdates.ts:158).
+- Complexity [estimated]: 7 source files (WorkStyleUpdateCards.tsx, JobChangeReview.tsx, workStyleText.ts, workStyleConvert.ts, preload/index.ts, en.json, CHANGELOG.md) plus 3 test files; 0 new classes. 8+ files trips the structure selector; decided without a question under the owner's standing rule (memory no-code-arrangement-questions, 2026-10): the smaller arrangement, `sentences` and `sentenceParts` live in workStyleText.ts beside `wordDiff` (no new module), their tests extend work-style-update-card.test.cjs (no new test file besides the opt in eval). Scope accepted as is.
+- Search: no new pattern (a disclosure and a prompt rule); search skipped as not applicable.
+- TODOS.md: nothing blocks this plan.
+
+REALITY: premise-table pass 4 claims (F1 to F4) with receipts, unverified=0 docs/designs/testimonial-card-clarity.md:12
+REALITY: already-done pass origin/main has no commit on the four touched source files since 2026-12-17, checked at commit 64871991a542 src/shared/workStyleText.ts:221
+REALITY: surface-check pass no CLI flag or route; IPC field checked in readReviseRequest src/main/workStyleConvert.ts:194
+REALITY: binding-decisions pass D1, D2 (owner, 2026-12-17) and R2; the 2026-11-07 exact lines decision is superseded by D2, not reintroduced docs/designs/work-style-update-card-clarity.md:29
+REALITY: numbers pass 1,319 to 1,325 char lines [measured: resources/packs/saas-consulting.json:1]; 10 sentence rows [measured: outside voice O10]; file counts [estimated] docs/designs/testimonial-card-clarity.md:12
+REALITY: deferred-asks pass no linked issue; the owner's two issues are both answered (F1 to F3) docs/designs/testimonial-card-clarity.md:5
+REALITY: pr-count pass one PR, rides 0.6.6 with the testimonial work, after 6c1a7f76
+
+### 1. Architecture
+- [Medium] (9/10, code) E1: `readReviseRequest` rebuilds the request field by field (workStyleConvert.ts:194 to :232), so `updateRoleLine` must be read there with caps: at most 4 strings of at most 400 chars, kept only when `update` is true. Then workStyleConvert.ts:268 passes it to `toRevisePrompt` beside the existing `routing: bound.lines`. Disposition: accepted (completes the approved R2; no new choice).
+- [Low] (8/10, code) E2: where the fold decision lives. Two shapes: (a) a `foldChanges` prop on `JobChangeReview` plus a count computed in the card; (b) `changesOf` returns `{ node, none, touched }` and the pack card's `changesOf` caller sets `fold: true`. Pick (b): the line facts (`lineChanges`) are already computed inside `jobLinesView`, so returning `touched` (changed plus removed lines of the member's own job) keeps one owner of that fact; `Preview` only reads `fold` and `touched` and renders the summary, the "Also changes" line and a disclosure around `node`. JobChangeAskCard's `changesOf` returns no `fold`, so it renders exactly as today. Red flags screened: no pass through, no hand synced list (counts derived from `lineChanges`). Disposition: accepted (arrangement only).
+- Production failure: Claude returns handles despite R2. Handled: `withUpdateRouting` appends to it and the fold shows struck removals (plan item 2).
+
+### 2. Code quality
+- [Medium] (9/10, code) E3: workStyleText.ts:234 is one string that holds three rules ("Put each duty in the job once", the Job sentences rule, and "Change handles only..."). R2 must drop only the handles sentence, so that string is split into its sentences with the handles one made conditional; line 224's non fresh handles rule is likewise swapped. A test pins that with `updateRoleLine` the prompt contains the null rule and not "Change handles only", and without it the prompt is byte equal to today's. Disposition: accepted.
+- [Low] (8/10, code) E4: the plain sentence splitter and the word diff splitter must agree on boundaries; `sentenceParts` splits the merged `WordPart[]` text at the same boundary rule, so a boundary inside a removed run still splits. Test: joining each row's parts gives back the line's parts. Disposition: accepted.
+
+### 3. Tests
+```
+  CODE PATH                                   TEST (file)                                   STATUS
+  sentences(text)                             rows rejoin exactly; quotes, apostrophes      new (work-style-update-card)
+  sentenceParts(parts)                        rows rejoin parts; split inside removed run    new (work-style-update-card)
+  jobLinesView -> {node, none, touched, fold} touched counts changed+removed only            new (work-style-update-card)
+  Preview fold                                summary before fold; closed when touched=0;   new (source pin, as today's card tests)
+                                              open + "Also changes" line when touched>0
+  JobChangeAskCard changesOf                  no fold key, so unchanged                      new (source pin)
+  readReviseRequest updateRoleLine            survives, capped, dropped when not update      new (work-style-update-card, next to :89)
+  toRevisePrompt R2                           null rule in, handles rules out; else byte eq  new (work-style-revise)
+  withUpdateRouting(null)                     own line + routing sentence saved              existing, extend
+  model compliance                            handles null in 5 runs, summary present        opt in eval (testimonial-update-eval)
+```
+- [Low] (8/10, code) E5: existing test work-style-update-card.test.cjs:58 ("the role line is a marked change on the card") still holds; its regex pins may need the new row markup. Disposition: accepted (update the pin, keep the assertion).
+Regression rule: the role line saved through the pack card changes by R2, so `withUpdateRouting(null)` gets a regression test.
+
+### 4. Performance
+No issues found: one split per render on a few kB.
+
+### Failure modes
+| Codepath | Failure | Rescued | Test | User sees | Logged |
+|---|---|---|---|---|---|
+| readReviseRequest | field missing or too long | dropped or capped | yes | card as today | n/a |
+| prompt R2 | Claude ignores it | withUpdateRouting + struck rows | eval | both phrases, removals struck | no (display) |
+| Preview fold | empty summary, lines changed | fold opens | yes | exact rows | n/a |
+No critical gaps.
+
+### Worktree parallelization
+Sequential: the prompt (workStyleText.ts) and the card (WorkStyleUpdateCards.tsx, JobChangeReview.tsx) are separate lanes, but one small PR; no parallel worth it.
+
+### Outside voice (eng pass, Claude subagent; Codex kept to the adversarial pass by the owner's rule)
+
+| # | Sev | Finding | Disposition |
+|---|---|---|---|
+| V1 | High | `jobLinesView` builds the rows, so the ask card would get sentence rows and phrase only role rows too; a "no fold key" pin would not catch it | Fixed: `jobLinesView(agent, ok, name, t, opts?)` with `{ pieces: true }` passed only by the pack card (WorkStyleUpdateCards.tsx:81); without it, today's whole line `Group`/`Changed` output. Test pins that JobChangeAskCard.tsx:98 passes no options, and the existing pin test/work-style-update-card.test.cjs:62 stays on the default path |
+| V2 | High | `touched` leaves out the role line, so a narrowed role line can hide in a closed fold; only 4 of 11 updates have a routing sentence | Fixed: `touched` counts the role line when `wordDiff(before, after)` has any removed part; test: a narrowed role line opens the fold and is counted in "Also changes n" (verified: 4 `routing:` entries in workStyleUpdates.ts) |
+| V3 | Medium | Plan misquoted prompt line 227 | Fixed: the update summary rule gains "Name every current line you changed or removed." |
+| V4 | Medium | node tests cannot load WorkStyleUpdateCards.tsx (`@/` imports; test/load-ts.cjs:60 resolves only `.` and `@shared/`) | Fixed: a pure `updateCardFacts(before, after, roleBefore, roleAfter)` in workStyleText.ts returns touched, the fold count and role phrase rows; tests run on it; the TSX keeps source pins. The "byte equal" prompt test is replaced: without `updateRoleLine` the prompt has no R2 text and keeps today's two handles rules |
+| V5 | Medium | The eval's "nothing changed besides the duty" contradicts the prompt's "or by changing the one line it belongs to" | Fixed: assert no removed lines and at most one changed line, which contains the duty's opening words |
+| V6 | Low | R2's summary sentence vs "already covers it: summary []" | Accepted as is: withUpdateRouting appends only when the sentence is new (appendOnce); then the role line counts in `touched`, so the fold opens and nothing is hidden |
+| V7 | Low | One merged offer turns R2 on for every duty in it | Fixed: R2 rule reads "Return handles null unless another duty under CHANGES brings requests these sentences do not cover; then add only those words, never repeating the sentences." Cap raised to 8 strings, the same list `withUpdateRouting` appends |
+| V8 | Low | Quote tracking over a merged diff breaks; curly quotes | Fixed: `sentenceParts` finds boundaries on the new text (same and added runs) only, then maps them onto the parts; quotes counted for `"` and `“`/`”`; registry duty rows measured: saas 10, pro 11, home 11 |
+
+## Implementation Tasks
+- [ ] T1 `sentences`, `sentenceParts` in workStyleText.ts with tests (S, 20 min)
+- [ ] T2 `updateRoleLine` (max 8 strings, 400 chars) through preload type, readReviseRequest, ReviseRequest, ReviseInput, toRevisePrompt; replace the two handles rules with the V7 rule; add the V3 summary rule; tests (S, 30 min)
+- [ ] T3 `updateCardFacts` in workStyleText.ts (touched incl. role line removals, counts, role phrase rows) with tests; `jobLinesView(..., { pieces: true })` from the pack card only; pack card sets `fold` and `updateRoleLine` when `offer.routing?.length` (S, 40 min)
+- [ ] T4 `Preview` fold: summary, "Also changes" line, disclosure with count; en.json plural keys; tests (S, 30 min)
+- [ ] T5 opt in eval, CHANGELOG, typecheck, full tests, dev office check of Kelly's card (S, 30 min)
+
 ## GSTACK REVIEW REPORT
 
 | Review | Trigger | Why | Runs | Status | Findings |
 |---|---|---|---|---|---|
 | CEO Review | `/plan-ceo-review` | Scope and strategy | 1 | ISSUES OPEN (all resolved in plan) | 4 audit, 3 decisions |
-| Outside voice | automatic | Independent challenge | 1 | issues_found (in-host Claude subagent) | 14, all fixed |
-| Eng Review | `/plan-eng-review` | Architecture and tests (required) | 0 | not run | |
+| Outside voice | automatic | Independent challenge | 2 | issues_found (in-host Claude subagent) | CEO 14, eng 8; all resolved |
+| Eng Review | `/plan-eng-review` | Architecture and tests (required) | 1 | ISSUES OPEN (all resolved in plan) | 5 (E1 to E5) + outside voice 8 (V1 to V8), 0 critical |
 | Design Review | `/plan-design-review` | UI and UX gaps | 0 | not run | |
 
 OUTSIDE COVERAGE: in-host Claude subagent only; Codex not run (owner rule: adversarial pass only).
-VERDICT: CEO cleared with every decision made; eng review required before shipping.
+VERDICT: CEO and eng reviewed; every finding resolved in the plan; ready to build.
 
 NO UNRESOLVED DECISIONS
