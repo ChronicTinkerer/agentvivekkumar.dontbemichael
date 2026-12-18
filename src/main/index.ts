@@ -5604,7 +5604,11 @@ ipcMain.handle('mail:googleSignIn', async (evt, input: unknown) => {
   const before = id ? (readConfig().mailboxes ?? []).find((m) => m.id === id) : undefined;
   // Ids and fixed words only, never an address or a token (Section 8).
   console.log(`[mail] gmail sign in: start (${before ? `${before.auth === 'google' ? 'fix' : 'switch'} ${before.id}` : 'new'})`);
-  const res = await runBrowserSignIn(gmailScopes(), address);
+  // Signing in for Gmail keeps the account's Calendar and Drive: a refused
+  // grant is gone at Google, so include_granted_scopes alone would not bring
+  // them back (the mirror of keepsMail in google:signIn).
+  const held = (readConfig().google ?? []).find((a) => a.email.toLowerCase() === address.toLowerCase())?.services ?? [];
+  const res = await runBrowserSignIn(held.length ? [...scopesFor(held), GMAIL_SCOPE] : gmailScopes(), address);
   if (!res.ok) console.log(`[mail] gmail sign in: browser ${res.cancelled ? 'cancelled' : 'refused'}`);
   if (!res.ok) return { ok: false, kind: res.cancelled ? 'cancelled' : 'auth', reason: res.reason, cancelled: res.cancelled === true };
   try { evt.sender.send('mail:googleSignInTesting'); } catch { /* window gone */ }
