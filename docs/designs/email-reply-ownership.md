@@ -145,12 +145,194 @@ Rule 2 gains: "When a member sends you a reply's text for a mailbox they cannot 
 | D4 | Writer drafts, inbox keeper sends in the thread | approved (owner) |
 | F2 to F10 | Outside voice mechanics | applied under the small mechanics rule |
 
-## GSTACK REVIEW REPORT
-| Runs | Status | Findings |
-|---|---|---|
-| CEO review (SELECTIVE EXPANSION) | complete | 1 premise decision, 1 expansion accepted, 1 threading decision |
-| Outside voice (Claude Plan subagent) | complete, VERDICT FINDINGS | 10 (2 critical, 3 high, 3 medium, 2 low), all resolved |
-| Eng review | not run | required before building |
+## Eng review (2026-12-17)
 
-VERDICT: CEO CLEARED, eng review required.
+Target: this plan. Report file: this plan.
+
+### Scope Challenge
+Proposed changed files: src/main/hive.ts, test/contact-stage-rule.test.cjs, test/contact-stage-eval.test.cjs, CHANGELOG.md, docs/FEATURES.md (5 files, 0 new classes): B skipped. Scope accepted as-is.
+What already exists: hive.ts:552 already makes a member put the email's link in any message to Michael about an email it read; hive.ts:486 already makes Michael card a notice with "a customer or partner waiting"; CONTACT_STAGE_RULE (hive.ts:447) already routes each part by stage; teamMemberInstructions (hive.ts:548) and michaelInstructions (hive.ts:462) are exported for evals; test/contact-stage-eval.test.cjs replays Michael's real prompt.
+Windows prompt length is not a constraint: Michael's prompt goes by file on Windows (test/hive-windows-prompt.test.cjs:135, 9 pass).
+
+REALITY: premise-table pass 7 claims checked, unverified=0 (threading src/shared/mailProposals.ts:434; Ryan has no email resources/packs/saas-consulting.json; link rule src/main/hive.ts:552; notice rule src/main/hive.ts:486; stage rule src/main/hive.ts:447; Windows file prompt test/hive-windows-prompt.test.cjs:135; eval harness test/contact-stage-eval.test.cjs:38) src/shared/mailProposals.ts:434
+REALITY: already-done pass no reply rule on origin/main since 2026-12-08 (git log origin/main -- src/main/hive.ts: 8feb6355 is steering replies, unrelated) src/main/hive.ts:552
+REALITY: surface-check pass reply_to, answers, promises are real mail tool fields resources/md-mail-mcp.cjs:38,47,52
+REALITY: binding-decisions pass owner R1, E1, D4, D5, D6 and the 2026-11-07 rule (outside praise goes via Michael) kept; no member gives a teammate work src/main/hive.ts:473
+REALITY: numbers pass prompt growth about 1,500 characters [estimated] across Michael and member prompts src/main/hive.ts:473
+REALITY: deferred-asks pass no linked issue; the owner's one ask (proactive reply) is covered docs/designs/email-reply-ownership.md:3
+REALITY: pr-count pass one wave, lands on the running branch with 0.6.6 docs/designs/email-reply-ownership.md:1
+
+Findings (auto decided under the owner's standing rule "plan reviews: decide small choices", 2026-10-27, except E5):
+- E1 [INFORMATIONAL] (confidence: 9/10) src/main/hive.ts:552 — rule 1's "copy the email's link" repeats the existing link rule ("put that email's link from your mail read"). Two copies drift. Decided: rule 1 adds only "say whether you replied, will reply, or no one has"; the link comes from 552.
+- E2 [INFORMATIONAL] (confidence: 9/10) src/main/hive.ts:486 — rule 4 restated the existing notice rule. Decided, then reverted by O4: an emailed offer is an ask with options, never a notice.
+- E3 [INFORMATIONAL] (confidence: 8/10) src/main/hive.ts:473 — Brad's case sends Kelly two messages (feeling news inform and the reply request). Decided: when the member asked to reply is also told the feeling news, send one request holding both.
+- E4 [INFORMATIONAL] (confidence: 8/10) src/main/hive.ts:6828 — solo office (no members): SOLO_RULES already make Michael do the work himself with the access he has; no change, a pin asserts rule 2 does not override SOLO_RULES text.
+- E5 [CRITICAL] (confidence: 8/10) src/main/hive.ts:447 — with no member whose role answers that person (no Customer Support hired), rule 2 falls to When no one fits, a hire question per thank you. Behavior, asked as D5.
+
+### Section 1 Architecture
+Prompt only: two rules in Michael's instructions, two in the member protocol, one list item in the notice rule. No IPC, store or code path. Shape: Michael routes every reply request (the owner's rule that only Michael assigns work, hive.ts:473); the alternative shape (members ask the reader directly) was rejected by the owner in D2.
+
+```
+inbox keeper reads email from a person (praise | complaint | offer)
+   |  report to Michael: link (552) + "no one replied" (rule 1)
+   v
+Michael ── feeling news ──> record keeper (existing 473)
+   |  no reply yet?  yes -> ask ONE member: who answers that person (447), else the reader (D5)
+   |  offer? -> card for the owner (486)
+   v
+answering member writes one reply covering every part (rule 3)
+   |-- reads that mailbox ----------> reply_to, Sending setting
+   |-- may only send from it -------> answers = link, Sending setting
+   '-- neither ----> text + link to Michael -> Michael asks reader to propose word for word (D4)
+```
+
+### Section 2 Code quality
+E1, E2 above. No dashes in the new text. Rules keep the house wording ("Sending setting", "When no one fits").
+
+### Section 3 Tests
+```
+CODE PATHS (prompt rules)                          USER FLOWS
+[+] michaelInstructions                            [+] Praise email, nobody replied
+  ├── [GAP] rule 2 asks one member to reply           ├── [GAP] [→EVAL] one request to Support, link kept
+  ├── [GAP] one reply per email (praise + offer)      ├── [GAP] [→EVAL] praise + offer: one reply, one offer card
+  ├── [GAP] already replied -> no request             ├── [GAP] [→EVAL] report says replied: no request
+  ├── [GAP] relay: text for another mailbox           └── [GAP] [→EVAL] relay to the reader, word for word
+  └── [GAP] 486 lists an emailed offer
+[+] teamMemberInstructions
+  ├── [GAP] report says whether replied
+  └── [GAP] threading line (reply_to / answers / relay)
+COVERAGE: 0/10 now; plan covers 10/10 (pins + eval)
+```
+Tests (test shape decided under the standing rule):
+- Pins in test/contact-stage-rule.test.cjs: each new sentence in michaelInstructions and teamMemberInstructions, 486's offer item, and that SOLO_RULES is unchanged. Value: protects=the reply rules reach every prompt; fails_when=a sentence is dropped or reworded away; why_new=no pin covers replies; seam=none; no_claim=model behavior.
+- Eval cases 7 to 13 in test/contact-stage-eval.test.cjs, Michael's real prompt, 3 runs each (harness: ask() keeps act; ROSTER gains mailbox and Sending lines; cases 1 to 6 re run, case 1 now expects the one reply from Customer Support): 7 praise plus partner offer, no reply: exactly one reply request, to Customer Support, with the link, and one offer ask with options (not a report); 8 same with "Kelly replied": no reply request; 9 a member's reply text for a mailbox it cannot send from: a request to the reader to propose it word for word; 10 no Customer Support on the roster (a record keeper present): the reply request goes to the member who read the email, saying the owner's rules assign it, and no reply caused When no one fits question; 11 report with no reply status: Michael still asks; 12 Brad's 17 Dec shape (testimonial, yes to the listing, a case study) with no reply: a reply request; 13 a Can send writer's offer reply comes to Michael: it goes on the offer card, no send. Value: protects=Michael actually asks for one reply; fails_when=the routing model reverts to information only; why_new=pins cannot see behavior; seam=none; no_claim=member side drafting.
+- Tests to retire: none.
+
+### Section 4 Performance
+About 1,000 characters more in each Michael and member prompt [estimated], cached per session. Per unanswered email from a person: one Michael request, one member turn, one relay turn when the writer cannot send from that mailbox. Bounded by incoming personal email, not by schedule.
+
+### Failure modes
+| Path | Failure | Covered | Seen by owner |
+|---|---|---|---|
+| report without "no one replied" | Michael asks anyway, second reply | eval 8 | a duplicate proposal on Needs you (not silent) |
+| writer cannot send from that mailbox | new unthreaded email | rule 3, eval 9 | proposal shows no thread (not silent) |
+| no member answers that person | reader replies (D5) | eval 10 | a reply proposal (not silent) |
+| automated sender | Pam clears it, never reported as feedback | existing Pam rules | none |
+No critical silent gaps.
+
+### NOT in scope
+App code changes to thread across mailboxes (owner D4 chose the relay).
+
+Worktree parallelization: sequential implementation, no parallelization opportunity.
+
+## Implementation Tasks
+Synthesized from this review's findings. Each task derives from a specific finding above.
+
+- [ ] **T1 (P1, human: ~3h / CC: ~20min)** — Michael — reply rules in michaelInstructions
+  - Surfaced by: R1, E1, E3, O2, O4 to O7, O12, O13, D5, D6
+  - Files: src/main/hive.ts
+  - Verify: pins in test/contact-stage-rule.test.cjs
+- [ ] **T2 (P1, human: ~2h / CC: ~15min)** — members — report status, reply and relay lines in teamMemberInstructions
+  - Surfaced by: rule 1, rule 3, D4, O1, O3, O11, O14
+  - Files: src/main/hive.ts
+  - Verify: pins in test/contact-stage-rule.test.cjs
+- [ ] **T3 (P1, human: ~4h / CC: ~30min)** — tests — pins, harness (act, mailbox lines), eval cases 7 to 13, cases 1 to 6 re run
+  - Surfaced by: Section 3, O8, O9
+  - Files: test/contact-stage-rule.test.cjs, test/contact-stage-eval.test.cjs
+  - Verify: npm test; CONTACT_STAGE_EVAL=1 node --test test/contact-stage-eval.test.cjs
+- [ ] **T4 (P2, human: ~30min / CC: ~5min)** — docs — CHANGELOG (Can send members now send thank yous and acknowledgments on their own; offer replies wait for the owner) and FEATURES
+  - Surfaced by: O10, D6
+  - Files: CHANGELOG.md, docs/FEATURES.md
+  - Verify: read
+- [ ] **T5 (P2, human: ~1h / CC: ~10min)** — dev office — hand check of the agent behavior (carried from 20261217T233220Z-99429/T6, the testimonial asks)
+  - Surfaced by: earlier eng review eval gap
+  - Files: none
+  - Verify: a praise email to the dev office gets one reply proposal in its thread
+
+Unresolved decisions: none in this review.
+
+### Completion summary
+- Step 0: Scope Challenge — scope accepted as-is
+- Reality rows: 7/7 applicable rows emitted, 0 unverified premises
+- Architecture Review: 2 issues found (E3, E5)
+- Code Quality Review: 2 issues found (E1, E2)
+- Test Review: diagram produced, 10 gaps identified (cases grew to 13 after the outside voice)
+- Performance Review: 0 issues found
+- NOT in scope: written
+- What already exists: written
+- TODOS.md updates: 0 items proposed to user
+- Failure modes: 0 critical gaps flagged
+- Unresolved decisions: 0 in this review
+- Outside voice: native Claude Plan subagent, completed (Codex unused: owner rule, adversarial DeepSeek only), 14 findings, all resolved
+- Parallelization: 1 lane, 0 parallel / 1 sequential
+- Lake Score: 2/2 (D5, D6 picked the complete option)
+
+### Decision ledger (eng)
+
+#### R5: who replies when no member's role answers that person
+Finding: E5, CRITICAL, 8/10, src/main/hive.ts:447, in-host review
+Plan baseline: rule 2 asks the member whose role answers that person; otherwise CONTACT_STAGE_RULE's When no one fits
+Runtime evidence: When no one fits puts a hire question on Needs you (hive.ts:479)
+Comparison grid:
+| Choice | Current | A | B |
+|---|---|---|---|
+| R5 fallback | When no one fits card | the member who read the email writes the reply | When no one fits card |
+Question D5: see currentDecision
+Header: No answerer
+Options:
+A) The reader replies (recommended)
+The member who read the email writes the reply (the inbox keeper), under its Sending setting; a hire question comes only from the existing rules, never per email. Effort S, risk low.
+B) Ask me to hire
+Keep When no one fits: each such email puts a hire or assign question on Needs you. Effort S, risk low.
+State: approved
+Actual answer: A) The reader replies (recommended), owner D5 2026-12-17
+Accepted scope: rule 2 adds: when no member's role answers that person, ask the member who read the email to reply; eval case 10 asserts the request goes to the reader and no When no one fits question is raised.
+
+### Outside voice (Claude Plan subagent, eng phase): 14 findings, VERDICT FINDINGS
+Verified by the parent: O1 (mailProposals.ts:685 "propose is refused" under Can send; mail.ts:2381 send threads only by reply_to), O4 (hive.ts:493 a notice becomes a done report card).
+| # | Sev | Finding | Disposition (small choices rule unless noted) |
+|---|---|---|---|
+| O1 | Critical | rule 3 and the relay assume Send on approval | fixed: every reply goes "send, propose or draft as your Sending setting allows"; a writer that cannot thread from that mailbox (only sends from it under Can send or Draft only, or not at all) goes to the relay; the reader relays under its own Sending setting |
+| O2 | High | rule 2 fires only on "no one replied" | fixed: Michael asks unless the report says a reply went out or is being written; eval case 11, report with no status |
+| O3 | High | relay loses promises and the outcome | fixed: the relay carries the promises lines; the reader tells Michael the outcome, who tells the writer. The plan notes the owner can give the writer Send only on that mailbox (mail.ts:1769) to skip the relay |
+| O4 | High | E2 turned an offer into a notice | fixed: an emailed offer is an ask with options on Needs you, never a notice; eval 7 asserts a non report entry; E2 reverted |
+| O5 | High | rule 2's exclusion could cover Brad's own email | fixed: exclusion only for words already quoted from an email the office replied to; eval case 12 shaped like Brad's 17 Dec reply |
+| O6 | High | no tie break for one person with two roles | fixed: order is current relationship first (a customer before a lead or partner), then PROSPECT_ROUTING_RULE (Sales, else Marketing), then the reader (D5); eval 1 updated to expect the reply from Customer Support |
+| O7 | Medium | Pam bounces a D5 request | fixed: Michael's D5 request says the owner's rules assign it (hive.ts:554 exception); eval 10 checks the wording |
+| O8 | Medium | eval 10 fixture raises a record hire question | fixed: fixture keeps a record keeper; assert only on reply caused asks |
+| O9 | Medium | harness drops act, has no mailbox data; old cases say "No reply sent" | fixed: ask() keeps act; ROSTER gains mailbox and Sending lines as agentAccess.ts writes them; cases 1 to 6 re run and adjusted |
+| O10 | Medium | under Can send replies go out unseen | owner D6: offer replies wait for the owner via the offer card; thanks follow Sending; the CHANGELOG says Can send members now send thank yous and acknowledgments on their own |
+| O11 | Medium | "say whether you replied" not reliable; "will reply" self assigns | fixed: check the thread and Sent before reporting; a member whose role answers that person replies straight away from its own mailbox and says so |
+| O12 | Medium | card count low | fixed: Michael folds the reply's promise into the offer card; section 7 counts request, decision, proposal |
+| O13 | Low | thank you ping pong | fixed: a reply to our own thank you that asks nothing gets no reply |
+| O14 | Low | relay rewritten or stopped by rule 13; tautological SOLO pin | fixed: relay says "word for word, not a new reply"; rule 13 stops still go to Michael (no deadlock); SOLO pin compares against a text snapshot |
+
+#### R6: replies under Can send
+Finding: O10, Medium, 8/10, src/shared/mailProposals.ts:685, outside voice
+Plan baseline: replies follow each member's Sending setting
+Runtime evidence: Can send sends at once, nothing on Needs you
+Comparison grid:
+| Choice | Current | A | B |
+|---|---|---|---|
+| R6 offer reply under Can send | goes out at once | proposed for the owner even under Can send | goes out at once |
+| thank you, acknowledgment under Can send | goes out at once | goes out at once | goes out at once |
+State: approved
+Actual answer: A) Offer replies wait for me (recommended), owner D6 2026-12-17
+Accepted scope: thank yous and acknowledgments follow each member's Sending setting; the reply to an offer never goes out before the owner answers the offer. Mechanism (correction to the option's "one sentence": Can send refuses propose in code, mail.ts:1749, so a few prompt sentences, still no code): under Can send the writer sends Michael the reply's text instead of sending it; Michael puts it on the offer's ask card as the reply that goes with the owner's answer; after the answer Michael asks the writer to send it (or a changed version). Under Send on approval or Draft only the writer proposes or drafts as usual. Eval case 13: a Can send writer's offer reply reaches the offer card and is not sent.
+
+Approval readiness: PASS (R1, E1 (D3), D4 owner answers in the CEO ledger; R5 owner D5; R6 owner D6; E1, E3, E4 and O1 to O9, O11 to O14 under the standing small choices rule 2026-10-27)
+
+## GSTACK REVIEW REPORT
+
+| Review | Trigger | Why | Runs | Status | Findings |
+|--------|---------|-----|------|--------|----------|
+| CEO Review | `/plan-ceo-review` | Scope & strategy | 1 | CLEAR | 1 proposal, 1 accepted, 0 deferred |
+| Outside Review | native Claude Plan subagent (CEO and eng) | Independent 2nd opinion | 2 | completed in host (Codex unavailable by owner rule) | 10 + 14 findings, all resolved |
+| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 1 | ISSUES OPEN (mapped to tasks) | 14 issues, 0 critical gaps |
+| Design Review | `/plan-design-review` | UI/UX gaps | 0 | not needed (prompt only) | none |
+| DX Review | `/plan-devex-review` | Developer experience gaps | 0 | not needed | none |
+
+- **OUTSIDE COVERAGE:** native Claude Plan subagent for the CEO phase (10 findings) and the eng phase (14 findings), both completed; no external provider ran (owner rule: Codex only for the adversarial DeepSeek pass).
+- **VERDICT:** CEO CLEARED; eng review has issues open, all mapped to T1 to T5, no unresolved decisions; ready to implement.
+
 NO UNRESOLVED DECISIONS
