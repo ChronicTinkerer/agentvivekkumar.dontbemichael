@@ -790,8 +790,10 @@ moving, and brings you only the decisions that need you.
 - Answer an Ask me question with a file: paste a screenshot into the answer box, drop files on the
   card, or use the paperclip. The question Michael asks for an option stays readable above the box.
 - A Work style update is worked into the member's own job instead of replacing it. Untouched lines
-  stay word for word, and your current job wins a conflict. The card lists what it adds, changes
-  (before and after, each changed word coloured) and removes, says when nothing changes, and asks
+  stay word for word, and your current job wins a conflict. The card opens with a short summary of
+  what changes; See exactly what changes lists what it adds, changes (each changed word coloured)
+  and removes, one sentence per row, and opens by itself when anything already in the job changes
+  or goes. What the member handles shows only its changed phrases. The card says when nothing changes, and asks
   you when a duty would clash with the job or make the role broader or narrower. Keep mine is on
   the card in every state, and deciding a newer update decides the older ones.
 - Each team member works within its role: it does what its role covers, does its part of a mixed

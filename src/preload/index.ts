@@ -564,6 +564,8 @@ const api = {
     askHome?: boolean;
     /** A pack update worked into the member's current job (WORK_STYLE_UPDATES). */
     update?: boolean;
+    /** The update's own role line sentences the app appends (R2). */
+    updateRoleLine?: string[];
   }): Promise<
     | { kind: 'ok'; instructions: string; plain: string; handles: string | null; summary: string[]; oneTimeTask?: string;
       handoffs?: Array<{ toId: string; scope: string }>; drops?: Array<{ toId: string; scope: string }> }

@@ -145,6 +145,8 @@ export interface ReviseRequest {
   askHome?: boolean;
   /** An app update (WORK_STYLE_UPDATES), not the owner's own change. */
   update?: boolean;
+  /** The update's own role line sentences the app appends (R2). */
+  updateRoleLine?: string[];
 }
 
 /** Why a change could not be worked out, so the box says what to do instead
@@ -218,6 +220,7 @@ export function readReviseRequest(v: unknown): ReviseRequest | null {
     .map((x) => ({ toId: str(x.toId, 80).trim(), scope: str(x.scope, 200).trim(), line: str(x.line, 400).trim(), toTitle: str(x.toTitle, 120).trim() || undefined }))
     .filter((x) => x.toId && x.scope && x.line.startsWith('Not for ') && (x.line.match(BINDING_LINE_RE) ?? [])[0] === x.line);
   const explanation = str(o.explanation, CHANGE_MAX).trim();
+  const updateRoleLine = (Array.isArray(o.updateRoleLine) ? o.updateRoleLine : []).slice(0, 8).map((x) => str(x, 400).trim()).filter(Boolean);
   return {
     requestId: str(o.requestId, 80) || undefined,
     ctx: { name, title: str(c.title, 120) || undefined, business: { name: str(b.name, 120) || undefined, city: str(b.city, 120) || undefined }, manager: str(c.manager, 60).trim() || undefined },
@@ -231,7 +234,9 @@ export function readReviseRequest(v: unknown): ReviseRequest | null {
     ...(teammates.length ? { teammates } : {}),
     ...(handoffList.length ? { handoffList } : {}),
     ...(o.askHome === true ? { askHome: true } : {}),
-    ...(o.update === true ? { update: true } : {})
+    ...(o.update === true ? { update: true } : {}),
+    // An update's own role line sentences (R2), only with an update.
+    ...(o.update === true && updateRoleLine.length ? { updateRoleLine } : {})
   };
 }
 
@@ -265,7 +270,7 @@ export async function reviseWorkStyle(
     teammates: req.teammates,
     handoffList: req.handoffList,
     askHome: req.askHome,
-    ...(req.update ? { update: true, routing: bound.lines } : {})
+    ...(req.update ? { update: true, routing: bound.lines, ...(req.updateRoleLine?.length ? { updateRoleLine: req.updateRoleLine } : {}) } : {})
   };
   try {
     const readOpts = { askHome: req.askHome, teammates: req.teammates, handoffList: req.handoffList, update: req.update };
