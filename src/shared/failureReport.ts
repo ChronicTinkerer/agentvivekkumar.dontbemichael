@@ -151,6 +151,21 @@ const TIMED_OUT_OWNERS = new Set(['rate-limited', 'signed-out']);
 /** The reason a background check caller logs for a failed call: its error,
  *  and for a timeout what the screen showed, when it named something (issue
  *  803). Every other error is logged exactly as before. */
+/** A failed background call's closed context for its log line (issue 837):
+ *  how Claude was started and, for a missing command, which one. Spread into
+ *  the log event; cleanContext keeps only the closed words. */
+export function hiddenFailContext(result: { ok: boolean; exitContext?: { launch?: string; missing?: string } }): Record<string, string> {
+  if (result.ok || !result.exitContext) return {};
+  const { launch, missing } = result.exitContext;
+  return { ...(launch ? { launch } : {}), ...(missing ? { missing } : {}) };
+}
+
+/** The same as log fields: `context` only when there is something to say. */
+export function hiddenFailLog(result: { ok: boolean; exitContext?: { launch?: string; missing?: string } }): { context?: Record<string, string> } {
+  const context = hiddenFailContext(result);
+  return Object.keys(context).length ? { context } : {};
+}
+
 export function hiddenFailReason(result: { ok: boolean; error?: string; exitCause?: string }): string {
   const error = result.error ?? 'failed';
   return (error === TIMED_OUT || error === NOT_TAKEN) && result.exitCause && result.exitCause !== 'other' ? `${error}: ${result.exitCause}` : error;
@@ -385,8 +400,17 @@ export function agoBucket(ms: number | null | undefined): (typeof AGO)[number] {
  *  which can be the owner's) is only `mcp` or `other`. */
 export const BUILTIN_TOOLS = [
   'Bash', 'Read', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Glob', 'Grep', 'LS', 'WebFetch',
-  'WebSearch', 'Task', 'TodoWrite', 'AskUserQuestion', 'ExitPlanMode', 'BashOutput', 'KillShell'
+  'WebSearch', 'Task', 'TodoWrite', 'AskUserQuestion', 'ExitPlanMode', 'BashOutput', 'KillShell',
+  // Claude Code's newer tools (issue 849: a stuck report said only "other").
+  'PowerShell', 'Agent', 'Skill', 'SlashCommand', 'ToolSearch', 'Monitor', 'NotebookRead', 'LSP',
+  'EnterPlanMode', 'EnterWorktree', 'ExitWorktree', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet',
+  'TaskStop', 'TaskOutput', 'CronCreate', 'CronDelete', 'CronList', 'ListMcpResourcesTool', 'ReadMcpResourceTool'
 ] as const;
+
+/** The tool a stuck member's prompt named, as a fixed word (issue 849). */
+export function askedTool(name: string | null | undefined): string {
+  return name ? toolClass(name) : 'none';
+}
 
 export function toolClass(name: unknown): string {
   if (typeof name !== 'string' || !name) return 'other';
@@ -422,6 +446,11 @@ const CONTEXT_ANY: Readonly<Record<string, (v: string) => boolean>> = {
  *  at once points outside the member), whether the app was closing, and a
  *  packaged app or a local dev build. */
 export const EXIT_OTHERS = ['0', '1', '2', '3+'] as const;
+/** How the engine was started and which command was missing (issue 836).
+ *  The same words as agentExit.ts's PTY_LAUNCHES and MISSING_COMMANDS, kept
+ *  here because this file imports nothing (a test holds them equal). */
+export const EXIT_LAUNCH = ['exe', 'shim', 'cmd', 'direct', 'unresolved', 'script'] as const;
+export const EXIT_MISSING = ['claude', 'node', 'other'] as const;
 export const EXIT_CLOSING = ['no', 'closing-time', 'quitting'] as const;
 export const EXIT_BUILD = ['packaged', 'dev'] as const;
 export const EXIT_OTHERS_WINDOW_MS = 5_000;
@@ -465,13 +494,22 @@ const crashContext: Readonly<Record<string, (v: string) => boolean>> = {
 };
 
 const CONTEXT: Partial<Record<FailureKind, Readonly<Record<string, (v: string) => boolean>>>> = {
-  'agent-exit': { term: ago, others: oneOf(...EXIT_OTHERS), closing: oneOf(...EXIT_CLOSING), build: oneOf(...EXIT_BUILD) },
+  // launch and missing (issue 836): how Claude was started, and which command a
+  // "command not found" named, each a fixed word.
+  'agent-exit': { term: ago, others: oneOf(...EXIT_OTHERS), closing: oneOf(...EXIT_CLOSING), build: oneOf(...EXIT_BUILD), launch: oneOf(...EXIT_LAUNCH), missing: oneOf(...EXIT_MISSING) },
   // Which check a file in Research's inbox failed (issue 807): it could not
   // be read, was not JSON, or was not one the app delivered.
   'research-inbox': { why: oneOf('unreadable', 'not-json', 'not-stamped') },
+  // The tool a stuck member's prompt asked for, by Claude Code's own name from
+  // a fixed list, mcp, other, or none when the prompt named no tool (issue 849).
+  'agent-stuck': { asked: oneOf(...BUILTIN_TOOLS, 'mcp', 'other', 'none') },
   // A trust check that failed: a message to Research (in) or Research's own
   // (out), and how much text it read (issue 808).
-  'trust-check-failed': { way: oneOf('in', 'out'), size: oneOf(...TEXT_SIZE) },
+  'trust-check-failed': { way: oneOf('in', 'out'), size: oneOf(...TEXT_SIZE), launch: oneOf(...EXIT_LAUNCH), missing: oneOf(...EXIT_MISSING) },
+  // How Claude was started and which command was missing (issue 837).
+  // reply: how an unreadable answer was laid out (2026-12-17), fixed words
+  // that jsonReply.ts replyShape gives.
+  'hidden-call-failed': { launch: oneOf(...EXIT_LAUNCH), missing: oneOf(...EXIT_MISSING), reply: oneOf('empty', 'no-json', 'prose-first', 'json') },
   'main-uncaught': crashContext,
   'main-rejection': crashContext,
   // The component the screen crashed in (componentFromStack).

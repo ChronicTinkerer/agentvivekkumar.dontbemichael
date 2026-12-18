@@ -12,8 +12,10 @@ import { addressesIn } from './mailHolds';
 import { isPublicMailDomain } from './google';
 
 /** The Google event types the card reads (ET1). Work location and birthdays are never asked for. */
-export type TodayEventType = 'default' | 'fromGmail' | 'outOfOffice' | 'focusTime';
-export const TODAY_EVENT_TYPES: readonly TodayEventType[] = ['default', 'fromGmail', 'outOfOffice', 'focusTime'];
+// Meetings and Gmail bookings only. Out of office and focus time are time blocks, not
+// meetings: never requested and never shown (owner 2026-12-17, replacing ET1's muted rows).
+export type TodayEventType = 'default' | 'fromGmail';
+export const TODAY_EVENT_TYPES: readonly TodayEventType[] = ['default', 'fromGmail'];
 
 /** One event as one account's calendar holds it. Plain text only. */
 export interface TodayRow {
@@ -44,10 +46,18 @@ export interface TodayRow {
   open?: string;
 }
 
+/** A copy over this old is read again on the minute tick (owner, 2026-12-16: 15 minutes). */
+export const TODAY_STALE_MS = 15 * 60_000;
+/** Opening Needs you or coming back to the window reads a copy over this old (D1, O2). */
+export const TODAY_LOOK_AGE_MS = 60_000;
+
 /** Why an account's calendar is not current. */
 export interface TodayFailure {
   /** Show "Sign in again": a new sign in would help. */
   signIn: boolean;
+  /** A connected account whose last read failed: a read can retry it. The card
+   *  offers Try again unless Sign in again shows (E1). */
+  retry?: boolean;
 }
 
 /** What main keeps per account with Calendar. */
@@ -61,10 +71,16 @@ export interface TodayAccount {
   failure?: TodayFailure;
   /** More than the cap came back for a calendar: the list is cut short. */
   cutShort?: boolean;
+  /** When the last read landed (E2, the Refresh tooltip). */
+  readAt?: number;
 }
 
 /** What `today:get` returns. `accounts` is empty when no account has Calendar. */
-export interface TodayView { accounts: TodayAccount[] }
+export interface TodayView {
+  accounts: TodayAccount[];
+  /** A read, or the follow up it queued, is running in main (O1). */
+  reading?: boolean;
+}
 
 /** A row after dedupe: one per event, keeping every account's copy (E4). */
 export interface TodayEvent extends TodayRow {
@@ -149,7 +165,7 @@ export function dedupeRows(accounts: readonly TodayAccount[]): TodayEvent[] {
 
 // ─── Sections ─────────────────────────────────────────────────────────────────
 
-/** Meetings and bookings count toward the rule of 3; out of office and focus time never do (ET1). */
+/** Meetings and bookings count toward the rule of 3; a row of any other type never does. */
 export const counts = (e: Pick<TodayRow, 'type'>): boolean => e.type === 'default' || e.type === 'fromGmail';
 
 /** Below this many of today's events still to come, tomorrow shows (D2, D2a). */
@@ -165,7 +181,7 @@ export interface TodaySections {
   todayEmpty: boolean;
   tomorrowEmpty: boolean;
   /** Accounts the owner should hear about, in config order. */
-  failures: Array<{ accountId: string; email: string; signIn: boolean }>;
+  failures: Array<{ accountId: string; email: string; signIn: boolean; retry: boolean }>;
   cutShort: boolean;
 }
 
@@ -195,7 +211,7 @@ export function todayCardShows(view: TodayView | null, now: number): boolean {
 
 export function todaySections(view: TodayView, now: number): TodaySections {
   const accounts = view.accounts;
-  const failures = accounts.filter((a) => a.failure).map((a) => ({ accountId: a.accountId, email: a.email, signIn: !!a.failure?.signIn }));
+  const failures = accounts.filter((a) => a.failure).map((a) => ({ accountId: a.accountId, email: a.email, signIn: !!a.failure?.signIn, retry: !!a.failure?.retry }));
   const cutShort = accounts.some((a) => a.cutShort);
   if (!accounts.length) return { state: 'none', today: [], tomorrow: null, todayEmpty: false, tomorrowEmpty: false, failures: [], cutShort: false };
   const read = accounts.some((a) => a.covered);
@@ -356,4 +372,59 @@ export function waitingFor(e: Pick<TodayEvent, 'outsideGuests' | 'copies' | 'rec
     if (onEvent || people.some((p) => guestSet.has(p))) keys.push(`calendar:${h.id}`);
   }
   return keys;
+}
+
+/** The Refresh button's read age (E2): from the oldest read among accounts
+ *  read with no failure showing. Null when no account qualifies. */
+export type RefreshAge = { kind: 'now' } | { kind: 'min'; n: number } | { kind: 'hour'; n: number };
+export function refreshAge(view: TodayView | null, now: number): RefreshAge | null {
+  if (!view) return null;
+  const times = view.accounts.filter((a) => a.readAt !== undefined && !a.failure).map((a) => a.readAt as number);
+  if (!times.length) return null;
+  const ms = Math.max(0, now - Math.min(...times));
+  if (ms < 60_000) return { kind: 'now' };
+  if (ms < 3_600_000) return { kind: 'min', n: Math.floor(ms / 60_000) };
+  return { kind: 'hour', n: Math.floor(ms / 3_600_000) };
+}
+
+/** The `today:get` options a page may pass; anything else is dropped. */
+export interface TodayGetArgs { wait?: boolean; waitMs?: number; maxAgeMs?: number; asked?: boolean }
+export function todayGetArgs(raw: unknown): TodayGetArgs {
+  const o = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+  const out: TodayGetArgs = { wait: o.wait === true };
+  const num = (v: unknown, max: number): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(max, v)) : undefined);
+  const waitMs = num(o.waitMs, 15_000);
+  if (waitMs !== undefined) out.waitMs = waitMs;
+  if (typeof o.maxAgeMs === 'number' && Number.isFinite(o.maxAgeMs) && o.maxAgeMs >= 0 && o.maxAgeMs <= TODAY_STALE_MS) out.maxAgeMs = o.maxAgeMs;
+  if (o.asked === true) out.asked = true;
+  return out;
+}
+
+/** Where the Needs you column stands, for the read when it opens (D1). */
+export interface BoardState { open: boolean; minimized: boolean; floorView: string; rightColumn: string; personPicked: boolean }
+/** Whether the column shows the board: open, not minimized, the office or a
+ *  file in front, and board mode (person mode with no person shows the board). */
+export function boardShown(b: BoardState): boolean {
+  const floor = b.floorView === 'office' || b.floorView === 'file';
+  const board = b.rightColumn === 'board' || (b.rightColumn === 'person' && !b.personPicked);
+  return b.open && !b.minimized && floor && board;
+}
+/** The board went from not shown to shown. The first evaluation (prev null) never counts. */
+export function boardOpened(prev: BoardState | null, next: BoardState): boolean {
+  return prev !== null && !boardShown(prev) && boardShown(next);
+}
+
+/** How a press ended (DR2, eng re-run OV2): done when a connected account was
+ *  read (a press reads every one) and none failed; failed when one did or the
+ *  call failed; null when the press could read nothing (only accounts that
+ *  need a new sign in). */
+export type PressResult = 'done' | 'failed' | null;
+export function pressResult(view: TodayView | null, callFailed: boolean): PressResult {
+  if (callFailed) return 'failed';
+  if (!view) return null;
+  // Connected: no failure, or a failure a read can retry (needs attention
+  // accounts carry a failure without retry and are never read).
+  const connected = view.accounts.filter((a) => !a.failure || a.failure.retry);
+  if (!connected.length) return null;
+  return connected.some((a) => a.failure?.retry) ? 'failed' : 'done';
 }

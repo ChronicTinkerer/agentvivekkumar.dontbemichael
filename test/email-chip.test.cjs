@@ -73,6 +73,24 @@ test('a reply card shows the email it answers', () => {
   assert.match(cards, /\{t\('emailTab\.replyingTo'\)\}\s*<EmailChip email=\{replying\} words=\{replyWords\}>/);
 });
 
+test('a forward card links the email it sends and says the whole email goes with it', () => {
+  // Value: protects=the owner sees which email leaves and that it leaves whole (owner, 2026-12-18: "no way to know if the email will include the original text"); fails_when=no link, a link to the wrong email, the Fwd: prefix left in its name, or no words about the full email; why_new=forward card said only "Forwards an email."; seam=cardForwardEmail and the card line
+  const { cardForwardEmail } = loadTs('src/shared/mailProposals.ts');
+  const ref = { mailbox: 'hello', id: '42', messageId: '<m1@x>' };
+  assert.deepEqual(cardForwardEmail({ forward: ref, subject: 'Fwd: Awesome Tool' }), { mailbox: 'hello', messageId: '<m1@x>', label: 'Awesome Tool' });
+  assert.equal(cardForwardEmail({ forward: ref, subject: 'FW: fwd: Awesome Tool' }).label, 'Awesome Tool');
+  assert.equal(cardForwardEmail({ forward: ref, subject: 'Fwd:' }).label, '', 'the card falls back to "the original email"');
+  assert.equal(cardForwardEmail({ forward: { mailbox: 'hello', id: '42' }, subject: 'Fwd: x' }), null, 'no Message-ID, no link');
+  assert.equal(cardForwardEmail({ subject: 'Hi' }), null);
+  const cards = read('src/renderer/src/components/MailProposalCards.tsx');
+  assert.match(cards, /\{t\('askMe\.mailForwardsLead'\)\}\s*<EmailChip email=\{forwarding\} words=\{fwdWords\}>\{fwdWords\}<\/EmailChip>\s*\{t\('askMe\.mailForwardsWhole'\)\}/);
+  assert.match(cards, /const fwdWords = \(fwd && fwd\.label\) \|\| t\('askMe\.mailForwardsOriginal'\);/);
+  const en = JSON.parse(read('src/renderer/src/i18n/locales/en.json')).askMe;
+  assert.equal(en.mailForwardsWhole, 'with the full email attached');
+  assert.match(en.mailForwards, /full email attached/, 'the line without a link says it too');
+  assert.ok(!/[–—]| - /.test(en.mailForwards + en.mailForwardsLead + en.mailForwardsWhole + en.mailForwardsOriginal), 'no dashes');
+});
+
 test('members and Michael carry an email\'s link into the filing and the ask', () => {
   const hive = read('src/main/hive.ts');
   // Since 2026-11-05 a message about an email carries its link too (the Will Cox card).

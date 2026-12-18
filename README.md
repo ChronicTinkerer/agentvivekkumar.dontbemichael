@@ -43,8 +43,8 @@ runs on your computer.
 > brings you only the calls that need you.
 
 > [!TIP]
-> **New in 0.6.5: a stuck team member's card you can act on.** It says what they were trying to
-> do and that it is the app's fault, and Try again really restarts them.
+> **New in 0.6.6: emails from people get a reply.** Praise gets a thank you, a complaint gets
+> its next step, and an offer comes to you with the reply beside it.
 
 ## Contents
 

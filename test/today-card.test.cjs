@@ -77,3 +77,59 @@ test('the Today card unfolds the column only past a blocker that is up, and its 
   assert.match(card, /const tomorrowAt = dayStart\(now, 1\);/);
   assert.doesNotMatch(card, /24 \* 3600_000/, 'no 24 hour step for a calendar day');
 });
+
+// ─── Manual refresh (docs/designs/today-calendar-refresh.md) ─────────────────
+
+test('Refresh and Try again use aria-disabled while a press reads, never disabled, never dimmed; the arrow spins', () => {
+  // Value: protects=DR1 as changed by the owner 2026-12-17 (a dimmed arrow read as switched off) and R2 (keyboard focus stays, the spin follows the press only); fails_when=disabled drops focus, a press dims the control, or tick reads spin it; why_new=owner asked for a spin; seam=source read; no_claim=rendered pixels
+  const card = src('src/renderer/src/components/TodayCard.tsx');
+  const refresh = card.slice(card.indexOf('id={REFRESH_ID}'), card.indexOf('</button>', card.indexOf('id={REFRESH_ID}')));
+  const retry = card.slice(card.indexOf('data-today-retry='), card.indexOf('</button>', card.indexOf('data-today-retry=')));
+  for (const [name, part] of [['Refresh', refresh], ['Try again', retry]]) {
+    assert.ok(part.length > 0, `${name} is in the card`);
+    assert.match(part, /aria-disabled=\{pressing/, `${name} uses aria-disabled`);
+    assert.doesNotMatch(part, /\sdisabled=/, `${name} never uses disabled`);
+    assert.doesNotMatch(part, /ink-4/, `${name} never dims to ink-4`);
+    assert.match(part, /cursor: pressing \? 'progress'/, `${name} shows a busy pointer while a press reads`);
+    assert.doesNotMatch(part, /view\.reading|\.reading\b/, `${name} never reacts to view.reading`);
+  }
+  assert.match(refresh, /className=\{pressing \? 'cth-today-refresh-spin' : undefined\}/, 'the arrow spins only while a press reads');
+  const css = src('src/renderer/src/design/global.css');
+  assert.match(css, /\.cth-today-refresh-spin \{ animation: cth-spin [^}]*infinite; \}/, 'the spin runs until the read ends');
+  assert.match(css, /prefers-reduced-motion: reduce\) \{ \.cth-today-refresh-spin \{ animation: none; opacity: 0\.45; \}/, 'reduced motion fades instead of spinning');
+  assert.match(card, /marginBlock: -5/, 'the 28 px button keeps the 18 px header row (DR3)');
+});
+
+test('Try again shows only where the view says retry, and not beside Sign in again', () => {
+  // Value: protects=E1 (needs attention accounts are never read); fails_when=Try again shows on every failure; why_new=new link; seam=source read; no_claim=main status mapping
+  const card = src('src/renderer/src/components/TodayCard.tsx');
+  assert.match(card, /\{f\.retry && !f\.signIn && \(/);
+});
+
+test('the press status line is always mounted in the Needs you column, not in the card', () => {
+  // Value: protects=DR2 and R1 (Calendar read is spoken even when the card hides); fails_when=the line moves into the card; why_new=new status line; seam=source read; no_claim=screen reader speech
+  const card = src('src/renderer/src/components/TodayCard.tsx');
+  const body = card.slice(card.indexOf('export function TodayCard('), card.indexOf('function hostOf('));
+  assert.doesNotMatch(body, /TodayPressStatus|refreshDone/, 'not inside the card');
+  assert.match(askMe, /<TodayPressStatus \/>/);
+  const root = askMe.indexOf('id={NEEDS_YOU_COLUMN_ID}');
+  assert.ok(root > 0 && askMe.indexOf('<TodayPressStatus />') > root, 'inside the column root');
+  assert.ok(askMe.indexOf('<TodayPressStatus />') < askMe.indexOf('{restFolded ? ('), 'outside any branch that unmounts it');
+  assert.match(askMe, /role="region" aria-label=\{translate\('today\.column'\)\} tabIndex=\{-1\}/);
+});
+
+test('after a press focus goes to the column when the card hides, to Refresh when the Try again line goes', () => {
+  // Value: protects=eng outside voice 8 and re-run OV3; fails_when=focus is lost on the body; why_new=new focus moves; seam=source read; no_claim=browser focus
+  const card = src('src/renderer/src/components/TodayCard.tsx');
+  const fn = card.slice(card.indexOf('async function pressAndFocus'), card.indexOf('const quiet'));
+  assert.match(fn, /getElementById\(NEEDS_YOU_COLUMN_ID\)\?\.focus\(\)/);
+  assert.match(fn, /getElementById\(REFRESH_ID\)\?\.focus\(\)/);
+});
+
+test('closing time asks for a fresh read without setting Reading', () => {
+  // Value: protects=E3 (fresh Tomorrow line as the owner leaves); fails_when=closing keeps the stale only read or uses a press; why_new=new option; seam=source read; no_claim=closing timing
+  const card = src('src/renderer/src/components/TodayCard.tsx');
+  const closing = card.slice(card.indexOf('export function ClosingTomorrow('));
+  assert.match(closing, /refreshToday\(\{ maxAgeMs: 0, wait: true, waitMs: 5_000 \}\)/);
+  assert.doesNotMatch(closing, /pressToday|asked/);
+});

@@ -13,7 +13,7 @@ import { ANSWER_MARK, screenAnswer, screenThinking } from './screenAnswer';
 import { tokenizeCommand } from '../shared/commandLine';
 import { hiddenPromptInput, pasteSafe } from '../shared/pasteSafe';
 import { buildCmdCommandLine } from './pty';
-import { exitCause, plainLines } from '../shared/agentExit';
+import { exitCause, missingCommand, plainLines, type MissingCommand, type PtyLaunch } from '../shared/agentExit';
 
 /**
  * Shared helper: run a HIDDEN interactive claude session (ephemeral PTY) and
@@ -81,6 +81,13 @@ export interface HiddenClaudeOptions {
    *  a headless terminal, for a live preview (screenAnswer.ts). The result
    *  still comes from the transcript. */
   onScreenText?: (text: string) => void;
+  /** With noTools, whether the text in the transcript is the whole answer
+   *  yet. A model can write a sentence ("I'll check this first.") as its own
+   *  block before the answer, and the poll would take that sentence as the
+   *  answer (Work style update card, 2026-12-17). When this says no, the call
+   *  waits for the screen to go quiet after the turn and takes the last text
+   *  then. Leave it out to take the first text that lands. */
+  answerReady?: (text: string) => boolean;
   /** The session has the prompt: it is reading, not starting any more. For a
    *  waiting screen's steps (owner, 2026-10-23). */
   onPromptSent?: () => void;
@@ -202,6 +209,9 @@ export interface HiddenClaudeResult {
   error?: string;
   /** Set when the session ended before it answered. */
   exitCause?: HiddenExitCause;
+  /** For a failure report (issue 836/837): how Claude was started and, for a
+   *  missing command, which one. Fixed words only. */
+  exitContext?: { launch: PtyLaunch; missing?: MissingCommand };
 }
 
 export { pasteSafe };
@@ -324,6 +334,10 @@ export function runHiddenClaude(prompt: string, opts: HiddenClaudeOptions): Prom
     // containing spaces (C:\Users\<First Last>\AppData\Roaming\npm\claude.cmd)
     // does not split on spaces under cmd.exe (#426).
     const { file: spawnFile, args: spawnArgs } = hiddenClaudeLaunch(process.platform, exe, args);
+    // How it was started, for a failure report (issue 837): never the path.
+    const launch: PtyLaunch = !/[\\/]/.test(exe) || !existsSync(exe) ? 'unresolved'
+      : process.platform !== 'win32' ? 'direct'
+      : /\.(exe|com)$/i.test(exe) ? 'exe' : 'cmd';
     const auth = hiddenClaudeAuthEnv();
     let isolated: { dir: string; env: Record<string, string> } | null = null;
     if (opts.isolateConfig) {
@@ -420,6 +434,10 @@ export function runHiddenClaude(prompt: string, opts: HiddenClaudeOptions): Prom
     const finish = (r: HiddenClaudeResult) => {
       if (settled) return;
       settled = true;
+      if (!r.ok) {
+        const missing = r.exitCause === 'command-not-found' ? missingCommand(tail) : null;
+        r = { ...r, exitContext: { launch, ...(missing ? { missing } : {}) } };
+      }
       tail = '';
       if (bootTimer) { clearTimeout(bootTimer); bootTimer = null; }
       if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
@@ -518,7 +536,7 @@ export function runHiddenClaude(prompt: string, opts: HiddenClaudeOptions): Prom
       if (opts.noTools) {
         answerPoll = setInterval(() => {
           const text = ownAnswer();
-          if (text) finish({ ok: true, text });
+          if (text && (opts.answerReady?.(text) ?? true)) finish({ ok: true, text });
         }, ANSWER_POLL_MS);
       }
     };

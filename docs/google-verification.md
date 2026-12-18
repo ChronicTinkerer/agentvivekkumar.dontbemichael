@@ -85,6 +85,45 @@ with the demo video https://youtu.be/f_HMUhliE58 and No on all four questionnair
   Docs) and to read or update only files the app created or that the owner opened with the app. The
   app cannot see the rest of the owner's Drive."
 
+## Gmail: `https://mail.google.com/` (restricted, not submitted yet)
+
+Decided 2026-12-16 (`docs/designs/gmail-signin.md`, GS-2 and GS-3): a Gmail mailbox can be signed in
+with Google instead of an app password, in this same project. The code ships with the build flag
+`GMAIL_SIGNIN` off, so no official build asks for this scope until Google approves it. Restricted
+means a separate review and, when Google's Trust and Safety team asks, a CASA security assessment
+that is renewed each year.
+
+Why the full scope and not `gmail.modify` and `gmail.send`: the app reads and sends mail over IMAP and
+SMTP, the same way it does for every other provider, and Gmail accepts a Google sign in there only
+with `https://mail.google.com/`. If the reviewer asks for the narrower Gmail API scopes instead, that
+is a rewrite of Gmail reading and sending (GS-3 records this).
+
+Pasted into Gmail's "How will the scopes be used?" on 2026-12-17 (850 of 1000 characters; owner
+approved; saved, not submitted). "What features will you use?" is set to Email productivity only
+(the choices are Email backup/takeout, Email client, Email productivity, Email reporting and
+monitoring; owners do not read their mailbox in the app, so not Email client). The demo video
+https://youtu.be/VijuqBS8j3U is in the form's YouTube link on 2026-12-17. Submitted for verification on 2026-12-17 (owner
+approved): No on all four questionnaire answers, both acknowledgments ticked (verification
+requirements met; restricted scopes need a CASA assessment, recertified yearly), Additional info
+left empty. Data access status: under review. The pasted wording:
+
+> The business owner connects a mailbox, such as sales@ or support@, so that one AI assistant the
+> owner picks can read new mail in it, sort it, and draft or send replies. The owner chooses for each
+> mailbox whether replies go out at once, only after the owner approves each one, or stay as drafts.
+> Mail is read and sent over IMAP and SMTP with the owner's Google sign in, and Gmail accepts a sign
+> in there only with this scope; gmail.modify and gmail.send do not work over IMAP and SMTP. Nothing
+> is deleted. Mail stays on the owner's computer and is sent only to the AI model service the owner
+> uses (Claude by Anthropic) to do the job the owner gave. It is never sold, used for ads or used to
+> train AI models. There is no Don't Be Michael server. The owner can remove access in the app
+> (Settings, Connections, Google, Remove) or in their Google account.
+
+Removing only the mailbox does not cancel access at Google: the account stays for Calendar and Drive.
+Removing the Google account revokes it (`removeGoogleAccount`, unless another business uses it).
+
+Demo video additions: add a Gmail mailbox in Settings, Connections, Mailboxes with Sign in with
+Google; the consent screen showing Gmail; the assistant reading a new email and a reply approved and
+sent from Needs you; removing the mailbox.
+
 ## Demo video shot list
 
 Google's rules for the video: it shows the real sign in with the consent screen in English, the

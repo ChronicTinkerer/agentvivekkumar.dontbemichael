@@ -244,7 +244,8 @@ test('one card on the floor: setup mode replaces Michael\'s start card, and a Mi
   assert.match(app, /\{setupOn && <FirstDayCard show=\{floorView === 'office'\} config=\{config\} \/>\}/);
   assert.match(app, /\{agentCount === 0 && godStatus !== 'booting' && godStatus !== 'failed' && \(/);
   const stopped = read('src/renderer/src/components/MichaelStopped.tsx');
-  assert.match(stopped, /if \(!show \|\| \(!stopped && !failed\) \|\| starting\) return null;/);
+  assert.match(stopped, /if \(!show \|\| \(!stopped && !failed\) \|\| \(starting && !member\)\) return null;/);
+  assert.match(read('src/renderer/src/components/FirstDayCard.tsx'), /\|\| Object\.values\(stopped\)\.some\(\(m\) => !m\.isMichael && m\.cause === 'command-not-found'\);/, 'the setup card steps aside for a member\'s missing Claude Code card too (#836)');
   const hive = read('src/renderer/src/hooks/useHive.ts');
   assert.match(hive, /useStore\.getState\(\)\.setGodStartError\(res\.error \?\? null\);\s*useStore\.getState\(\)\.setGodStatus\('failed'\);/);
   const card = read('src/renderer/src/components/FirstDayCard.tsx');

@@ -47,11 +47,9 @@ test('ended events drop out and stop counting; a busy morning does not hide tomo
   assert.ok(s.tomorrow, 'only 1 left, so tomorrow shows');
 });
 
-test('out of office and focus time show but never count (ET1)', () => {
-  const rows = [row({ type: 'outOfOffice' }), row({ type: 'focusTime' }), row({ type: 'focusTime' }), row()];
-  const s = T.todaySections({ accounts: [acct(rows)] }, NOW);
-  assert.equal(s.today.length, 4);
-  assert.ok(s.tomorrow, '1 counted, so tomorrow shows');
+test('the card asks only for meetings and bookings (owner 2026-12-17)', () => {
+  // Value: protects=out of office and focus time are time blocks, not meetings; fails_when=either type is requested again; why_new=owner dropped ET1's muted rows; seam=shared list; no_claim=Google's filtering
+  assert.deepEqual([...T.TODAY_EVENT_TYPES], ['default', 'fromGmail']);
 });
 
 test('all day events use the exclusive end date and come first', () => {
@@ -78,7 +76,7 @@ test('empty lines only for a day every account read (no false free day)', () => 
   s = T.todaySections({ accounts: [acct([]), { accountId: 'g2', email: 'b@x.example', rows: [], covered: covered(at(2026, 12, 16), at(2026, 12, 17)), failure: { signIn: false } }] }, NOW);
   assert.equal(s.todayEmpty, true);
   assert.equal(s.tomorrowEmpty, false);
-  assert.deepEqual(s.failures, [{ accountId: 'g2', email: 'b@x.example', signIn: false }]);
+  assert.deepEqual(s.failures, [{ accountId: 'g2', email: 'b@x.example', signIn: false, retry: false }]);
   // Never read and failing: only the line.
   s = T.todaySections({ accounts: [{ accountId: 'g1', email: 'a@x.example', rows: [], failure: { signIn: true } }] }, NOW);
   assert.equal(s.state, 'ready');
@@ -133,11 +131,10 @@ test('countdowns: running events say now, the next one says in N (E3)', () => {
   assert.deepEqual(T.countdown(next, next.start - 30_000), { kind: 'min', n: 1 });
 });
 
-test('the chip picks the next meeting or booking, never focus time or all day', () => {
-  const focus = row({ type: 'focusTime', start: at(2026, 12, 16, 13, 30), end: at(2026, 12, 16, 14) });
+test('the chip picks the next meeting or booking, never an all day event', () => {
   const allDay = row({ allDay: true, startDate: '2026-12-16', endDate: '2026-12-17', start: 0, end: 0 });
   const call = row({ title: 'Acme call', start: at(2026, 12, 16, 15), end: at(2026, 12, 16, 16) });
-  const s = T.todaySections({ accounts: [acct([focus, allDay, call])] }, NOW);
+  const s = T.todaySections({ accounts: [acct([allDay, call])] }, NOW);
   assert.equal(T.nextEvent(s.today, NOW).title, 'Acme call');
   assert.equal(T.nextEvent([], NOW), null);
 });
@@ -249,4 +246,63 @@ test('a link at the end of a sentence loses the punctuation, and a failed read a
   assert.equal(T.todayCardShows(failed, NOW), true, 'but the quiet pill can open the card that says so');
   const empty = { accounts: [{ accountId: 'g1', email: 'me@acme.example', rows: [], covered: { from: T.dayStart(NOW, 0), to: T.dayStart(NOW, 2) } }] };
   assert.equal(T.todayCardShows(empty, NOW), false, 'nothing to show, nothing to open');
+});
+
+// ─── Manual refresh helpers (docs/designs/today-calendar-refresh.md) ─────────
+
+test('refreshAge: just now, minutes, hours; none when no account was read cleanly', () => {
+  // Value: protects=E2 tooltip words; fails_when=the age uses the newest read or counts failed accounts; why_new=new helper; seam=none; no_claim=i18n output
+  const a = (readAt, failure) => ({ accountId: 'x', email: 'x@x.example', rows: [], readAt, ...(failure ? { failure } : {}) });
+  assert.deepEqual(T.refreshAge({ accounts: [a(NOW - 30_000)] }, NOW), { kind: 'now' });
+  assert.deepEqual(T.refreshAge({ accounts: [a(NOW - 60_000), a(NOW - 4 * 60_000)] }, NOW), { kind: 'min', n: 4 });
+  assert.deepEqual(T.refreshAge({ accounts: [a(NOW - 2 * 3_600_000 - 5)] }, NOW), { kind: 'hour', n: 2 });
+  assert.deepEqual(T.refreshAge({ accounts: [a(NOW - 60_000), a(NOW - 9 * 60_000, { signIn: false, retry: true })] }, NOW), { kind: 'min', n: 1 });
+  assert.equal(T.refreshAge({ accounts: [a(NOW - 60_000, { signIn: true })] }, NOW), null);
+  assert.equal(T.refreshAge({ accounts: [{ accountId: 'x', email: 'x', rows: [] }] }, NOW), null);
+  assert.equal(T.refreshAge(null, NOW), null);
+});
+
+test('todaySections carries retry into its failures', () => {
+  // Value: protects=E1 Try again only on connected failures; fails_when=retry is dropped; why_new=new field; seam=none; no_claim=card markup
+  const s = T.todaySections({ accounts: [
+    { accountId: 'g1', email: 'a@x.example', rows: [], failure: { signIn: false, retry: true } },
+    { accountId: 'g2', email: 'b@x.example', rows: [], failure: { signIn: true } }
+  ] }, NOW);
+  assert.deepEqual(s.failures.map((f) => [f.accountId, f.signIn, f.retry]), [['g1', false, true], ['g2', true, false]]);
+});
+
+test('boardOpened: the board shown after it was not; never the first evaluation', () => {
+  // Value: protects=D1 read on open (OV9 person mode with no person); fails_when=other changes read or person mode is missed; why_new=new helper; seam=none; no_claim=app store wiring
+  const closed = { open: false, minimized: false, floorView: 'office', rightColumn: 'closed', personPicked: false };
+  const board = { ...closed, open: true, rightColumn: 'board' };
+  assert.equal(T.boardOpened(null, board), false);
+  assert.equal(T.boardOpened(closed, board), true, 'closed to board');
+  assert.equal(T.boardOpened({ ...board, minimized: true }, board), true, 'un-minimize');
+  assert.equal(T.boardOpened({ ...board, floorView: 'tasks' }, board), true, 'back to the office from another view');
+  assert.equal(T.boardOpened({ ...board, rightColumn: 'person', personPicked: true }, board), true, 'person to board');
+  assert.equal(T.boardOpened(closed, { ...board, rightColumn: 'person', personPicked: false }), true, 'person mode with no person shows the board');
+  assert.equal(T.boardOpened(closed, { ...board, rightColumn: 'person', personPicked: true }), false, 'a person panel is not the board');
+  assert.equal(T.boardOpened(board, { ...board, floorView: 'file' }), false, 'a change while shown');
+  assert.equal(T.boardOpened(closed, { ...board, floorView: 'pulse' }), false, 'not shown on pulse');
+});
+
+test('todayGetArgs: only a finite maxAgeMs up to 15 minutes and asked true pass', () => {
+  // Value: protects=the IPC boundary (a page cannot force odd reads); fails_when=bad values reach main; why_new=new options; seam=none; no_claim=Electron IPC
+  assert.deepEqual(T.todayGetArgs({ wait: true, waitMs: 99_000, maxAgeMs: 0, asked: true }), { wait: true, waitMs: 15_000, maxAgeMs: 0, asked: true });
+  assert.deepEqual(T.todayGetArgs({ maxAgeMs: -1, asked: 'yes' }), { wait: false });
+  assert.deepEqual(T.todayGetArgs({ maxAgeMs: T.TODAY_STALE_MS + 1 }), { wait: false });
+  assert.deepEqual(T.todayGetArgs({ maxAgeMs: Infinity, waitMs: NaN }), { wait: false });
+  assert.deepEqual(T.todayGetArgs(null), { wait: false });
+  assert.deepEqual(T.todayGetArgs({ maxAgeMs: T.TODAY_LOOK_AGE_MS }), { wait: false, maxAgeMs: 60_000 });
+});
+
+test('pressResult: done, failed, or nothing read', () => {
+  // Value: protects=DR2 and OV11 status words; fails_when=a needs attention account blocks done; why_new=new helper; seam=none; no_claim=speech
+  const c = { accountId: 'g1', email: 'a', rows: [] };
+  const needs = { accountId: 'g2', email: 'b', rows: [], failure: { signIn: true } };
+  assert.equal(T.pressResult({ accounts: [c, needs] }, false), 'done');
+  assert.equal(T.pressResult({ accounts: [{ ...c, failure: { signIn: false, retry: true } }] }, false), 'failed');
+  assert.equal(T.pressResult({ accounts: [needs] }, false), null);
+  assert.equal(T.pressResult({ accounts: [c] }, true), 'failed');
+  assert.equal(T.pressResult(null, false), null);
 });

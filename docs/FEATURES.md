@@ -1,6 +1,6 @@
 # Don't Be Michael: features and changes
 
-Everything the app does today, and every release that got it here (0.0.1 to 0.6.5). Part 1 is
+Everything the app does today, and every release that got it here (0.0.1 to 0.6.6). Part 1 is
 written to be lifted onto the GitHub page and the website as it is; Part 2 is the full list, release
 by release.
 
@@ -96,7 +96,18 @@ moving, and brings you only the decisions that need you.
   (a link opens their job), hire (a link opens Add agent on the right card) or drop it. He never
   does a team member's work himself, unless he is the only one in the office.
 - A customer's complaint or praise, and a new customer, supplier or debt, reach Michael, who
-  passes it to the role that keeps that record.
+  passes it to the role that keeps that record. Customer feeling news also reaches any member whose
+  role acts on it.
+- An email from a person that nobody answered (praise, a complaint, an offer) gets one reply:
+  Michael asks the member who answers that person (Customer Support for a customer, Sales for a
+  lead or partner), else whoever read it. The reply goes in the email's thread under that member's
+  Sending setting; a writer who can't reply from that mailbox hands the text to whoever reads it.
+  An offer comes to Ask me as a decision, and its reply waits for your answer.
+- Customer Support asks customers who are not unhappy for a testimonial, and which uses are fine
+  (their name, logo, the quote on your website or social posts): at a good moment, and in a Friday
+  job that asks at most 10 new customers a week. It asks again monthly, pauses while a customer is
+  unhappy or has an open issue, stops on a no or after 3 unanswered asks, and keeps who was asked
+  in Testimonial asks.csv. Testimonials go through Michael to whoever keeps your reference list.
 - Company foundations hold your rules and where things live, not lists that change every week:
   who our customers are today, who owes whom and the supplier list are retired into the records
   of the roles that keep them. A team member who can reach a connected system can say where a
@@ -268,8 +279,11 @@ moving, and brings you only the decisions that need you.
   Zoom, Teams, Webex or GoTo link from 10 minutes before, a click opens the event in Google, and
   "2 waiting on you" opens the cards about its guests. The card shows 3 events, today's then
   tomorrow's, with the rest behind "N more", and no card when there is nothing to show; a chip in
-  the bottom bar shows the next event; closing time lists tomorrow's first three. Read on
-  your computer about every 15 minutes, never stored, never counted in Needs you.
+  the bottom bar shows the next event; closing time lists tomorrow's first three, read fresh as you
+  leave. Refresh on the card reads every calendar now (its tooltip says when it last read), Try
+  again sits on a line that could not be read, and opening Needs you or coming back to the app reads
+  a copy over a minute old. Otherwise read on your computer about every 15 minutes, never stored,
+  never counted in Needs you.
 - Calendar guests outside the business follow the member's email Sending choice, since guests see
   an event's title, place and notes. Can send invites them as asked. Send on approval makes the
   event without them and holds the invite for you on Needs you; Draft only, or no email,
@@ -433,6 +447,22 @@ moving, and brings you only the decisions that need you.
   as a picture, and a part you select pastes as clean as the whole, in light or dark mode.
 
 ## Part 2: Every change, release by release
+
+### 0.6.6 (2026-12-18)
+- An email from a person that nobody answered gets one reply: Customer Support for a customer,
+  Sales for a lead or partner, or whoever read it when nobody covers that person. It goes in the
+  email's own thread under that member's Sending setting; a reply to an offer always waits for the
+  owner, beside the offer's decision card.
+- Customer Support in every pack asks content customers for a testimonial, at good moments and in
+  a Friday job: monthly, paused while a customer is unhappy or has an open issue, stopped on a no,
+  a leaving customer, a do not name us or 3 unanswered asks, at most 10 new customers a week.
+- Refresh on the Today card reads every signed in calendar now; Needs you and coming back to the
+  app read anything over a minute old. Out of office and focus time no longer show as meetings.
+- Job update cards open with a short summary; the exact words fold into one row per sentence.
+- When Claude Code can't start, Michael's or a member's card says so and offers Check Claude Code.
+- Fixes: Close office works during a plan limit break; a forward card links the email it sends;
+  stuck reports name the tool asked for; a closed console no longer floods failure reports; email
+  pictures and hire links refuse Teredo and local NAT64 addresses (credit: Qedix by Qohere).
 
 ### 0.6.5 (2026-12-17)
 - A stuck team member's card says what they were trying to do, in plain words from a fixed list,
@@ -781,8 +811,10 @@ moving, and brings you only the decisions that need you.
 - Answer an Ask me question with a file: paste a screenshot into the answer box, drop files on the
   card, or use the paperclip. The question Michael asks for an option stays readable above the box.
 - A Work style update is worked into the member's own job instead of replacing it. Untouched lines
-  stay word for word, and your current job wins a conflict. The card lists what it adds, changes
-  (before and after, each changed word coloured) and removes, says when nothing changes, and asks
+  stay word for word, and your current job wins a conflict. The card opens with a short summary of
+  what changes; See exactly what changes lists what it adds, changes (each changed word coloured)
+  and removes, one sentence per row, and opens by itself when anything already in the job changes
+  or goes. What the member handles shows only its changed phrases. The card says when nothing changes, and asks
   you when a duty would clash with the job or make the role broader or narrower. Keep mine is on
   the card in every state, and deciding a newer update decides the older ones.
 - Each team member works within its role: it does what its role covers, does its part of a mixed

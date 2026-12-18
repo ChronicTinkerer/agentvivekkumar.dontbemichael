@@ -229,6 +229,11 @@ canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
   * { animation-duration: 0s !important; transition-duration: 0s !important; }
 }
 
+/* Today card Refresh: the arrow turns while a read the owner asked for runs.
+   With reduced motion it stays still and fades instead. */
+.cth-today-refresh-spin { animation: cth-spin 0.9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .cth-today-refresh-spin { animation: none; opacity: 0.45; } }
+
 /* Pulse (docs/designs/pulse-smart-view.md): a quiet tile's chip (5A), and a
    tile or chip that just moved between the grid and the chip row (3A). */
 .cth-quiet-chip {

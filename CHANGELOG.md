@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format is based on
 
 Don't Be Michael keeps its own version line, starting at 0.0.1.
 
+## [0.6.6] (2026-12-18)
+
+### Added
+- **An email from a person gets a reply, even when it isn't a question.** When praise, a complaint or an offer comes in and nobody has answered it, Michael asks one team member to reply: Customer Support for a customer, Sales for a lead or partner, or whoever read the email when nobody else covers that person. The reply covers everything in the email: thanks for praise, the next step for a complaint. It goes out in the email's own thread, as that member's Sending setting allows. A team member set to Can send now sends these thank yous and acknowledgments on their own. A reply to an offer always waits for you: the offer comes to Ask me as a decision, with the reply beside it.
+- **Customer Support asks content customers for a testimonial.** At a good moment and in a new Friday job, Support asks customers who are not unhappy for a few words and which uses are fine: their name, their logo, the quote on your website or social posts. It asks again each month, pauses while a customer is unhappy or has an open issue, stops when they say no, leave or ask not to be named, and stops after 3 unanswered asks. It asks at most 10 new customers a week and keeps who was asked in Testimonial asks.csv. A testimonial goes through Michael to whoever keeps the list of customers you may reference; with no one, Michael asks you once who should. Offices that already have Customer Support see it as a Work style update on Ask me. Michael now also passes customer feeling news to the member whose job acts on it, so a complaint another teammate hears pauses the asks.
+- **Refresh your calendar on the Today card.** A Refresh button reads every signed in calendar now, and its tooltip says when it last read. A line that could not be read offers Try again, and says so at once after you press. Opening Needs you or coming back to the app reads anything over a minute old, and closing time reads tomorrow fresh as you leave.
+
+### Changed
+- **Job update cards say what changes in a few lines.** A Work style update on Ask me now opens with a short summary of what the team member will do differently. See exactly what changes shows the exact words, one sentence per row, and opens by itself when the update changes or takes out anything already in the job. An update that brings its own routing sentence now changes What they handle once, with that sentence, instead of rewording it too.
+- **When Claude Code can't start on this computer, the office says so.** If Michael or a team member stops because Claude Code could not be started (it may be updating, or it was moved or removed), their card says that in plain words and offers Check Claude Code, which finds, installs or fixes it. A failure report for it, from a team member or a background check, now also says whether Claude or the Node it needs was missing, and how the app started it, in fixed words only.
+- **The Today card shows only meetings and bookings.** Out of office and focus time are time blocks, not meetings, so they no longer appear on the card, in the next event chip or on the closing time bar.
+
+### Fixed
+- **A forward shows the email it sends.** The card for a proposed forward now names the forwarded email as a link that opens it, and says the full email goes with it, instead of only "Forwards an email."
+- **A report of a stuck team member names what stopped them.** When a team member is still stopped on a permission prompt after the app restarts them, the automatic report now says which of Claude Code's tools the prompt asked for, from a fixed list, so the cause can be found (issue 849). It never carries the prompt's own text.
+- **Close office works while the office is on a break.** When your Claude plan reached its limit, Close office waited for Michael to confirm, which he could not do until the limit reset, so the office never closed. It now closes straight away when nobody is still working. A team member on another engine who keeps working through the break is waited for as before, and you can close anyway. Thanks to the owner who reported it (issue 847).
+- **Job update cards work as the office starts.** A card that opened while the office was starting could say Claude gave no answer, because its team member was not back on the floor yet. It now waits for them.
+- **Job updates read Claude's whole answer.** When Claude wrote a sentence before its answer, the job update card took that sentence as the answer and said a part was missing. The card now waits for the answer itself, and a failed one is reported with how the reply was laid out.
+- **A closed console no longer floods failure reports.** On Linux, when the launcher or terminal that started the app went away, every line the app wrote to its console failed and was reported as a crash. Those writes are now dropped quietly.
+- **Email pictures and hire links also refuse Teredo addresses** (2001::/32), which can carry an address on your own network, and hire links now also refuse local NAT64 addresses (64:ff9b:1::/48), as email pictures already did. Thanks to Qedix by Qohere (@qedix, https://qedix.qohere.ai), whose report named them.
+
 ## [0.6.5] (2026-12-17)
 
 ### Changed
@@ -54,7 +75,7 @@ Don't Be Michael keeps its own version line, starting at 0.0.1.
 
 ### Fixed
 - **Two cards that share an id on the board stay apart.** Needs you shows each one, an answer lands on the card you answered, and a move or close waits until Michael gives the new card its own id. An older Done card is never reopened or lost along the way, and the notice about a stuck member asks for a new card.
-- **Email pictures refuse more addresses that point at your own computer or network.**
+- **Email pictures refuse more addresses that point at your own computer or network.** Thanks to Qedix by Qohere (@qedix, https://qedix.qohere.ai) for reporting it.
 - **What waits in a closed business shows under its name** in the business menu and in Settings, Your businesses, instead of crowding the name.
 - **A group email's people list shows who each person is**, and a person's line stays on one line.
 

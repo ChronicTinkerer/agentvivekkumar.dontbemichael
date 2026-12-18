@@ -121,21 +121,28 @@ import { MailHoldStore } from './mailHolds';
 import { readRelease } from '../shared/mailHolds';
 import { createMemorySampler } from './memorySampler';
 import { createFailureReporter, FLUSH_MS } from './failureReport';
-import { agoBucket, breakerArm, crashContextFor, EXIT_OTHERS_WINDOW_MS, exitOthers, hiddenFailReason, loopAgentContext, loopAgentDetail, textSizeBucket } from '../shared/failureReport';
+import { quietConsoleStreams } from './consoleStreams';
+import { agoBucket, breakerArm, crashContextFor, EXIT_OTHERS_WINDOW_MS, exitOthers, hiddenFailContext, hiddenFailReason, loopAgentContext, loopAgentDetail, textSizeBucket } from '../shared/failureReport';
 import { createFailureSender, SEND_EVERY_MS } from './failureSender';
 
 /** The failure reports key (docs/designs/auto-report-failures.md): injected by
  *  release CI from FAILURE_REPORT_KEY, '' in every other build. */
 declare const __REPORT_KEY__: string;
 declare const __GOOGLE_CLIENT_ID__: string;
+/** Gmail through Sign in with Google (docs/designs/gmail-signin.md, GS-6). */
+declare const __GMAIL_SIGNIN__: boolean;
 declare const __GOOGLE_CLIENT_SECRET__: string;
 /** The build's Google key (docs/designs/google-workspace.md); null in forks
  *  and source builds without one, where Google shows as unavailable. */
 const googleClient = SHOW_GOOGLE ? googleClientFrom(__GOOGLE_CLIENT_ID__, __GOOGLE_CLIENT_SECRET__) : null;
+/** Whether a Gmail mailbox can be signed in with Google in this build. Off
+ *  until Google approves the Gmail scope; a mailbox already signed in keeps
+ *  working either way (GS-7). */
+const GMAIL_SIGNIN = SHOW_GOOGLE && __GMAIL_SIGNIN__ && !!googleClient;
 import { writeFileAtomic } from './atomicFile';
 import { IntegrationBroker } from './integrationBroker';
 import * as integrations from './integrations';
-import { MailService, handleMailRequest, saveMailbox, removeMailbox, setMailboxKeep, setAgentCapabilities, setSendOnly, cannotStoreReason, classifyMailError, type AddMailboxInput } from './mail';
+import { MailService, MailError, GoogleAccountMailError, GOOGLE_MAIL_REFUSED, handleMailRequest, saveGmailSignIn, saveMailbox, removeMailbox, setMailboxKeep, setAgentCapabilities, setSendOnly, cannotStoreReason, classifyMailError, type AddMailboxInput } from './mail';
 import { EMAIL_IPC, gmailMessageUrl, parseEmailHref, type OpenAttachmentResult, type OriginalFailure, type OriginalResult } from '../shared/emailLink';
 import { fetchableUrl, frameNavigationAllowed, remotePictureUrls } from '../shared/emailFrame';
 import { fetchPictures } from './emailPictures';
@@ -144,7 +151,7 @@ import { openExternalGuarded } from './openExternal';
 import { standingFitCheck } from './standingCheck';
 import { fileFitCheck } from './fileFitCheck';
 import { terminalOverflowEvent } from '../shared/terminalOverflow';
-import { PROVIDER_PRESETS, grantPaused, hasMailTools, mailAccess, mailboxAddress, secretRefForMailbox, sendOnlyGrant, sendingFor, sendingMode, sendingWords, type SendingMode } from '../shared/mailboxes';
+import { PROVIDER_PRESETS, grantPaused, hasMailTools, mailAccess, mailboxAddress, mailboxNeedsAttention, secretRefForMailbox, sendOnlyGrant, sendingFor, sendingMode, sendingWords, type SendingMode } from '../shared/mailboxes';
 import { levelFor } from '../shared/agentDefinition';
 import { claudeBinFor, readClaudeMcpList } from './claudeMcpList';
 import { GIT_MCP_SERVER, GOOGLE_MCP_SERVER, INTEGRATIONS_MCP_SERVER, WHATSAPP_MCP_SERVER, connectorCarryOver, emailCalendarAllowed, isEmailCalendarKey, isMailConnectorKey, isQuickBooksKey, renamedKeys, spawnConnectorPlan, usableConnectors, type SpawnConnectorPlan } from '../shared/claudeConnectors';
@@ -162,8 +169,9 @@ import { WorkerWakeWatchdog, type WorkerWakeFacts } from './workerWake';
 import { inboxNudgeText } from '../shared/hiveNudge';
 import { resolveGodName } from '../shared/godIdentity';
 import { SHOW_DELIVERY_SWITCH, SHOW_GOOGLE, SHOW_LOCAL_GIT, SHOW_MAILBOXES, SHOW_WHATSAPP } from '../shared/buildFeatures';
-import { GOOGLE_SERVICES, hasGoogleTools, scopesFor, secretRefForGoogle, type GoogleAccount, type GoogleLevel, type GoogleService } from '../shared/google';
+import { GMAIL_SCOPE, GOOGLE_SERVICES, gmailScopes, hasGoogleTools, scopesFor, secretRefForGoogle, type GoogleAccount, type GoogleLevel, type GoogleService } from '../shared/google';
 import { TodayCalendar } from './todayCalendar';
+import { todayGetArgs } from '../shared/todayEvents';
 import { KEY_REFUSED_REASON, OTHER_BUILD_REASON, checkKeyFingerprints, handleGoogleRequest, readTodayEvents, makeHeldCalendarChange, markGoogleNeedsAttention, removeGoogleAccount, saveGoogleSignIn, setGoogleCapability, type GoogleAdminDeps, type GoogleRequestDeps } from './google';
 import { CalendarHeldStore } from './calendarHeld';
 import { GoogleAuthError, GoogleTokens, googleClientFrom, keyFingerprint, revokeToken, signIn as googleSignIn } from './googleAuth';
@@ -191,7 +199,7 @@ import { detectNodeVersion, nodeIsUsable, resolveNodeInstaller } from './nodeIns
 import { toolCatalog, type ToolStatus } from '../shared/toolCatalog';
 import { loadHero } from './hero';
 import { loadModelCatalog } from './modelCatalog';
-import { exitCause, exitLine, type StoppedMember } from '../shared/agentExit';
+import { exitCause, exitLine, missingCommand, type StoppedMember } from '../shared/agentExit';
 import { claudeCliFlags, claudeCliVersion, lastClaudeCliVersion } from './claudeCliVersion';
 import { AUTO_FAILURE_REPORTS } from '../shared/buildFeatures';
 import { APP_NAME, APP_DATA_DIR, APP_URL_SCHEME } from '../shared/appName';
@@ -334,6 +342,8 @@ if (AUTO_FAILURE_REPORTS && __REPORT_KEY__ && !dntSet()) {
 // rather than letting the default handler exit the process.
 // (Restored during the #71 merge — the PR's rebase dropped these handlers.)
 // Each one is also an automatic failure report (docs/designs/auto-report-failures.md).
+// A closed console first: its failed writes are dropped, never uncaught (issue 838).
+quietConsoleStreams([process.stdout, process.stderr]);
 process.on('uncaughtException', (err) => {
   console.error('[main] uncaughtException (kept alive):', err);
   failures.reportFailure('main-uncaught', err, { context: crashContextFor(err) });
@@ -1264,6 +1274,14 @@ const worktreeOrigins = new Map<string, string>();
 const mailService = new MailService({
   getConfig: () => readConfig(),
   getPassword: (id) => integrations.getSecret(secretRefForMailbox(id)),
+  // A Gmail mailbox signed in with Google (docs/designs/gmail-signin.md) logs
+  // in with its Google account's token. Read at call time: googleTokens and
+  // googleClient are set up below.
+  getAccessToken: (id, minValidMs) => mailboxAccessToken(id, minValidMs),
+  forgetAccessToken: (id) => {
+    const acct = (readConfig().mailboxes ?? []).find((m) => m.id === id)?.googleAccountId;
+    if (acct) googleTokens.forget(acct);
+  },
   markStatus: (id, status, reason) => markMailboxStatus(id, status, reason),
   journalPath: officeDataPath('mail-send-journal.json'),
   // Keep mail in the inbox (docs/designs/keep-mail-in-inbox.md). Read at call
@@ -1271,6 +1289,29 @@ const mailService = new MailService({
   handled: new MailHandledStore(() => persist.database(), () => pulseOffice()),
   log: (line) => console.log(line)
 });
+
+/** A signed in mailbox's access token, through its Google account. The
+ *  account's own status comes first (mailboxNeedsAttention): a removed,
+ *  refused or Gmail-less account is the account's problem, shown on both
+ *  rows, so it is a GoogleAccountMailError and the mailbox is not marked too. */
+async function mailboxAccessToken(id: string, minValidMs: number): Promise<{ token: string; expiresAt: number }> {
+  const cfg = readConfig();
+  const rec = (cfg.mailboxes ?? []).find((m) => m.id === id);
+  if (!rec?.googleAccountId) throw new MailError('auth', GOOGLE_MAIL_REFUSED);
+  const status = mailboxNeedsAttention(cfg, { ...rec, status: 'connected', statusReason: undefined });
+  if (status.needs) throw new GoogleAccountMailError('auth', status.reason ?? GOOGLE_MAIL_REFUSED);
+  if (!googleClient) throw new GoogleAccountMailError('auth', 'This build has no Google sign in. The official download includes it.');
+  try {
+    return await googleTokens.getFresh(rec.googleAccountId, minValidMs);
+  } catch (e) {
+    if (e instanceof GoogleAuthError) {
+      // Google refused the account's sign in: googleTokens marked the account.
+      if (e.kind === 'invalid_grant' || e.kind === 'invalid_client') throw new GoogleAccountMailError('auth', e.kind === 'invalid_client' ? KEY_REFUSED_REASON : GOOGLE_MAIL_REFUSED);
+      throw new GoogleAccountMailError('network', "Couldn't reach Google to sign in to the mailbox. Try again in a moment.");
+    }
+    throw e;
+  }
+}
 
 /** MB-7: a mailbox that stops accepting its password is marked "needs you" in
  *  Settings and raises one Ask me card; a later success clears both. */
@@ -1282,7 +1323,7 @@ function markMailboxStatus(id: string, status: 'connected' | 'needs-attention', 
   writeConfig({ mailboxes: list.map((m) => (m.id === id ? { ...m, status, statusReason: status === 'needs-attention' ? reason : undefined, updatedAt: Date.now() } : m)) });
   try {
     if (status === 'needs-attention') {
-      if (!raiseMailboxCard(id, rec.address, reason)) owedMailboxCards.add(id);
+      if (!raiseMailboxCard(id, rec.address, reason, rec.auth === 'google')) owedMailboxCards.add(id);
     } else {
       owedMailboxCards.delete(id);
       if (rec.status === 'needs-attention') closeMailboxCard(id, `${rec.address} is connected again.`);
@@ -1296,8 +1337,10 @@ function markMailboxStatus(id: string, status: 'connected' | 'needs-attention', 
 const owedMailboxCards = new Set<string>();
 
 /** Raise a mailbox's "needs you" Ask me card, or bring an old one back. False
- *  when it could not be written. */
-function raiseMailboxCard(id: string, address: string, reason?: string): boolean {
+ *  when it could not be written. A mailbox signed in with Google has no app
+ *  password: its row offers Sign in again. */
+function raiseMailboxCard(id: string, address: string, reason?: string, signedIn = false): boolean {
+  const next = signedIn ? 'choose Sign in again' : 'choose Fix to enter a new app password';
   const cardId = `mailbox-attention-${id}`;
   const card = {
     id: cardId,
@@ -1306,7 +1349,7 @@ function raiseMailboxCard(id: string, address: string, reason?: string): boolean
     dependsOn: [],
     priority: 1,
     createdAt: new Date().toISOString(),
-    humanQA: [{ q: `**${address} stopped working: ${reason ?? 'the mail server refused the password'}**\n\nOpen [Settings, Connections, Mailboxes](dbm:settings/connections/mailboxes) and choose Fix to enter a new app password.`, askedAt: new Date().toISOString(), raisedBy: 'god' }]
+    humanQA: [{ q: `**${address} stopped working: ${reason ?? 'the mail server refused the password'}**\n\nOpen [Settings, Connections, Mailboxes](dbm:settings/connections/mailboxes) and ${next}.`, askedAt: new Date().toISOString(), raisedBy: 'god' }]
   };
   return hive.addTask(card) || hive.patchTask(cardId, { status: 'blocked', humanQA: card.humanQA });
 }
@@ -1315,7 +1358,7 @@ function retryMailboxCards(): void {
   for (const id of owedMailboxCards) {
     const rec = (readConfig().mailboxes ?? []).find((m) => m.id === id);
     try {
-      if (rec?.status !== 'needs-attention' || raiseMailboxCard(id, rec.address, rec.statusReason)) owedMailboxCards.delete(id);
+      if (rec?.status !== 'needs-attention' || raiseMailboxCard(id, rec.address, rec.statusReason, rec.auth === 'google')) owedMailboxCards.delete(id);
     } catch (e) { console.error('[mail] ask me card:', e); }
   }
 }
@@ -1556,6 +1599,20 @@ function raiseGoogleCard(acct: GoogleAccount, reason: string): void {
   } catch (e) { console.error('[google] ask me card:', e); }
 }
 
+/** A Google account signed in again: its signed in mailboxes open new
+ *  connections. Only a mailbox marked for Google's refusal is cleared, and only
+ *  when the new grant has Gmail: a failure of its own (IMAP turned off) stays
+ *  until the next mail call decides (ship review). */
+function googleSignedInAgain(accountId: string): void {
+  const cfg = readConfig();
+  const hasMail = (cfg.google ?? []).some((a) => a.id === accountId && a.mail === true);
+  for (const m of cfg.mailboxes ?? []) {
+    if (m.auth !== 'google' || m.googleAccountId !== accountId) continue;
+    mailService.close(m.id);
+    if (hasMail && m.status === 'needs-attention' && m.statusReason === GOOGLE_MAIL_REFUSED) markMailboxStatus(m.id, 'connected');
+  }
+}
+
 function closeGoogleCard(id: string, result: string): void {
   const cardId = `google-attention-${id}`;
   try {
@@ -1781,7 +1838,7 @@ const trustLayer = makeTrustLayer({
         hive.appendLog({
           kind: 'trust-check-failed',
           error: r.error ? hiddenFailReason(r) : 'unknown',
-          context: { ...(info?.way ? { way: info.way } : {}), size: textSizeBucket(prompt.length) }
+          context: { ...(info?.way ? { way: info.way } : {}), size: textSizeBucket(prompt.length), ...hiddenFailContext(r) }
         });
       } catch { /* best-effort */ }
     }
@@ -2126,13 +2183,17 @@ function agentExitContext(exitCode: number | undefined, info: PtyExitInfo | unde
   while (recentAbnormalExits.length && now - recentAbnormalExits[0] > EXIT_OTHERS_WINDOW_MS) recentAbnormalExits.shift();
   const others = exitOthers(recentAbnormalExits.length);
   if (abnormal) recentAbnormalExits.push(now);
+  const missing = exitCause(info?.tail) === 'command-not-found' ? missingCommand(info?.tail) : null;
   let closing: string = 'no';
   try { closing = closingTime.isActive() ? 'closing-time' : allowQuit || pendingSwitch ? 'quitting' : 'no'; } catch { /* before closing time exists */ }
   return {
     term: agoBucket(typeof info?.startedAt === 'number' ? now - info.startedAt : null),
     others,
     closing,
-    build: app.isPackaged ? 'packaged' : 'dev'
+    build: app.isPackaged ? 'packaged' : 'dev',
+    // Issue 836: how Claude was started, and for a missing command which one.
+    ...(info?.launch ? { launch: info.launch as string } : {}),
+    ...(missing ? { missing: missing as string } : {})
   };
 }
 
@@ -2904,6 +2965,8 @@ ipcMain.handle('agents:stopped', () => [...stoppedMembers.values()]);
 
 function publishOfficeBreak(): void {
   try { liveWebContents()?.send('office:break', officeBreak.view()); } catch { /* window gone */ }
+  // A break that began while the office is closing ends the wait for Michael (issue 847).
+  try { closingTimeRef?.refresh(); } catch { /* closing time not set up yet */ }
 }
 
 function armOfficeBreak(): void {
@@ -3550,7 +3613,13 @@ function createWindow(): BrowserWindow {
   allWindows.add(win);
   // Global timer events follow the user — the most-recently-focused window is
   // primary. The primary is also seeded synchronously so boot events route now.
-  win.on('focus', () => { mainWindow = win; });
+  win.on('focus', () => {
+    mainWindow = win;
+    // The Today card reads a copy over a minute old when the owner comes back
+    // to the window (O2). The page's own focus event also fires on clicks back
+    // from the email and case study frames, so it is not used.
+    try { if (!win.isDestroyed()) win.webContents.send('today:windowFocus'); } catch { /* window going */ }
+  });
   mainWindow = win;
 
   // Permission gate for the renderer (our own trusted, local content). The app
@@ -5469,32 +5538,102 @@ ipcMain.handle('mail:setSendOnly', (_evt, agentId: unknown, grant: unknown) => {
 let googleSigningIn = false;
 // The page of the sign in now waiting, so a closed tab can be opened again.
 let googleSignInUrl: string | null = null;
+// Cancels the sign in now waiting (the dialog's Cancel or Escape).
+let googleSignInAbort: AbortController | null = null;
+
+/** One browser sign in at a time, for a Google account (Settings, Google) or
+ *  a Gmail mailbox (Settings, Mailboxes; docs/designs/gmail-signin.md, eng
+ *  A2): the guard, Reopen and Cancel are shared, so two can never race. */
+async function runBrowserSignIn(scopes: readonly string[], loginHint: unknown): Promise<Awaited<ReturnType<typeof googleSignIn>>> {
+  if (!googleClient) return { ok: false, reason: 'This build has no Google sign in. The official download includes it.' };
+  if (googleSigningIn) return { ok: false, reason: 'A Google sign in is already open in your browser. Finish it there first.' };
+  googleSigningIn = true;
+  const abort = new AbortController();
+  googleSignInAbort = abort;
+  try {
+    return await googleSignIn({
+      client: googleClient,
+      scopes,
+      loginHint: typeof loginHint === 'string' && loginHint.includes('@') ? loginHint.trim().slice(0, 320) : undefined,
+      openExternal: (url) => shell.openExternal(url),
+      onUrl: (url) => { googleSignInUrl = url; },
+      signal: abort.signal
+    });
+  } finally {
+    googleSigningIn = false;
+    googleSignInUrl = null;
+    if (googleSignInAbort === abort) googleSignInAbort = null;
+  }
+}
 ipcMain.handle('google:get', () => {
   const cfg = readConfig();
-  return { available: SHOW_GOOGLE && !!googleClient, accounts: SHOW_GOOGLE ? cfg.google ?? [] : [] };
+  return { available: SHOW_GOOGLE && !!googleClient, gmail: GMAIL_SIGNIN, accounts: SHOW_GOOGLE ? cfg.google ?? [] : [] };
 });
 ipcMain.handle('google:signIn', async (evt, services: unknown, loginHint: unknown) => {
   if (!SHOW_GOOGLE || !fromAppPage(evt)) return { ok: false, reason: 'Google is not available.' };
   if (!googleClient) return { ok: false, reason: 'This build has no Google sign in. The official download includes it.' };
-  if (googleSigningIn) return { ok: false, reason: 'A Google sign in is already open in your browser. Finish it there first.' };
   const wanted = Array.isArray(services) ? GOOGLE_SERVICES.filter((s) => services.includes(s)) : [...GOOGLE_SERVICES];
-  googleSigningIn = true;
-  try {
-    const res = await googleSignIn({
-      client: googleClient,
-      scopes: scopesFor(wanted.length ? wanted : GOOGLE_SERVICES),
-      loginHint: typeof loginHint === 'string' && loginHint.includes('@') ? loginHint.slice(0, 320) : undefined,
-      openExternal: (url) => shell.openExternal(url),
-      onUrl: (url) => { googleSignInUrl = url; }
-    });
-    if (!res.ok) return { ok: false, reason: res.reason, cancelled: res.cancelled === true };
-    const saved = saveGoogleSignIn(googleAdmin, res.email, res.tokens.refresh_token, res.tokens.scope, keyFingerprint(googleClient));
-    if (saved.ok) closeGoogleCard(saved.account.id, `${saved.account.email} is signed in again.`);
-    return saved;
-  } finally {
-    googleSigningIn = false;
-    googleSignInUrl = null;
+  // Signing an account in again keeps Gmail for its signed in mailboxes: a
+  // refused grant is gone at Google, so include_granted_scopes alone would
+  // not bring Gmail back (docs/designs/gmail-signin.md, D-DR3).
+  const cfg = readConfig();
+  const hinted = typeof loginHint === 'string' ? loginHint.trim().toLowerCase() : '';
+  const acct = hinted ? (cfg.google ?? []).find((a) => a.email.toLowerCase() === hinted) : undefined;
+  const keepsMail = GMAIL_SIGNIN && !!acct?.mail && (cfg.mailboxes ?? []).some((m) => m.auth === 'google' && m.googleAccountId === acct.id);
+  const scopes = scopesFor(wanted.length ? wanted : GOOGLE_SERVICES);
+  const res = await runBrowserSignIn(keepsMail ? [...scopes, GMAIL_SCOPE] : scopes, loginHint);
+  if (!res.ok) return { ok: false, reason: res.reason, cancelled: res.cancelled === true };
+  const saved = saveGoogleSignIn(googleAdmin, res.email, res.tokens.refresh_token, res.tokens.scope, keyFingerprint(googleClient));
+  if (saved.ok) {
+    closeGoogleCard(saved.account.id, `${saved.account.email} is signed in again.`);
+    googleSignedInAgain(saved.account.id);
   }
+  return saved;
+});
+/** The dialog's Cancel or Escape while the browser sign in waits. */
+ipcMain.handle('google:cancelSignIn', (evt) => {
+  if (!fromAppPage(evt) || !googleSignInAbort) return { ok: false };
+  googleSignInAbort.abort();
+  return { ok: true };
+});
+/** A Gmail mailbox through Sign in with Google (docs/designs/gmail-signin.md):
+ *  add one, fix one, or switch one from its app password (`id`). */
+ipcMain.handle('mail:googleSignIn', async (evt, input: unknown) => {
+  if (!GMAIL_SIGNIN || !fromAppPage(evt) || !googleClient) return { ok: false, kind: 'unsupported', reason: 'Gmail sign in is not in this build.' };
+  if (!input || typeof input !== 'object') return { ok: false, kind: 'invalid', reason: 'Nothing to save.' };
+  const i = input as { id?: unknown; provider?: unknown; address?: unknown };
+  const address = typeof i.address === 'string' ? i.address.trim() : '';
+  const id = typeof i.id === 'string' ? i.id : undefined;
+  const provider: 'gmail' | 'google-workspace' = i.provider === 'google-workspace' ? 'google-workspace' : 'gmail';
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address)) return { ok: false, kind: 'invalid', reason: 'That does not look like an email address.' };
+  const before = id ? (readConfig().mailboxes ?? []).find((m) => m.id === id) : undefined;
+  // Ids and fixed words only, never an address or a token (Section 8).
+  console.log(`[mail] gmail sign in: start (${before ? `${before.auth === 'google' ? 'fix' : 'switch'} ${before.id}` : 'new'})`);
+  // Signing in for Gmail keeps the account's Calendar and Drive: a refused
+  // grant is gone at Google, so include_granted_scopes alone would not bring
+  // them back (the mirror of keepsMail in google:signIn).
+  const held = (readConfig().google ?? []).find((a) => a.email.toLowerCase() === address.toLowerCase())?.services ?? [];
+  const res = await runBrowserSignIn(held.length ? [...scopesFor(held), GMAIL_SCOPE] : gmailScopes(), address);
+  if (!res.ok) console.log(`[mail] gmail sign in: browser ${res.cancelled ? 'cancelled' : 'refused'}`);
+  if (!res.ok) return { ok: false, kind: res.cancelled ? 'cancelled' : 'auth', reason: res.reason, cancelled: res.cancelled === true };
+  try { evt.sender.send('mail:googleSignInTesting'); } catch { /* window gone */ }
+  const client = googleClient;
+  const out = await saveGmailSignIn(mailService, mailAdmin, {
+    saveAccount: (email, refreshToken, scope) => saveGoogleSignIn(googleAdmin, email, refreshToken, scope, keyFingerprint(client)),
+    prime: (accountId, token, expiresIn) => googleTokens.prime(accountId, token, expiresIn)
+  }, PROVIDER_PRESETS, { id, provider, address }, {
+    email: res.email, refreshToken: res.tokens.refresh_token, accessToken: res.tokens.access_token, expiresIn: res.tokens.expires_in, scope: res.tokens.scope
+  });
+  console.log(out.ok ? `[mail] gmail sign in: saved ${out.record.id}` : `[mail] gmail sign in: not saved (${out.kind})`);
+  if (out.ok) {
+    if (out.record.googleAccountId) {
+      closeGoogleCard(out.record.googleAccountId, `${out.record.address} is signed in again.`);
+      googleSignedInAgain(out.record.googleAccountId);
+    }
+    if (before) closeMailboxCard(out.record.id, `${out.record.address} is connected again.`);
+    else mailboxNotes.mailboxAdded(out.record.address);
+  }
+  return out;
 });
 ipcMain.handle('google:reopen', async (evt) => {
   if (!fromAppPage(evt) || !googleSignInUrl) return { ok: false };
@@ -5502,7 +5641,10 @@ ipcMain.handle('google:reopen', async (evt) => {
 });
 ipcMain.handle('google:remove', async (evt, accountId: unknown) => {
   if (!fromAppPage(evt) || typeof accountId !== 'string') return { ok: false, revoked: false, affected: [] };
+  // Mailboxes signed in through this account stop (GS-5): the window warned.
+  const linked = (readConfig().mailboxes ?? []).filter((m) => m.auth === 'google' && m.googleAccountId === accountId).map((m) => m.id);
   const res = await removeGoogleAccount(googleAdmin, accountId);
+  for (const id of linked) mailService.close(id);
   closeGoogleCard(accountId, 'The Google account was removed in Settings.');
   return res;
 });
@@ -5516,9 +5658,8 @@ ipcMain.handle('google:setCapability', (evt, agentId: unknown, accountId: unknow
 // The Today card asks on its minute tick (A1); `wait` waits for a read it starts.
 ipcMain.handle('today:get', async (evt, opts: unknown) => {
   if (!fromAppPage(evt)) return { accounts: [] };
-  const o = opts && typeof opts === 'object' ? opts as { wait?: unknown; waitMs?: unknown } : {};
-  const waitMs = typeof o.waitMs === 'number' && Number.isFinite(o.waitMs) ? Math.max(0, Math.min(15_000, o.waitMs)) : undefined;
-  return todayCalendar.get({ wait: o.wait === true, ...(waitMs !== undefined ? { waitMs } : {}) });
+  // Only a finite maxAgeMs up to 15 minutes and asked === true pass (todayGetArgs).
+  return todayCalendar.get(todayGetArgs(opts));
 });
 
 // ─── IPC: WhatsApp (docs/designs/whatsapp-channel.md) ─────────────────────────
@@ -6890,11 +7031,18 @@ const closingTime = new ClosingTimeController(
   // at their next hook boundary instead of waiting for a Stop.
   control,
   // A member that isn't reporting has its mail held: closing time can't reach
-  // it, so it is shown apart and not waited on (owner, 2026-10-17).
-  (agentId) => mailFor(silentWatch?.episode(agentId)) === 'hold',
+  // it, so it is shown apart and not waited on (owner, 2026-10-17). So is one
+  // a break holds while Michael, on another engine, still runs (issue 847).
+  (agentId) => mailFor(silentWatch?.episode(agentId)) === 'hold' || heldByBreak(officeBreak.view(), hive.registry().agents[agentId]?.provider),
   // A member stuck on a prompt only a person could answer can't confirm
   // either: shown apart and not waited on (2026-12-14).
-  (agentId) => hookServer.isStuck(agentId)
+  (agentId) => hookServer.isStuck(agentId),
+  // A break that holds Michael: nobody on the Claude plan can work or confirm,
+  // so the office closes without waiting (issue 847).
+  () => {
+    const reg = hive.registry();
+    return heldByBreak(officeBreak.view(), reg.agents[reg.godId ?? 'god']?.provider);
+  }
 );
 closingTimeRef = closingTime;
 hookServer.onStuckChange = (agentId) => closingTime.refresh(agentId);
@@ -6902,7 +7050,7 @@ hookServer.onStuckChange = (agentId) => closingTime.refresh(agentId);
 // fault (auto mode should never stop on a prompt): one report per episode,
 // fixed fields only, never what the member was doing (eng review 2026-12-16, D3).
 hookServer.onStuckReport = (agentId, facts) =>
-  failures.reportFailure('agent-stuck', undefined, { agentId, detail: `${facts.tool}:${facts.restarted ? 'restarted' : 'no-window'}` });
+  failures.reportFailure('agent-stuck', undefined, { agentId, detail: `${facts.tool}:${facts.restarted ? 'restarted' : 'no-window'}`, context: { asked: facts.asked } });
 hive.setRoutedObserver((msg, targets) => closingTime.onRouted(msg, targets));
 // A dev build quits instead of reopening, so the dialog must not say "Reopening".
 ipcMain.handle('app:startClosingTime', (_evt, opts?: { relaunch?: boolean }) =>

@@ -1,4 +1,4 @@
-- **A stuck team member's card says what happened, and Try again restarts them.**
-- The card says it is the app's fault, never something you did.
-- A calmer closing time bar, with tomorrow's first events underneath.
-- A member still stuck after a restart is reported automatically.
+- **Emails from people get a reply, and a reply to an offer waits for you.**
+- Customer Support asks content customers for a testimonial.
+- Refresh your calendar on the Today card.
+- Job update cards say what changes in a few lines.

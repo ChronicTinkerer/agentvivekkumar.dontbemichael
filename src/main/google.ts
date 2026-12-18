@@ -12,6 +12,7 @@
  */
 import type { AgentCapabilities } from '../shared/mailboxes';
 import {
+  hasMailScope,
   GOOGLE_SERVICES, GOOGLE_TOOLS, googleAccess, guestSending, outsideGuests, googleToolsJustAttached, secretRefForGoogle, servicesFromScopes, withoutAccount,
   type GoogleAccessConfig, type GoogleAccount, type GoogleLevel, type GoogleService, type HeldCalendarChange
 } from '../shared/google';
@@ -666,9 +667,13 @@ export function saveGoogleSignIn(deps: GoogleAdminDeps, email: string, refreshTo
   const list = deps.getConfig().google ?? [];
   const cur = list.find((a) => a.email.toLowerCase() === email.toLowerCase());
   const services = servicesFromScopes(scope);
+  // Gmail rides on the same grant (GS-5): kept while Google still grants it,
+  // dropped when a later sign in comes back without it (the owner unticked it).
+  const mail = hasMailScope(scope) ? { mail: true as const } : {};
+  const { mail: _was, ...rest } = cur ?? ({} as Partial<GoogleAccount>);
   const account: GoogleAccount = cur
-    ? { ...cur, email, services, keyFingerprint: fingerprint, status: 'connected', statusReason: undefined, updatedAt: now }
-    : { id: deps.newId(), email, services, keyFingerprint: fingerprint, status: 'connected', createdAt: now, updatedAt: now };
+    ? { ...(rest as GoogleAccount), email, services, ...mail, keyFingerprint: fingerprint, status: 'connected', statusReason: undefined, updatedAt: now }
+    : { id: deps.newId(), email, services, ...mail, keyFingerprint: fingerprint, status: 'connected', createdAt: now, updatedAt: now };
   const saved = deps.setSecret(secretRefForGoogle(account.id), refreshToken);
   if (!saved.ok) return { ok: false, reason: 'The sign in could not be stored safely on this computer, so nothing was saved.' };
   deps.forgetToken(account.id);

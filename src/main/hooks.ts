@@ -121,7 +121,8 @@ import { ownerQuestionsContext, ownerRequestsContext, stuckCardsContext } from '
 import { lastAssistantLine, lastAssistantText, type SaidLine } from './transcriptText';
 import { stopReasonFor, type OfficeStopReason } from '../shared/officeBreak';
 import { RESTARTED_NOTE } from '../shared/upkeep';
-import { stuckCause, type StuckTool } from '../shared/stuckCause';
+import { promptToolName, stuckCause, type StuckTool } from '../shared/stuckCause';
+import { askedTool } from '../shared/failureReport';
 
 /** An MCP tool, or Claude Code's tools for MCP resources. */
 function isMcpCall(tool: string | undefined): boolean {
@@ -240,7 +241,7 @@ export class HookServer {
   /** Told once per episode when a member is still stuck after the app's
    *  restart (or none was possible): almost always a fault in the app, so it
    *  becomes an automatic failure report with fixed fields only (D3). */
-  onStuckReport?: (agentId: string, facts: { tool: StuckTool; restarted: boolean }) => void;
+  onStuckReport?: (agentId: string, facts: { tool: StuckTool; restarted: boolean; asked: string }) => void;
 
   /** A member stopped on a prompt only a person could answer, still there
    *  after the app's restart (or with none possible): Michael heard it, and
@@ -1427,7 +1428,8 @@ export class HookServer {
       this.stuckReportAt.set(agentId, this.now());
       // ep.restarted, not the note's flag: a restart whose session never
       // started did run, so it is not reported as "no window".
-      try { this.onStuckReport?.(agentId, { tool: ep.cause.tool, restarted: ep.restarted }); } catch (e) { console.error('[hooks] stuck report:', e); }
+      // asked: the tool the prompt named, a fixed word only (issue 849).
+      try { this.onStuckReport?.(agentId, { tool: ep.cause.tool, restarted: ep.restarted, asked: askedTool(promptToolName(ep.text)) }); } catch (e) { console.error('[hooks] stuck report:', e); }
     }
     return true;
   }

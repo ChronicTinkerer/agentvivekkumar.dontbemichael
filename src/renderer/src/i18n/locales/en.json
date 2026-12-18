@@ -130,7 +130,8 @@
       "sendingSetting": "Some jobs said to keep every reply as a draft, even when your Sending setting on the Access tab allows more. Replies now go out the way that setting says.",
       "pamInboxZero": "Emails that were read and left in the inbox piled up, so the ones still waiting were easy to miss. Every email now gets an outcome and leaves the inbox, and nothing is deleted.",
       "askTeammates": "Questions a teammate could answer went to the office manager first, which was slower. Members now ask the teammate who has the answer, and the office manager only when they cannot help.",
-      "customerLists": "No one kept a full list of the customers the office has won, so \"who are our customers\" had no clear answer. Sales now keeps that list, and Marketing keeps which customers may be named in public."
+      "customerLists": "No one kept a full list of the customers the office has won, so \"who are our customers\" had no clear answer. Sales now keeps that list, and Marketing keeps which customers may be named in public.",
+      "testimonialAsks": "Content customers were rarely asked for a testimonial, so the office had few in their own words. Customer Support now asks customers who are not unhappy for one each month."
     },
     "mailTitle": "{{name}} wants to send an email",
     "waTitle": "{{name}} suggests a WhatsApp reply",
@@ -144,7 +145,10 @@
     "mailFrom": "From: {{from}}",
     "mailTo": "To: {{to}}",
     "mailCc": "Cc: {{cc}}",
-    "mailForwards": "Forwards an email.",
+    "mailForwards": "Forwards an email, with the full email attached.",
+    "mailForwardsLead": "Forwards",
+    "mailForwardsWhole": "with the full email attached",
+    "mailForwardsOriginal": "the original email",
     "mailAttaches": "Attaches files from other emails: {{count}}",
     "mailSubject": "Subject",
     "mailBody": "Message",
@@ -816,7 +820,9 @@
       "startAgain": "Start again",
       "seeWork": "Open Work tab",
       "notStarted": "{{name}}'s engine did not start.",
-      "engineCrash": "{{name}}'s engine crashed. Start again usually fixes it."
+      "engineCrash": "{{name}}'s engine crashed. Start again usually fixes it.",
+      "engineMissing": "Claude Code could not start on this computer. It may be updating, or it was moved or removed.",
+      "checkClaude": "Check Claude Code"
     },
     "firstDay": {
       "title": "Setting up your office",
@@ -1597,8 +1603,12 @@
     "allowMore": "Allow {{service}}",
     "needsYou": "Needs you: {{reason}}",
     "signInAgain": "Sign in again",
+    "gmail": "Gmail",
+    "gmailTip": "Gmail is added and fixed in Mailboxes.",
     "remove": "Remove",
     "removeSure": "Remove {{email}}? Members lose it, and the sign in is cancelled at Google.",
+    "removeStopsMailbox_one": "Mailbox {{addresses}} stops until you sign in again.",
+    "removeStopsMailbox_other": "Mailboxes {{addresses}} stop until you sign in again.",
     "removeAffects": "{{names}} lose access.",
     "removeConfirm": "Remove it",
     "cancel": "Cancel",
@@ -1735,6 +1745,12 @@
     "cancel": "Cancel",
     "save": "Test and save",
     "testing": "Testing {{address}}. One sec.",
+    "signInTip": "Google asks to read, send and delete mail. Members only do what you allow on their Access tab.",
+    "signInTipLabel": "What Google asks for",
+    "usePasswordInstead": "Use an app password instead",
+    "useGoogleInstead": "Sign in with Google instead",
+    "signedInWithGoogle": "Signed in with Google",
+    "appPassword": "App password",
     "tryAgain": "Try again",
     "help": {
       "other": "Your email host lists these servers in its help pages. If your normal password is refused, ask them for an app password."
@@ -3194,6 +3210,14 @@
     "updateWhy": "The app's job for this role now includes this, and {{name}} was hired before that change.",
     "updateChanges": "Changes",
     "updateRemoves": "No longer in it",
+    "seeExact": "See exactly what changes ({{counts}})",
+    "countAdded_one": "{{count}} added line",
+    "countAdded_other": "{{count}} added lines",
+    "countChanged_one": "{{count}} changed line",
+    "countChanged_other": "{{count}} changed lines",
+    "countRemoved_one": "{{count}} line taken out",
+    "countRemoved_other": "{{count}} lines taken out",
+    "countRole": "1 role line change",
     "updateNothing": "Nothing changes for {{name}}: the job already covers this.",
     "updateAgain": "Work it out again",
     "askTitle": "Change to {{name}}'s job",
@@ -3411,7 +3435,7 @@
   },
   "today": {
     "title": "Today",
-    "info": "Events from the Google calendars signed in under Settings, Connections, Google. Read on this computer about every 15 minutes, never stored.",
+    "info": "Events from the Google calendars signed in under Settings, Connections, Google. Read on this computer when you open it and about every 15 minutes, never stored.",
     "reading": "Reading your calendar",
     "tomorrow": "Tomorrow, {{date}}",
     "allDay": "All day",
@@ -3444,6 +3468,17 @@
     "chipLabel": "{{title}} at {{time}}, {{soon}}. Opens Today on Needs you.",
     "notRead": "Calendar not read",
     "notReadLabel": "The calendar could not be read. Opens Today on Needs you.",
-    "closingTomorrow": "Tomorrow"
+    "closingTomorrow": "Tomorrow",
+    "refresh": "Refresh",
+    "refreshAgeNow": "Refresh, read just now",
+    "refreshAgeMin_one": "Refresh, read {{count}} min ago",
+    "refreshAgeMin_other": "Refresh, read {{count}} min ago",
+    "refreshAgeHour_one": "Refresh, read {{count}} h ago",
+    "refreshAgeHour_other": "Refresh, read {{count}} h ago",
+    "refreshing": "Reading…",
+    "tryAgain": "Try again",
+    "refreshDone": "Calendar read",
+    "refreshFailed": "Calendar not read",
+    "column": "Needs you"
   }
 }

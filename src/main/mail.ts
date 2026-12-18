@@ -37,6 +37,7 @@ import {
   mailboxAddress,
   mailboxIdFor,
   mailToolsJustAttached,
+  mailboxNeedsAttention,
   secretRefForMailbox,
   sendOnlyGrant,
   sendingFor,
@@ -49,6 +50,7 @@ import {
   type MailboxRecord,
   type MailServer
 } from '../shared/mailboxes';
+import { hasMailScope } from '../shared/google';
 import { addressOf, heldNotice, heldReason } from '../shared/mailHolds';
 import type { MailHoldStore } from './mailHolds';
 import { FLAGGED_NOTE, UNTRUSTED_NOTE, flagInstructionLike, markUntrustedMessage } from '../shared/untrustedText';
@@ -94,6 +96,13 @@ const TEXT_PART_MAX_BYTES = 1_000_000;
 /** How much of a saved file's text is screened. */
 const ATTACHMENT_SCREEN_CHARS = 2_000_000;
 const IDLE_CLOSE_MS = 5 * 60_000;
+/** Gmail ends an IMAP session signed in with a Google token when the token
+ *  expires (about an hour; docs/designs/gmail-signin.md, eng A1). A signed in
+ *  mailbox opens with a token good for at least this long, and retires its
+ *  connection this long before the token ends, between calls (each call is
+ *  bounded by CALL_TIMEOUT_MS, so none straddles the cut). */
+const TOKEN_MIN_VALID_MS = 10 * 60_000;
+const TOKEN_RETIRE_EARLY_MS = 2 * 60_000;
 const SEND_MEMORY_MS = 10 * 60_000;
 /** How long a send the app stopped in the middle of stays refused. Longer than
  *  the repeat window: whether it went out is unknown, and such sends are rare. */
@@ -117,6 +126,12 @@ export class MailError extends Error {
    *  gone out (eng pass C1). Members read only `uncertain`. */
   constructor(readonly kind: MailErrorKind, message: string, readonly uncertain = false, readonly interrupted = false) { super(message); }
 }
+
+/** A signed in mailbox's token could not be had: Google refused the account's
+ *  sign in, or could not be reached. The Google account carries that status
+ *  and its Needs you card, so the mailbox is not marked as well (one card for
+ *  one problem; mailboxNeedsAttention shows it on the mailbox row). */
+export class GoogleAccountMailError extends MailError {}
 
 /** A connection that dropped or timed out after it was made: the server may
  *  have taken the email. A server that was never reached is not uncertain
@@ -338,13 +353,23 @@ export interface OrganizedMove {
   messages: Array<{ id: string; from: string; subject: string }>;
 }
 
+/** How a connection logs in: an app password, or a signed in mailbox's Google
+ *  access token (XOAUTH2, docs/designs/gmail-signin.md). */
+export type MailSecret = string | { accessToken: string };
+
 export interface MailDeps {
   getConfig(): MailAccessConfig;
   getPassword(mailboxId: string): string | undefined;
+  /** A signed in mailbox's Google access token with at least `minValidMs`
+   *  left. Throws a MailError: auth when Google refuses the sign in (the
+   *  account is marked), network when Google can't be reached. */
+  getAccessToken?(mailboxId: string, minValidMs: number): Promise<{ token: string; expiresAt: number }>;
+  /** Drops a cached access token the mail server refused, so the next one is new. */
+  forgetAccessToken?(mailboxId: string): void;
   /** MB-7: record connected / needs-attention on the mailbox. */
   markStatus(mailboxId: string, status: 'connected' | 'needs-attention', reason?: string): void;
-  createImap?(server: MailServer, user: string, pass: string): ImapLike;
-  createSmtp?(server: MailServer, user: string, pass: string): SmtpLike;
+  createImap?(server: MailServer, user: string, pass: MailSecret): ImapLike;
+  createSmtp?(server: MailServer, user: string, pass: MailSecret): SmtpLike;
   /** MX lookup for the Microsoft 365 check (issue 39). Injected so tests run offline. */
   resolveMx?(domain: string): Promise<Array<{ exchange: string }>>;
   log?(line: string): void;
@@ -380,34 +405,53 @@ const HANDLED_AFTER_OFF = 'The team dealt with these while this mailbox kept mai
 
 /** ImapFlow's options for a server. It refuses doSTARTTLS next to secure, so
  *  it is set only for a STARTTLS server. */
-export function imapOptions(server: MailServer, user: string, pass: string) {
+export function imapOptions(server: MailServer, user: string, pass: MailSecret) {
   return {
     host: server.host, port: server.port, secure: server.secure, ...(server.secure ? {} : { doSTARTTLS: true }),
-    auth: { user, pass }, logger: false as const, connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 60_000
+    // imapflow signs in with XOAUTH2 when given an access token.
+    auth: typeof pass === 'string' ? { user, pass } : { user, accessToken: pass.accessToken },
+    logger: false as const, connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 60_000
   };
 }
 
 /** nodemailer's options for a server. */
-export function smtpOptions(server: MailServer, user: string, pass: string) {
+export function smtpOptions(server: MailServer, user: string, pass: MailSecret) {
   return {
     host: server.host, port: server.port, secure: server.secure, requireTLS: !server.secure,
-    auth: { user, pass }, connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 45_000
+    auth: typeof pass === 'string' ? { user, pass } : { type: 'OAuth2' as const, user, accessToken: pass.accessToken },
+    connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 45_000
   };
 }
 
-function defaultImap(server: MailServer, user: string, pass: string): ImapLike {
+function defaultImap(server: MailServer, user: string, pass: MailSecret): ImapLike {
   return new ImapFlow(imapOptions(server, user, pass)) as unknown as ImapLike;
 }
 
-function defaultSmtp(server: MailServer, user: string, pass: string): SmtpLike {
+function defaultSmtp(server: MailServer, user: string, pass: MailSecret): SmtpLike {
   return nodemailer.createTransport(smtpOptions(server, user, pass)) as unknown as SmtpLike;
 }
 
-/** Plain-language classification of an IMAP or SMTP failure. */
-export function classifyMailError(e: unknown): MailError {
+/** Words for a signed in mailbox Google stopped accepting. */
+export const GOOGLE_MAIL_REFUSED = 'Google no longer accepts this sign in. Sign in again.';
+/** Gmail with IMAP turned off for the account (a Workspace admin's setting). */
+export const IMAP_OFF_REASON = 'IMAP is off for this Google account. In Google Workspace the admin turns it on in the Google Admin console, under Apps, Gmail, End User Access.';
+
+/** Plain-language classification of an IMAP or SMTP failure. `auth` is how
+ *  the mailbox logs in: a signed in mailbox is never told about app passwords. */
+export function classifyMailError(e: unknown, auth?: MailboxRecord['auth']): MailError {
   if (e instanceof MailError) return e;
   const err = e as { code?: string; authenticationFailed?: boolean; responseText?: string; response?: string; message?: string };
   const text = `${err?.responseText ?? ''} ${err?.response ?? ''} ${err?.message ?? ''}`;
+  // Gmail with IMAP off for the account says so at login, either way of signing in.
+  if (/not enabled for IMAP/i.test(text)) return new MailError('provider-blocked', IMAP_OFF_REASON);
+  // Gmail closes a token signed session when the token ends (eng A1, O5):
+  // the next call opens a new one, so it is passing, not a refusal.
+  if (/session expired/i.test(text)) return new MailError('network', "The mail server closed the connection. Try again; the app opens a new one.");
+  if (auth === 'google') {
+    if (err?.authenticationFailed || err?.code === 'EAUTH' || /AUTHENTICATIONFAILED|invalid credentials|authentication failed|(?:^|\s)535[\s-]|application-specific password|web login required/i.test(text)) {
+      return new MailError('auth', GOOGLE_MAIL_REFUSED);
+    }
+  }
   // Google says this when the normal password is used with 2 Step Verification
   // on: it wants an app password, it is not refusing one (eng review of the
   // Google step cards, 2026-10-26). Worded for the dialog and the card alike.
@@ -487,6 +531,8 @@ export interface ComposeInput {
 
 interface OpenBox {
   client: ImapLike;
+  /** A signed in mailbox's connection is not used after this (its token ends). */
+  retireAt?: number;
   /** Shared by every caller until this mailbox's login finishes. */
   ready?: Promise<ImapLike>;
   cancelled?: boolean;
@@ -585,6 +631,30 @@ export class MailService {
     return pass;
   }
 
+  /** How a mailbox logs in now: its app password, or for a signed in mailbox
+   *  a Google access token good for `minValidMs` and when to stop using it. */
+  private async secret(rec: MailboxRecord, minValidMs = TOKEN_MIN_VALID_MS): Promise<{ secret: MailSecret; retireAt?: number }> {
+    if (rec.auth !== 'google') return { secret: this.password(rec.id) };
+    if (!this.deps.getAccessToken) throw new MailError('auth', 'This build cannot use a mailbox signed in with Google. Update the app from dontbemichael.com.');
+    const t = await this.deps.getAccessToken(rec.id, minValidMs);
+    return { secret: { accessToken: t.token }, retireAt: t.expiresAt - TOKEN_RETIRE_EARLY_MS };
+  }
+
+  /** classifyMailError with the mailbox's own words. */
+  private classify(id: string, e: unknown): MailError {
+    const auth = (this.deps.getConfig().mailboxes ?? []).find((m) => m.id === id)?.auth;
+    return classifyMailError(e, auth);
+  }
+
+  /** A signed in mailbox the mail server refused: forget the token it used,
+   *  so one more try gets a new one before the mailbox is marked. */
+  private forgetToken(id: string): boolean {
+    const rec = (this.deps.getConfig().mailboxes ?? []).find((m) => m.id === id);
+    if (rec?.auth !== 'google' || !this.deps.forgetAccessToken) return false;
+    try { this.deps.forgetAccessToken(id); } catch { /* best-effort */ }
+    return true;
+  }
+
   /** Mark the mailbox from the outcome of a real call (MB-7). Only auth and
    *  provider-blocked mark it; a network blip does not. */
   private note(id: string, err?: MailError): void {
@@ -593,6 +663,8 @@ export class MailService {
         if (this.lastStatus.get(id) === 'connected') return;
         this.deps.markStatus(id, 'connected');
         this.lastStatus.set(id, 'connected');
+      } else if (err instanceof GoogleAccountMailError) {
+        return;
       } else if (err.kind === 'auth' || err.kind === 'provider-blocked') {
         this.deps.markStatus(id, 'needs-attention', err.message);
         this.lastStatus.set(id, 'needs-attention');
@@ -603,10 +675,18 @@ export class MailService {
   private async imap(id: string): Promise<ImapLike> {
     const open = this.boxes.get(id);
     if (open?.ready) return open.ready;
-    if (open && open.client.usable !== false) { this.touch(id, open); return open.client; }
-    if (open) this.drop(id);
+    // A signed in mailbox's connection retires before its token ends (eng A1).
+    if (open && open.client.usable !== false && !(open.retireAt !== undefined && open.retireAt <= Date.now())) { this.touch(id, open); return open.client; }
+    if (open) this.drop(id, open.client);
     const rec = this.record(id);
-    const client = this.createImap(rec.imap, rec.address, this.password(id));
+    let pass: MailSecret;
+    let retireAt: number | undefined;
+    if (rec.auth === 'google') {
+      ({ secret: pass, retireAt } = await this.secret(rec));
+      // Another call may have opened the mailbox while the token came.
+      if (this.boxes.has(id)) return this.imap(id);
+    } else pass = this.password(id);
+    const client = this.createImap(rec.imap, rec.address, pass);
     // A replaced socket can finish closing after its successor connects.
     // Only the client still held for this mailbox may drop that connection.
     const disconnected = (): void => {
@@ -614,7 +694,7 @@ export class MailService {
     };
     client.on?.('error', disconnected);
     client.on?.('close', disconnected);
-    const box: OpenBox = { client };
+    const box: OpenBox = { client, ...(retireAt !== undefined ? { retireAt } : {}) };
     const requireCurrent = (): void => {
       if (this.boxes.get(id) !== box) throw new MailError('refused', 'The mailbox connection was closed. Try again.');
     };
@@ -686,7 +766,10 @@ export class MailService {
           return out;
         } finally { lock.release(); }
       } catch (e) {
-        const err = classifyMailError(e);
+        const err = this.classify(id, e);
+        // A signed in mailbox refused with a token that looked good: one more
+        // try with a new token before the mailbox is marked (CEO Section 2).
+        if (err.kind === 'auth' && attempt === 0 && !started && !(err instanceof GoogleAccountMailError) && this.forgetToken(id)) { if (client) this.drop(id, client); continue; }
         // Acquisition failures clean up their own pending socket in imap.
         // An older operation must not drop a replacement another caller owns.
         // An append the server may already have kept is not sent again: only
@@ -1251,7 +1334,12 @@ export class MailService {
     fn: (client: ImapLike, uid: number, address: string) => Promise<T>, timeoutMs = CALL_TIMEOUT_MS): Promise<T> {
     let rec: MailboxRecord;
     try { rec = this.record(mailboxId); } catch { throw new MailError('not-found', 'mailbox'); }
-    const client = this.createImap(rec.imap, rec.address, this.password(mailboxId));
+    let client: ImapLike;
+    try { client = this.createImap(rec.imap, rec.address, (await this.secret(rec, CALL_TIMEOUT_MS + timeoutMs)).secret); } catch (e) {
+      const err = classifyMailError(e, rec.auth);
+      this.note(mailboxId, err);
+      throw err;
+    }
     let stop = (): void => {};
     const stopped = new Promise<never>((_, reject) => { stop = () => reject(new MailError('refused', 'The email was closed before it opened.')); });
     const open = { client, stop };
@@ -1267,7 +1355,7 @@ export class MailService {
       })()]), timeoutMs, label);
     } catch (e) {
       if (e instanceof MailError && e.kind === 'not-found') throw e;
-      const err = classifyMailError(e);
+      const err = classifyMailError(e, rec.auth);
       this.note(mailboxId, err);
       throw err;
     } finally {
@@ -1495,7 +1583,12 @@ export class MailService {
     const msg = await this.compose(id, rec.address, input, messageId);
     const stop = beforeSmtp?.();
     if (stop) throw new MailError('refused', `Not sent. ${stop}`);
-    const smtp = this.createSmtp(rec.smtp, rec.address, this.password(id));
+    let smtp: SmtpLike;
+    try { smtp = this.createSmtp(rec.smtp, rec.address, (await this.secret(rec, sendTimeoutFor(input) + CALL_TIMEOUT_MS)).secret); } catch (e) {
+      const err = classifyMailError(e, rec.auth);
+      this.note(id, err);
+      throw new MailError(err.kind, `Not sent. ${err.message}`);
+    }
     const sendStarted = Date.now();
     try {
       // Saved before the server sees it, so a stop before its answer never
@@ -1504,7 +1597,9 @@ export class MailService {
       if (!this.saveJournal()) throw new MailError('unknown', 'The app could not record this send before sending it. Try again in a moment.');
       await withTimeout(smtp.sendMail(msg), sendTimeoutFor(input), 'Sending');
     } catch (e) {
-      const err = classifyMailError(e);
+      const err = classifyMailError(e, rec.auth);
+      // A refused token is not kept for the next send.
+      if (err.kind === 'auth') this.forgetToken(id);
       if (err.kind === 'timeout' || err.kind === 'network') {
         // The server may have accepted it before the line dropped: look in Sent.
         const found = await this.inSent(id, messageId).catch(() => false);
@@ -1563,13 +1658,17 @@ export class MailService {
    *  its reason, never hidden (the connector rule). */
   ownerSenders(): Array<{ id: string; address: string; canSend: boolean; reason?: string }> {
     return (this.deps.getConfig().mailboxes ?? []).map((m) => {
-      if (m.status === 'needs-attention') return { id: m.id, address: m.address, canSend: false, reason: m.statusReason || 'This mailbox needs attention in Settings.' };
+      const cfg = this.deps.getConfig();
+      const status = mailboxNeedsAttention(cfg, m);
+      if (status.needs) return { id: m.id, address: m.address, canSend: false, reason: status.reason || 'This mailbox needs attention in Settings.' };
+      // A signed in mailbox sends with its Google account's token, not a password.
+      if (m.auth === 'google') return { id: m.id, address: m.address, canSend: !!this.deps.getAccessToken, ...(this.deps.getAccessToken ? {} : { reason: 'This build cannot use a mailbox signed in with Google. Update the app from dontbemichael.com.' }) };
       if (!this.deps.getPassword(m.id)) return { id: m.id, address: m.address, canSend: false, reason: 'This mailbox has no saved password. Fix it in Settings.' };
       return { id: m.id, address: m.address, canSend: true };
     });
   }
 
-  async test(rec: Pick<MailboxRecord, 'address' | 'imap' | 'smtp'>, password: string): Promise<{ ok: true } | { ok: false; kind: MailErrorKind; reason: string }> {
+  async test(rec: Pick<MailboxRecord, 'address' | 'imap' | 'smtp'>, password: MailSecret): Promise<{ ok: true } | { ok: false; kind: MailErrorKind; reason: string }> {
     if (isMicrosoftAddress(rec.address)) {
       return { ok: false, kind: 'unsupported', reason: 'Outlook and Microsoft 365 mailboxes stopped accepting app passwords, so they cannot be connected yet.' };
     }
@@ -1580,12 +1679,13 @@ export class MailService {
     if (await this.domainUsesMicrosoft365(rec.address)) {
       return { ok: false, kind: 'unsupported', reason: 'Outlook and Microsoft 365 mailboxes stopped accepting app passwords, so they cannot be connected yet.' };
     }
+    const auth: MailboxRecord['auth'] = typeof password === 'string' ? 'password' : 'google';
     const client = this.createImap(rec.imap, rec.address, password);
     try {
       await withTimeout(client.connect(), CALL_TIMEOUT_MS, 'Connecting to the mailbox');
       await client.logout().catch(() => undefined);
     } catch (e) {
-      const err = classifyMailError(e);
+      const err = classifyMailError(e, auth);
       client.close?.();
       return { ok: false, kind: err.kind, reason: err.message };
     }
@@ -1593,7 +1693,7 @@ export class MailService {
     try {
       if (smtp.verify) await withTimeout(smtp.verify(), CALL_TIMEOUT_MS, 'Checking outgoing mail');
     } catch (e) {
-      const err = classifyMailError(e);
+      const err = classifyMailError(e, auth);
       return { ok: false, kind: err.kind, reason: `Incoming mail works, but sending does not. ${err.message}` };
     } finally { smtp.close?.(); }
     return { ok: true };
@@ -1850,14 +1950,16 @@ async function runMailRequest(
     const own = agentMailboxes(cfg, agentId);
     // Standing approvals apply only under Send on approval, so they are listed only then.
     const standingFor = (mid: string, mode: SendingMode) => (mode !== 'approval' ? [] : (deps.proposals?.standing(agentId) ?? []).filter((r) => r.mailbox === mid).map((r) => ({ standing: r.id, kind: r.kind })));
+    // The owner's own view: a signed in mailbox follows its Google account.
+    const statusOf = (r: MailboxRecord | undefined) => (r && mailboxNeedsAttention(cfg, r).needs ? 'needs-attention' : r?.status);
     const entries: Array<Record<string, unknown>> = own.map((mid) => {
       const r = recs.find((m) => m.id === mid);
-      return { mailbox: mid, address: r?.address, status: r?.status, ...(r?.keepInInbox ? { keeps_mail_in_inbox: true } : {}) };
+      return { mailbox: mid, address: r?.address, status: statusOf(r), ...(r?.keepInInbox ? { keeps_mail_in_inbox: true } : {}) };
     });
     if (grant) {
       const r = recs.find((m) => m.id === grant.mailbox);
       entries.push({
-        mailbox: grant.mailbox, address: r?.address, status: r?.status,
+        mailbox: grant.mailbox, address: r?.address, status: statusOf(r),
         access: 'send only',
         read_by: mailboxHolder(cfg.agentCapabilities, grant.mailbox, agentId) ?? null,
         ...(grantPaused(cfg, grant.mailbox, deps.present) ? { paused: `Nobody reads ${r?.address ?? grant.mailbox} right now, so nothing goes out from it; tell Michael.` } : {}),
@@ -2393,6 +2495,84 @@ export async function saveMailbox(svc: MailService, admin: MailAdminDeps, preset
   const record: MailboxRecord = { id, address, provider: input.provider, imap, smtp, status: 'connected', ...(prior?.keepInInbox ? { keepInInbox: true } : {}), ...(prior?.keptMailBefore ? { keptMailBefore: true } : {}), createdAt: prior?.createdAt ?? now, updatedAt: now };
   admin.saveConfig({ mailboxes: prior ? existing.map((m) => (m.id === id ? record : m)) : [...existing, record] });
   svc.close(id); // a fixed password must not reuse the old connection
+  return { ok: true, record };
+}
+
+/** What a finished Google sign in gave, for a Gmail mailbox. */
+export interface GmailSignInResult {
+  email: string;
+  refreshToken: string;
+  accessToken: string;
+  expiresIn: number;
+  scope?: string;
+}
+
+/** Words when Google's consent screen came back without Gmail ticked. */
+export const GMAIL_NOT_GIVEN = 'Google did not give access to your email. Sign in again and tick the box for your email.';
+
+/**
+ * A Gmail mailbox through Sign in with Google (docs/designs/gmail-signin.md,
+ * eng A2). In this order, so nothing is kept for a sign in that can't read
+ * mail: Gmail was granted, the account is the mailbox's address, IMAP and
+ * SMTP log in with the new token; only then the Google account is saved (its
+ * refresh token, with Gmail on), then the mailbox, linked to it. Fixing or
+ * switching a mailbox keeps its id; a switched mailbox's app password is
+ * deleted only after everything else saved.
+ */
+export async function saveGmailSignIn(
+  svc: MailService,
+  admin: MailAdminDeps,
+  google: {
+    /** saveGoogleSignIn: stores the account's sign in, Gmail flag included. */
+    saveAccount(email: string, refreshToken: string, scope: string | undefined): { ok: true; account: { id: string; email: string } } | { ok: false; reason: string };
+    /** Keeps the fresh access token for the account's first mail login. */
+    prime?(accountId: string, token: string, expiresIn: number): void;
+  },
+  presets: Record<string, { imap: MailServer; smtp: MailServer }>,
+  input: { id?: string; provider: MailboxRecord['provider']; address: string },
+  got: GmailSignInResult
+): Promise<{ ok: true; record: MailboxRecord } | { ok: false; kind: MailErrorKind | 'invalid'; reason: string }> {
+  const address = (input.address ?? '').trim();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address)) return { ok: false, kind: 'invalid', reason: 'That does not look like an email address.' };
+  if (!hasMailScope(got.scope)) return { ok: false, kind: 'auth', reason: GMAIL_NOT_GIVEN };
+  if (got.email.trim().toLowerCase() !== address.toLowerCase()) {
+    return { ok: false, kind: 'invalid', reason: `You signed in as ${got.email}. Sign in with ${address}, or change the address.` };
+  }
+  const provider = input.provider === 'google-workspace' ? 'google-workspace' : 'gmail';
+  const preset = presets[provider];
+  if (!preset?.imap?.host || !preset?.smtp?.host) return { ok: false, kind: 'invalid', reason: 'Gmail is not set up in this build.' };
+  const existing = admin.getConfig().mailboxes ?? [];
+  const fixing = input.id ? existing.find((m) => m.id === input.id) : undefined;
+  if (input.id && !fixing) return { ok: false, kind: 'invalid', reason: 'That mailbox was removed. Add it again.' };
+  if (fixing && fixing.address.toLowerCase() !== address.toLowerCase()) return { ok: false, kind: 'invalid', reason: `This mailbox is ${fixing.address}. Sign in with that address.` };
+  if (existing.some((m) => m.address.toLowerCase() === address.toLowerCase() && m.id !== fixing?.id)) {
+    return { ok: false, kind: 'invalid', reason: `${address} is already connected.` };
+  }
+  if (admin.canStoreSecrets && !admin.canStoreSecrets()) return { ok: false, kind: 'unsupported', reason: cannotStoreReason() };
+  const tested = await svc.test({ address, imap: preset.imap, smtp: preset.smtp }, { accessToken: got.accessToken });
+  if (!tested.ok) return { ok: false, kind: tested.kind, reason: tested.reason };
+
+  const saved = google.saveAccount(got.email, got.refreshToken, got.scope);
+  if (!saved.ok) return { ok: false, kind: 'unknown', reason: saved.reason };
+  try { google.prime?.(saved.account.id, got.accessToken, got.expiresIn); } catch { /* a refresh will do */ }
+
+  // Read again: the account save wrote config.
+  const now = Date.now();
+  const list = admin.getConfig().mailboxes ?? [];
+  const prior = fixing ? list.find((m) => m.id === fixing.id) : undefined;
+  const id = prior ? prior.id : mailboxIdFor(address, list.map((m) => m.id));
+  const record: MailboxRecord = {
+    id, address, provider, imap: preset.imap, smtp: preset.smtp, auth: 'google', googleAccountId: saved.account.id, status: 'connected',
+    ...(prior?.keepInInbox ? { keepInInbox: true } : {}), ...(prior?.keptMailBefore ? { keptMailBefore: true } : {}),
+    createdAt: prior?.createdAt ?? now, updatedAt: now
+  };
+  admin.saveConfig({ mailboxes: prior ? list.map((m) => (m.id === id ? record : m)) : [...list, record] });
+  // Switched from an app password (design D-DR4): the old password goes now
+  // that the sign in works. A failure leaves a stray secret, never a broken mailbox.
+  if (prior && prior.auth !== 'google' && admin.deleteSecret(secretRefForMailbox(id)) === false) {
+    console.error('[mail] switched to Google sign in, but the old app password could not be deleted:', id);
+  }
+  svc.close(id); // the old login must not be reused
   return { ok: true, record };
 }
 

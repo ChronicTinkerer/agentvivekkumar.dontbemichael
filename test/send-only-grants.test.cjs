@@ -666,7 +666,8 @@ test('screens: Add a mailbox greys what it can\'t do, the owner side and Setting
   assert.match(tab, /t\('capabilities\.alsoSendsFromHere'/);
   assert.match(read('src/renderer/src/components/MailboxesSettings.tsx'), /t\('capabilities\.alsoSendsFromHere', \{ names: list\(senders\) \}\)/);
   const card = read('src/renderer/src/components/MailProposalCards.tsx');
-  assert.match(card, /\{p\.forward && <div>\{t\('askMe\.mailForwards'\)\}<\/div>\}/);
+  // Since 2026-12-18 a forward also links the email it sends (email-chip test).
+  assert.match(card, /\{p\.forward && \(forwarding \?[\s\S]*?: <div>\{t\('askMe\.mailForwards'\)\}<\/div>\)\}/);
   assert.match(card, /t\('askMe\.mailAttaches', \{ count: p\.attachFrom!\.length \}\)/);
   assert.match(read('src/main/index.ts'), /const line = `sends only from \$\{address\}: \$\{sendingWords\(grant\.sending\)\}`;/, 'the focus check knows the grant');
   for (const loc of ['en']) {
@@ -1025,4 +1026,18 @@ test('a grant whose mailbox reader left the team counts as paused: moving it to 
   assert.equal(approvals.handBackCanSend(canSendNow), 0, 'launch keeps it too');
   pamHere = true;
   assert.equal(approvals.handBackCanSend(canSendNow), 1, 'handed back once she is back');
+});
+
+test('list_mailboxes shows a signed in mailbox as needing attention when its Google account does', async (t) => {
+  // Value: protects=agents and Michael see the same state as the owner for a mailbox signed in with Google (ship review); fails_when=list_mailboxes reports the record's own status while the account was removed, refused or lost Gmail; why_new=list read only the record; seam=none
+  const cfg = office('send');
+  cfg.mailboxes = cfg.mailboxes.map((m) => (m.id === 'ceo' || m.id === 'sales' ? { ...m, auth: 'google', googleAccountId: 'g1', status: 'connected' } : m));
+  cfg.google = [{ id: 'g1', email: 'ceo@x.com', services: [], mail: false, status: 'connected' }];
+  const { call } = setup(t, cfg);
+  const r = await call('dwight', 'list_mailboxes', {});
+  assert.equal(r.status, 200);
+  for (const m of r.body.mailboxes) assert.equal(m.status, 'needs-attention', m.mailbox);
+  cfg.google[0].mail = true;
+  const ok = await call('dwight', 'list_mailboxes', {});
+  for (const m of ok.body.mailboxes) assert.equal(m.status, 'connected', m.mailbox);
 });

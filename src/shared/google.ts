@@ -31,6 +31,23 @@ export const GOOGLE_SCOPES: Record<GoogleService, string> = {
 /** Asked with every sign-in, to learn which account signed in. */
 export const GOOGLE_IDENTITY_SCOPES = ['openid', 'email'] as const;
 
+/** Gmail through Sign in with Google (docs/designs/gmail-signin.md): the one
+ *  restricted scope, read and sent over IMAP and SMTP (GS-3). It is not a
+ *  GoogleService: no member is given Gmail here; mail grants stay per mailbox
+ *  (GS-5, GS-R1), so googleAccess never reaches mail. */
+export const GMAIL_SCOPE = 'https://mail.google.com/';
+
+/** Whether a granted scope string carries Gmail. */
+export function hasMailScope(scope: string | undefined): boolean {
+  return (scope ?? '').split(/\s+/).includes(GMAIL_SCOPE);
+}
+
+/** The scopes for a Gmail mailbox's sign in: identity and Gmail. Calendar and
+ *  Drive the account already allowed are kept by Google (include_granted_scopes). */
+export function gmailScopes(): string[] {
+  return [...GOOGLE_IDENTITY_SCOPES, GMAIL_SCOPE];
+}
+
 /** A signed in Google account. Metadata only: the refresh token lives in the
  *  secret store under `google:<id>`. */
 export interface GoogleAccount {
@@ -39,6 +56,9 @@ export interface GoogleAccount {
   email: string;
   /** The services Google granted (the owner may untick one on Google's screen). */
   services: GoogleService[];
+  /** Google granted Gmail on this sign in (docs/designs/gmail-signin.md, GS-5).
+   *  Kept apart from `services`: only a mailbox uses it, never a member grant. */
+  mail?: boolean;
   /** Which build key made this sign-in, so another build asks to sign in again
    *  instead of failing with Google's raw error. Never the key itself. */
   keyFingerprint: string;

@@ -246,7 +246,8 @@ test('an unreadable answer says which check failed, and the report carries it (i
   const logs = [];
   stub({ ok: true, text: okReply({ instructions: 'You answer customers.' }) });
   assert.deepEqual(await W.reviseWorkStyle({ ctx, current: { instructions: 'x', handles: '' }, changes: ['c'] }, { ...deps, log: (e) => logs.push(e) }), { kind: 'error', reason: 'unreadable' });
-  assert.deepEqual(logs, [{ kind: 'work-style-revise-failed', reason: 'unreadable: opening' }]);
+  // With how the reply was laid out, in fixed words (2026-12-17).
+  assert.deepEqual(logs, [{ kind: 'work-style-revise-failed', reason: 'unreadable: opening', context: { reply: 'json' } }]);
   const R = loadTs('src/shared/failureReport.ts');
   assert.deepEqual(R.classifyLogEvent(logs[0]), { kind: 'hidden-call-failed', detail: 'work-style-revise-failed:answer-wrong-opening' });
   // Each missing part is its own report (#792), and the old code still reads.

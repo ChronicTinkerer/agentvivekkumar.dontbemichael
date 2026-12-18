@@ -173,7 +173,7 @@ test('Claude turning ready restarts only the members that could not start, and a
   const ready = read('src/renderer/src/components/GetMichaelReady.tsx');
   assert.match(ready, /if \(e\.id === ENGINE_SIGNIN_PTY\) \{\s*setBrowser\(false\);\s*const stuck = s\.signedIn === false \|\| \(switching && s\.method === 'apiKey'\);\s*setSignInStuck\(stuck\);/, 'a finished sign in never leaves the step waiting on the browser');
   const pty = read('src/main/pty.ts');
-  assert.match(pty, /const resolved = typeof opts\.shellScript === 'string' \? opts\.command : this\.resolveCommand\(opts\.command\)\.path;/, 'a script spawn never looks its command up');
+  assert.match(pty, /const lookup = typeof opts\.shellScript === 'string' \? null : this\.resolveCommand\(opts\.command\);\s*const resolved = lookup \? lookup\.path : opts\.command;/, 'a script spawn never looks its command up');
 });
 
 test('the sign in reader: one read at a time, never joins a read from before a sign in ended, keeps the last known state', async () => {
