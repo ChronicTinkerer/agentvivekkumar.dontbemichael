@@ -7041,7 +7041,7 @@ hookServer.onStuckChange = (agentId) => closingTime.refresh(agentId);
 // fault (auto mode should never stop on a prompt): one report per episode,
 // fixed fields only, never what the member was doing (eng review 2026-12-16, D3).
 hookServer.onStuckReport = (agentId, facts) =>
-  failures.reportFailure('agent-stuck', undefined, { agentId, detail: `${facts.tool}:${facts.restarted ? 'restarted' : 'no-window'}` });
+  failures.reportFailure('agent-stuck', undefined, { agentId, detail: `${facts.tool}:${facts.restarted ? 'restarted' : 'no-window'}`, context: { asked: facts.asked } });
 hive.setRoutedObserver((msg, targets) => closingTime.onRouted(msg, targets));
 // A dev build quits instead of reopening, so the dialog must not say "Reopening".
 ipcMain.handle('app:startClosingTime', (_evt, opts?: { relaunch?: boolean }) =>

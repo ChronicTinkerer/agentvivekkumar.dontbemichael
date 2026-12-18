@@ -19,6 +19,7 @@ Don't Be Michael keeps its own version line, starting at 0.0.1.
 - **The Today card shows only meetings and bookings.** Out of office and focus time are time blocks, not meetings, so they no longer appear on the card, in the next event chip or on the closing time bar.
 
 ### Fixed
+- **A report of a stuck team member names what stopped them.** When a team member is still stopped on a permission prompt after the app restarts them, the automatic report now says which of Claude Code's tools the prompt asked for, from a fixed list, so the cause can be found (issue 849). It never carries the prompt's own text.
 - **Close office works while the office is on a break.** When your Claude plan reached its limit, Close office waited for Michael to confirm, which he could not do until the limit reset, so the office never closed. It now closes straight away, since nobody held by the break is working. Thanks to the owner who reported it (issue 847).
 - **Job update cards work as the office starts.** A card that opened while the office was starting could say Claude gave no answer, because its team member was not back on the floor yet. It now waits for them.
 - **Job updates read Claude's whole answer.** When Claude wrote a sentence before its answer, the job update card took that sentence as the answer and said a part was missing. The card now waits for the answer itself, and a failed one is reported with how the reply was laid out.

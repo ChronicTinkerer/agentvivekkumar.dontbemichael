@@ -132,7 +132,7 @@ test('a member still stuck after the restart is reported once, with fixed fields
   // Value: protects=D3, the app's fault reaches the people who fix it and nothing private leaves; fails_when=no report, one per prompt or per retry, Michael reported, or a detail the schema refuses; why_new=eng review 2026-12-16; seam=HookServer.onStuckReport
   const o = await office(t);
   await stuckPam(o);
-  assert.deepEqual(o.reports, [{ id: 'pam', tool: 'bash', restarted: true }]);
+  assert.deepEqual(o.reports, [{ id: 'pam', tool: 'bash', restarted: true, asked: 'Bash' }]);
   o.tick(60 * 60_000);
   await o.server.handle(prompt);
   o.server.restartRequested('pam');
@@ -145,14 +145,14 @@ test('a member still stuck after the restart is reported once, with fixed fields
   const n = await office(t);
   n.noWindow();
   await n.server.handle(prompt);
-  assert.deepEqual(n.reports, [{ id: 'pam', tool: 'bash', restarted: false }]);
+  assert.deepEqual(n.reports, [{ id: 'pam', tool: 'bash', restarted: false, asked: 'Bash' }]);
 
   const good = { kind: 'agent-stuck', detail: 'bash:restarted', errorName: 'Error', frames: [], fingerprint: '0123456789ab', appVersion: '0.6.4', os: 'darwin', osVersion: '15.1.0', arch: 'arm64', engine: 'claude', engineVersion: '2.1.309', count: 1 };
   assert.equal(S.validateReport(good), null);
   assert.equal(S.validateReport({ ...good, detail: 'question:no-window' }), null);
   assert.equal(S.validateReport({ ...good, detail: 'Claude needs your permission:restarted' }), 'detail');
   assert.equal(S.KIND_CLASS['agent-stuck'], 'repo');
-  assert.match(read('src/main/index.ts'), /hookServer\.onStuckReport = \(agentId, facts\) =>\n  failures\.reportFailure\('agent-stuck', undefined, \{ agentId, detail: `\$\{facts\.tool\}:\$\{facts\.restarted \? 'restarted' : 'no-window'\}` \}\);/);
+  assert.match(read('src/main/index.ts'), /hookServer\.onStuckReport = \(agentId, facts\) =>\n  failures\.reportFailure\('agent-stuck', undefined, \{ agentId, detail: `\$\{facts\.tool\}:\$\{facts\.restarted \? 'restarted' : 'no-window'\}`, context: \{ asked: facts\.asked \} \}\);/);
 });
 
 test('the hive hands Michael\'s restart request to the app, answers him, and refuses anyone else', async (t) => {
@@ -206,7 +206,7 @@ test('the failure report follows Michael\'s note: never for Michael, not before 
   assert.deepEqual(f.reports, [], 'nothing reported while Michael has not heard');
   await f.server.handle(prompt);
   assert.equal(f.stuckAsks().length, 1);
-  assert.deepEqual(f.reports, [{ id: 'pam', tool: 'bash', restarted: false }]);
+  assert.deepEqual(f.reports, [{ id: 'pam', tool: 'bash', restarted: false, asked: 'Bash' }]);
   f.tick(10 * 60_000);
   await f.server.handle(prompt);
   assert.equal(f.reports.length, 1);
@@ -327,4 +327,30 @@ test('a timed out restart whose note could not go is tried again, approval promp
   assert.equal(report('bash:restarted'), null);
   assert.equal(report('other:no-window'), null);
   for (const bad of ['bash:restarted:extra', 'bash', 'rm:restarted', 'bash:timed-out', '']) assert.equal(report(bad), 'detail', bad);
+});
+
+test('a stuck report names the tool the prompt asked for, as a fixed word only (issue 849)', async (t) => {
+  // Value: protects=the next stuck report says which tool stopped the member, never the prompt text; fails_when=a known tool reports as other, an unknown name or a path leaks into the report, or a prompt with no tool is not told apart; why_new=issue 849 (Research stuck on Windows, report said only other); seam=promptToolName and askedTool, the schema, and HookServer's report
+  const { promptToolName } = loadTs('src/shared/stuckCause.ts');
+  const { askedTool, validateReport } = loadTs('src/shared/failureReport.ts');
+  assert.equal(promptToolName('Claude needs your permission to use Skill'), 'Skill');
+  assert.equal(promptToolName('Claude needs your permission to use Bash.'), 'Bash');
+  assert.equal(promptToolName('Claude is waiting for your input'), null);
+  assert.equal(askedTool('Skill'), 'Skill', 'a newer Claude Code tool is named');
+  assert.equal(askedTool('PowerShell'), 'PowerShell');
+  assert.equal(askedTool('mcp__github__create_issue'), 'mcp', 'a connector tool is never named');
+  assert.equal(askedTool('C:/Users/someone/secret'), 'other', 'anything else is other');
+  assert.equal(askedTool('constructor'), 'other');
+  assert.equal(askedTool(null), 'none', 'a prompt that names no tool');
+  const good = { kind: 'agent-stuck', detail: 'other:restarted', errorName: 'Error', frames: [], fingerprint: '0123456789ab', appVersion: '0.6.5', os: 'win32', osVersion: '10.0.26300', arch: 'x64', engine: 'claude', engineVersion: '2.1.351', count: 1 };
+  for (const asked of ['Skill', 'mcp', 'other', 'none']) assert.equal(validateReport({ ...good, context: { asked } }), null, asked);
+  assert.notEqual(validateReport({ ...good, context: { asked: 'SecretTool' } }), null, 'an unlisted name is refused');
+  // Through the hook: a member stuck on a newer tool is reported by its name.
+  const o = await office(t);
+  const skill = { ...prompt, message: 'Claude needs your permission to use Skill' };
+  await o.server.handle(skill);
+  await o.server.handle({ agent_id: 'pam', session_id: 's2', hook_event_name: 'SessionStart', source: 'resume' });
+  o.tick(2 * 60_000);
+  await o.server.handle(skill);
+  assert.deepEqual(o.reports, [{ id: 'pam', tool: 'other', restarted: true, asked: 'Skill' }]);
 });

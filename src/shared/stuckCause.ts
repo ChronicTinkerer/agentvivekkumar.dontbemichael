@@ -38,10 +38,16 @@ export function stuckCause(p: { notification_type?: string; notificationType?: s
   return { tool, words: WORDS[tool] };
 }
 
-function toolOf(message: string): StuckTool {
+/** The tool a permission prompt names, as Claude Code wrote it, or null.
+ *  Stays in the app: the report carries only a fixed word made from it. */
+export function promptToolName(message: string): string | null {
   const m = /(?:permission|approval) to use ([A-Za-z0-9_:.-]+)/i.exec(message);
-  if (!m) return 'other';
-  const name = m[1].replace(/[.:]+$/, '');
+  return m ? m[1].replace(/[.:]+$/, '') : null;
+}
+
+function toolOf(message: string): StuckTool {
+  const name = promptToolName(message);
+  if (!name) return 'other';
   if (/^mcp__/i.test(name)) return 'mcp';
   // The name comes from the hook's message: "constructor" must not find Object.
   return ownValue(TOOL_OF, name.toLowerCase()) ?? 'other';

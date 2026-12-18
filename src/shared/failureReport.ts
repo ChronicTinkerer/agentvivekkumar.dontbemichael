@@ -400,8 +400,17 @@ export function agoBucket(ms: number | null | undefined): (typeof AGO)[number] {
  *  which can be the owner's) is only `mcp` or `other`. */
 export const BUILTIN_TOOLS = [
   'Bash', 'Read', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Glob', 'Grep', 'LS', 'WebFetch',
-  'WebSearch', 'Task', 'TodoWrite', 'AskUserQuestion', 'ExitPlanMode', 'BashOutput', 'KillShell'
+  'WebSearch', 'Task', 'TodoWrite', 'AskUserQuestion', 'ExitPlanMode', 'BashOutput', 'KillShell',
+  // Claude Code's newer tools (issue 849: a stuck report said only "other").
+  'PowerShell', 'Agent', 'Skill', 'SlashCommand', 'ToolSearch', 'Monitor', 'NotebookRead', 'LSP',
+  'EnterPlanMode', 'EnterWorktree', 'ExitWorktree', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet',
+  'TaskStop', 'TaskOutput', 'CronCreate', 'CronDelete', 'CronList', 'ListMcpResourcesTool', 'ReadMcpResourceTool'
 ] as const;
+
+/** The tool a stuck member's prompt named, as a fixed word (issue 849). */
+export function askedTool(name: string | null | undefined): string {
+  return name ? toolClass(name) : 'none';
+}
 
 export function toolClass(name: unknown): string {
   if (typeof name !== 'string' || !name) return 'other';
@@ -491,6 +500,9 @@ const CONTEXT: Partial<Record<FailureKind, Readonly<Record<string, (v: string) =
   // Which check a file in Research's inbox failed (issue 807): it could not
   // be read, was not JSON, or was not one the app delivered.
   'research-inbox': { why: oneOf('unreadable', 'not-json', 'not-stamped') },
+  // The tool a stuck member's prompt asked for, by Claude Code's own name from
+  // a fixed list, mcp, other, or none when the prompt named no tool (issue 849).
+  'agent-stuck': { asked: oneOf(...BUILTIN_TOOLS, 'mcp', 'other', 'none') },
   // A trust check that failed: a message to Research (in) or Research's own
   // (out), and how much text it read (issue 808).
   'trust-check-failed': { way: oneOf('in', 'out'), size: oneOf(...TEXT_SIZE), launch: oneOf(...EXIT_LAUNCH), missing: oneOf(...EXIT_MISSING) },
