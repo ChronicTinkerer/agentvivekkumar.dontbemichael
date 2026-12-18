@@ -352,3 +352,81 @@ test('sign in: Cancel in the app closes the browser wait', async () => {
   const redirect = new URL(new URL(opened).searchParams.get('redirect_uri'));
   await assert.rejects(new Promise((resolve, reject) => http.get(redirect, resolve).on('error', reject)));
 });
+
+test('a send from a signed in mailbox logs in to SMTP with a token that outlasts it; a refused token is forgotten and nothing is sent', async () => {
+  // Value: protects=members can send from a Gmail signed in with Google, and a stale token is not kept for the next send; fails_when=the send path logs in with the stored password (none for these mailboxes), asks for a token that may end mid send, or keeps a refused token; why_new=the tests above log in through test() and search() only, never send(); seam=MailService deps (fake SMTP and token source)
+  const o = office({ mailboxes: [gmailBox('sales', 'sales@example.com', 'g1')], google: [acct('g1', 'sales@example.com')] });
+  const asked = [];
+  const forgot = [];
+  const marks = [];
+  const servers = fakeServers();
+  const deps = {
+    markStatus: (id, s, r) => marks.push([id, s, r]),
+    getAccessToken: async (id, minValid) => { asked.push([id, minValid]); return { token: `at-${asked.length}`, expiresAt: Date.now() + 3600_000 }; },
+    forgetAccessToken: (id) => forgot.push(id)
+  };
+  const svc = service(o, servers, deps);
+  const out = await svc.send('ana', 'sales', { to: 'client@example.com', subject: 'Hello', body: 'Hi there.' });
+  assert.equal(out.sent, true);
+  assert.deepEqual(servers.logins.map((l) => [l.kind, l.user, l.pass]), [['smtp', 'sales@example.com', { accessToken: 'at-1' }]]);
+  assert.equal(servers.sends.length, 1);
+  assert.equal(asked[0][0], 'sales');
+  assert.ok(asked[0][1] > mail.sendTimeoutFor({}), 'the token must outlast the send and its slowest wait');
+  assert.deepEqual(forgot, []);
+
+  // Google refuses the token at SMTP: it is forgotten, the send says Not sent with Google's words.
+  const refused = fakeServers();
+  const refusing = service(o, { ...refused, createSmtp: (s, u, p) => ({ ...refused.createSmtp(s, u, p), async sendMail() { throw Object.assign(new Error('535-5.7.8 Username and Password not accepted'), { code: 'EAUTH' }); } }) }, deps);
+  await assert.rejects(refusing.send('ana', 'sales', { to: 'client@example.com', subject: 'Second', body: 'Again.' }),
+    (e) => e.kind === 'auth' && e.message === `Not sent. ${mail.GOOGLE_MAIL_REFUSED}`);
+  assert.deepEqual(forgot, ['sales']);
+
+  // The Google account itself is refused before any login: Not sent, and the mailbox is not marked a second time.
+  marks.length = 0;
+  const gone = service(o, fakeServers(), { ...deps, getAccessToken: async () => { throw new mail.GoogleAccountMailError('auth', mail.GOOGLE_MAIL_REFUSED); } });
+  await assert.rejects(gone.send('ana', 'sales', { to: 'client@example.com', subject: 'Third', body: 'Once more.' }),
+    (e) => e.kind === 'auth' && e.message === `Not sent. ${mail.GOOGLE_MAIL_REFUSED}`);
+  assert.deepEqual(marks.filter((m) => m[1] === 'needs-attention'), [], 'the Google row carries it, not a second mailbox card');
+  for (const s of [svc, refusing, gone]) s.closeAll();
+});
+
+test('Gmail sign in ships off until Google approves the scope, and main and Settings follow the one flag', () => {
+  // Value: protects=GS-6 (a release never offers the Gmail scope before Google verifies it; owner, 2026-12-17); fails_when=release CI turns GMAIL_SIGNIN on, the build reads any value but "on" as on, main offers or runs the Gmail sign in with the flag off, or Settings shows it without asking main; why_new=no test read the flag at all; seam=source pins (build config, CI env and main IPC have no harness); no_claim=Google's verification state
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  assert.match(read('.github/workflows/release.yml'), /\n\s+GMAIL_SIGNIN: 'off'\n/, 'release builds ship it off');
+  assert.match(read('electron.vite.config.ts'), /__GMAIL_SIGNIN__: JSON\.stringify\(\(process\.env\.GMAIL_SIGNIN \?\? googleEnv\.GMAIL_SIGNIN \?\? ''\) === 'on'\)/, 'only "on" turns it on');
+  const main = read('src/main/index.ts');
+  assert.match(main, /const GMAIL_SIGNIN = SHOW_GOOGLE && __GMAIL_SIGNIN__ && !!googleClient;/);
+  assert.match(main, /ipcMain\.handle\('mail:googleSignIn', async \(evt, input: unknown\) => \{\n\s+if \(!GMAIL_SIGNIN \|\| !fromAppPage\(evt\) \|\| !googleClient\) return \{ ok: false, kind: 'unsupported'/, 'refused while off, before any browser opens');
+  assert.match(main, /return \{ available: SHOW_GOOGLE && !!googleClient, gmail: GMAIL_SIGNIN, accounts:/, 'the window learns the flag from main');
+  assert.match(main, /const keepsMail = GMAIL_SIGNIN && !!acct\?\.mail && /, 'a Calendar or Drive sign in asks for Gmail only while on');
+  const settings = read('src/renderer/src/components/MailboxesSettings.tsx');
+  assert.match(settings, /setGmailSignIn\(r\.gmail === true\)/);
+  assert.match(settings, /gmailSignIn=\{gmailSignIn\}/);
+  assert.match(read('src/renderer/src/components/AddMailboxDialog.tsx'), /const signInWithGoogle = gmailSignIn && isGoogleProvider\(provider\) && method === 'google';/);
+});
+
+test('signing in again for Calendar or Drive keeps a linked mailbox\'s Gmail, and a refused account token is the account\'s problem', () => {
+  // Value: protects=a Google account that also reads a mailbox does not lose Gmail when the owner signs in again for another service (saveGoogleSignIn drops mail when the scope is missing), and a refused or unreachable account token never marks the mailbox a second time; fails_when=the sign in asks only for the services, or mailboxAccessToken throws a plain MailError for invalid_grant or a network failure; why_new=both live only in index.ts, which no test ran; seam=source pins (main IPC has no harness); no_claim=Google's consent screen
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const main = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
+  assert.match(main, /const keepsMail = GMAIL_SIGNIN && !!acct\?\.mail && \(cfg\.mailboxes \?\? \[\]\)\.some\(\(m\) => m\.auth === 'google' && m\.googleAccountId === acct\.id\);/);
+  assert.match(main, /runBrowserSignIn\(keepsMail \? \[\.\.\.scopes, GMAIL_SCOPE\] : scopes, loginHint\)/);
+  // The mirror: signing a mailbox in again asks for the account's Calendar and Drive too.
+  assert.match(main, /const held = \(readConfig\(\)\.google \?\? \[\]\)\.find\(\(a\) => a\.email\.toLowerCase\(\) === address\.toLowerCase\(\)\)\?\.services \?\? \[\];/);
+  assert.match(main, /runBrowserSignIn\(held\.length \? \[\.\.\.scopesFor\(held\), GMAIL_SCOPE\] : gmailScopes\(\), address\)/);
+  // Proved here: without the scope the account loses its Gmail flag, so the mailbox would need attention.
+  const o = office({ mailboxes: [gmailBox('sales', 'sales@example.com', 'g1')], google: [acct('g1', 'sales@example.com')] });
+  google.saveGoogleSignIn(o.googleDeps, 'sales@example.com', 'rt2', `openid email ${shared.GOOGLE_SCOPES.calendar}`, 'fp');
+  assert.equal(boxes.mailboxNeedsAttention(o.cfg(), o.cfg().mailboxes[0]).reason, boxes.GMAIL_ACCESS_OFF);
+  const fn = main.slice(main.indexOf('async function mailboxAccessToken('), main.indexOf('function googleSignedInAgain('));
+  assert.match(fn, /if \(status\.needs\) throw new GoogleAccountMailError\('auth'/);
+  assert.match(fn, /if \(e\.kind === 'invalid_grant' \|\| e\.kind === 'invalid_client'\) throw new GoogleAccountMailError\('auth'/);
+  assert.match(fn, /throw new GoogleAccountMailError\('network'/);
+  assert.doesNotMatch(fn, /throw new MailError\('(?:auth|network)', (?!GOOGLE_MAIL_REFUSED\);)/, 'only the missing link throws a plain MailError');
+  // A new sign in reopens every linked mailbox with the new grant.
+  assert.match(main, /function googleSignedInAgain\(accountId: string\): void \{[\s\S]{0,300}mailService\.close\(m\.id\);\s*if \(m\.status === 'needs-attention'\) markMailboxStatus\(m\.id, 'connected'\);/);
+});
