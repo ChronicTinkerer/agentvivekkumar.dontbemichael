@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format is based on
 
 Don't Be Michael keeps its own version line, starting at 0.0.1.
 
-## [Unreleased]
+## [0.6.6] (2026-12-18)
 
 ### Added
 - **An email from a person gets a reply, even when it isn't a question.** When praise, a complaint or an offer comes in and nobody has answered it, Michael asks one team member to reply: Customer Support for a customer, Sales for a lead or partner, or whoever read the email when nobody else covers that person. The reply covers everything in the email: thanks for praise, the next step for a complaint. It goes out in the email's own thread, as that member's Sending setting allows. A team member set to Can send now sends these thank yous and acknowledgments on their own. A reply to an offer always waits for you: the offer comes to Ask me as a decision, with the reply beside it.
@@ -21,11 +21,11 @@ Don't Be Michael keeps its own version line, starting at 0.0.1.
 ### Fixed
 - **A forward shows the email it sends.** The card for a proposed forward now names the forwarded email as a link that opens it, and says the full email goes with it, instead of only "Forwards an email."
 - **A report of a stuck team member names what stopped them.** When a team member is still stopped on a permission prompt after the app restarts them, the automatic report now says which of Claude Code's tools the prompt asked for, from a fixed list, so the cause can be found (issue 849). It never carries the prompt's own text.
-- **Close office works while the office is on a break.** When your Claude plan reached its limit, Close office waited for Michael to confirm, which he could not do until the limit reset, so the office never closed. It now closes straight away, since nobody held by the break is working. Thanks to the owner who reported it (issue 847).
+- **Close office works while the office is on a break.** When your Claude plan reached its limit, Close office waited for Michael to confirm, which he could not do until the limit reset, so the office never closed. It now closes straight away when nobody is still working. A team member on another engine who keeps working through the break is waited for as before, and you can close anyway. Thanks to the owner who reported it (issue 847).
 - **Job update cards work as the office starts.** A card that opened while the office was starting could say Claude gave no answer, because its team member was not back on the floor yet. It now waits for them.
 - **Job updates read Claude's whole answer.** When Claude wrote a sentence before its answer, the job update card took that sentence as the answer and said a part was missing. The card now waits for the answer itself, and a failed one is reported with how the reply was laid out.
 - **A closed console no longer floods failure reports.** On Linux, when the launcher or terminal that started the app went away, every line the app wrote to its console failed and was reported as a crash. Those writes are now dropped quietly.
-- **Email pictures and hire links also refuse Teredo addresses** (2001::/32), which can carry an address on your own network. Thanks to Qedix by Qohere (@qedix, https://qedix.qohere.ai), whose report named them.
+- **Email pictures and hire links also refuse Teredo addresses** (2001::/32), which can carry an address on your own network, and hire links now also refuse local NAT64 addresses (64:ff9b:1::/48), as email pictures already did. Thanks to Qedix by Qohere (@qedix, https://qedix.qohere.ai), whose report named them.
 
 ## [0.6.5] (2026-12-17)
 

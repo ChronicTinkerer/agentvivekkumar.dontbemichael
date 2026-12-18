@@ -1,6 +1,6 @@
 # Don't Be Michael: features and changes
 
-Everything the app does today, and every release that got it here (0.0.1 to 0.6.5). Part 1 is
+Everything the app does today, and every release that got it here (0.0.1 to 0.6.6). Part 1 is
 written to be lifted onto the GitHub page and the website as it is; Part 2 is the full list, release
 by release.
 
@@ -447,6 +447,22 @@ moving, and brings you only the decisions that need you.
   as a picture, and a part you select pastes as clean as the whole, in light or dark mode.
 
 ## Part 2: Every change, release by release
+
+### 0.6.6 (2026-12-18)
+- An email from a person that nobody answered gets one reply: Customer Support for a customer,
+  Sales for a lead or partner, or whoever read it when nobody covers that person. It goes in the
+  email's own thread under that member's Sending setting; a reply to an offer always waits for the
+  owner, beside the offer's decision card.
+- Customer Support in every pack asks content customers for a testimonial, at good moments and in
+  a Friday job: monthly, paused while a customer is unhappy or has an open issue, stopped on a no,
+  a leaving customer, a do not name us or 3 unanswered asks, at most 10 new customers a week.
+- Refresh on the Today card reads every signed in calendar now; Needs you and coming back to the
+  app read anything over a minute old. Out of office and focus time no longer show as meetings.
+- Job update cards open with a short summary; the exact words fold into one row per sentence.
+- When Claude Code can't start, Michael's or a member's card says so and offers Check Claude Code.
+- Fixes: Close office works during a plan limit break; a forward card links the email it sends;
+  stuck reports name the tool asked for; a closed console no longer floods failure reports; email
+  pictures and hire links refuse Teredo and local NAT64 addresses (credit: Qedix by Qohere).
 
 ### 0.6.5 (2026-12-17)
 - A stuck team member's card says what they were trying to do, in plain words from a fixed list,
