@@ -155,8 +155,8 @@ export class ClosingTimeController {
     private stuck?: (agentId: string) => boolean,
     /** True while the office is on a break that holds Michael (his plan's
      *  limit, sign in or credit, officeBreak heldByBreak): he cannot run a
-     *  turn, so he can never confirm, and nobody held with him is working.
-     *  The app closes without waiting (issue 847). Optional so tests can omit it. */
+     *  turn, so he can never confirm. The app closes without waiting once no
+     *  team member is still working (issue 847). Optional so tests can omit it. */
     private godOnBreak?: () => boolean
   ) {}
 
@@ -216,9 +216,10 @@ export class ClosingTimeController {
     this.relaunch = opts.relaunch === true;
     this.switching = opts.switching ?? null;
 
-    // On a break that holds Michael nobody can confirm, and nobody held with
-    // him is working: close now, with no brief that could only wait (issue 847).
-    if (this.isGodOnBreak()) {
+    // On a break that holds Michael nobody can confirm: close now, with no
+    // brief that could only wait, unless a member on another engine is still
+    // working (issue 847).
+    if (this.breakEndsClose()) {
       this.concludeNow();
       return { ok: true };
     }
@@ -384,7 +385,7 @@ export class ClosingTimeController {
   refresh(agentId?: string): void {
     if (!this.active || this.concluded) return;
     // A break that holds Michael began mid close: he can no longer confirm (issue 847).
-    if (this.isGodOnBreak()) { this.concludeNow(); return; }
+    if (this.breakEndsClose()) { this.concludeNow(); return; }
     if (agentId !== undefined && agentId !== this.godId && !this.workers.has(agentId)) return;
     this.emitProgress();
   }
@@ -638,6 +639,15 @@ export class ClosingTimeController {
 
   private isGodOnBreak(): boolean {
     try { return this.godOnBreak?.() === true; } catch { return false; }
+  }
+
+  /** A break holds Michael and no team member is still working: each is held
+   *  too (not reporting), stuck or excused. A member on another engine keeps
+   *  working through a break, so the bar waits for it as before and the owner
+   *  can close anyway (issue 847, ship review). */
+  private breakEndsClose(): boolean {
+    if (!this.isGodOnBreak()) return false;
+    return [...this.workers].every((id) => this.excused.has(id) || this.isSilent(id) || this.isStuck(id));
   }
 
   /**

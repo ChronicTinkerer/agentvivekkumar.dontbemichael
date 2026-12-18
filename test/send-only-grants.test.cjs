@@ -1027,3 +1027,17 @@ test('a grant whose mailbox reader left the team counts as paused: moving it to 
   pamHere = true;
   assert.equal(approvals.handBackCanSend(canSendNow), 1, 'handed back once she is back');
 });
+
+test('list_mailboxes shows a signed in mailbox as needing attention when its Google account does', async (t) => {
+  // Value: protects=agents and Michael see the same state as the owner for a mailbox signed in with Google (ship review); fails_when=list_mailboxes reports the record's own status while the account was removed, refused or lost Gmail; why_new=list read only the record; seam=none
+  const cfg = office('send');
+  cfg.mailboxes = cfg.mailboxes.map((m) => (m.id === 'ceo' || m.id === 'sales' ? { ...m, auth: 'google', googleAccountId: 'g1', status: 'connected' } : m));
+  cfg.google = [{ id: 'g1', email: 'ceo@x.com', services: [], mail: false, status: 'connected' }];
+  const { call } = setup(t, cfg);
+  const r = await call('dwight', 'list_mailboxes', {});
+  assert.equal(r.status, 200);
+  for (const m of r.body.mailboxes) assert.equal(m.status, 'needs-attention', m.mailbox);
+  cfg.google[0].mail = true;
+  const ok = await call('dwight', 'list_mailboxes', {});
+  for (const m of ok.body.mailboxes) assert.equal(m.status, 'connected', m.mailbox);
+});

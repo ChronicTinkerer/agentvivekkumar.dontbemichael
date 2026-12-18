@@ -428,5 +428,10 @@ test('signing in again for Calendar or Drive keeps a linked mailbox\'s Gmail, an
   assert.match(fn, /throw new GoogleAccountMailError\('network'/);
   assert.doesNotMatch(fn, /throw new MailError\('(?:auth|network)', (?!GOOGLE_MAIL_REFUSED\);)/, 'only the missing link throws a plain MailError');
   // A new sign in reopens every linked mailbox with the new grant.
-  assert.match(main, /function googleSignedInAgain\(accountId: string\): void \{[\s\S]{0,300}mailService\.close\(m\.id\);\s*if \(m\.status === 'needs-attention'\) markMailboxStatus\(m\.id, 'connected'\);/);
+  // Only Google's refusal is cleared, and only when the new grant has Gmail (ship review).
+  assert.match(main, /function googleSignedInAgain\(accountId: string\): void \{[\s\S]{0,500}mailService\.close\(m\.id\);\s*if \(hasMail && m\.status === 'needs-attention' && m\.statusReason === GOOGLE_MAIL_REFUSED\) markMailboxStatus\(m\.id, 'connected'\);/);
+  assert.match(main, /const hasMail = \(cfg\.google \?\? \[\]\)\.some\(\(a\) => a\.id === accountId && a\.mail === true\);/);
+  // A signed in mailbox's Ask me card says Sign in again, never an app password.
+  assert.match(main, /const next = signedIn \? 'choose Sign in again' : 'choose Fix to enter a new app password';/);
+  assert.equal((main.match(/raiseMailboxCard\(id, rec\.address, (?:reason|rec\.statusReason), rec\.auth === 'google'\)/g) ?? []).length, 2, 'both callers say how the mailbox signs in');
 });

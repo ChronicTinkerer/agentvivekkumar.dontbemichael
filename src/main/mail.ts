@@ -1950,14 +1950,16 @@ async function runMailRequest(
     const own = agentMailboxes(cfg, agentId);
     // Standing approvals apply only under Send on approval, so they are listed only then.
     const standingFor = (mid: string, mode: SendingMode) => (mode !== 'approval' ? [] : (deps.proposals?.standing(agentId) ?? []).filter((r) => r.mailbox === mid).map((r) => ({ standing: r.id, kind: r.kind })));
+    // The owner's own view: a signed in mailbox follows its Google account.
+    const statusOf = (r: MailboxRecord | undefined) => (r && mailboxNeedsAttention(cfg, r).needs ? 'needs-attention' : r?.status);
     const entries: Array<Record<string, unknown>> = own.map((mid) => {
       const r = recs.find((m) => m.id === mid);
-      return { mailbox: mid, address: r?.address, status: r?.status, ...(r?.keepInInbox ? { keeps_mail_in_inbox: true } : {}) };
+      return { mailbox: mid, address: r?.address, status: statusOf(r), ...(r?.keepInInbox ? { keeps_mail_in_inbox: true } : {}) };
     });
     if (grant) {
       const r = recs.find((m) => m.id === grant.mailbox);
       entries.push({
-        mailbox: grant.mailbox, address: r?.address, status: r?.status,
+        mailbox: grant.mailbox, address: r?.address, status: statusOf(r),
         access: 'send only',
         read_by: mailboxHolder(cfg.agentCapabilities, grant.mailbox, agentId) ?? null,
         ...(grantPaused(cfg, grant.mailbox, deps.present) ? { paused: `Nobody reads ${r?.address ?? grant.mailbox} right now, so nothing goes out from it; tell Michael.` } : {}),

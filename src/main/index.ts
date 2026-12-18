@@ -1323,7 +1323,7 @@ function markMailboxStatus(id: string, status: 'connected' | 'needs-attention', 
   writeConfig({ mailboxes: list.map((m) => (m.id === id ? { ...m, status, statusReason: status === 'needs-attention' ? reason : undefined, updatedAt: Date.now() } : m)) });
   try {
     if (status === 'needs-attention') {
-      if (!raiseMailboxCard(id, rec.address, reason)) owedMailboxCards.add(id);
+      if (!raiseMailboxCard(id, rec.address, reason, rec.auth === 'google')) owedMailboxCards.add(id);
     } else {
       owedMailboxCards.delete(id);
       if (rec.status === 'needs-attention') closeMailboxCard(id, `${rec.address} is connected again.`);
@@ -1337,8 +1337,10 @@ function markMailboxStatus(id: string, status: 'connected' | 'needs-attention', 
 const owedMailboxCards = new Set<string>();
 
 /** Raise a mailbox's "needs you" Ask me card, or bring an old one back. False
- *  when it could not be written. */
-function raiseMailboxCard(id: string, address: string, reason?: string): boolean {
+ *  when it could not be written. A mailbox signed in with Google has no app
+ *  password: its row offers Sign in again. */
+function raiseMailboxCard(id: string, address: string, reason?: string, signedIn = false): boolean {
+  const next = signedIn ? 'choose Sign in again' : 'choose Fix to enter a new app password';
   const cardId = `mailbox-attention-${id}`;
   const card = {
     id: cardId,
@@ -1347,7 +1349,7 @@ function raiseMailboxCard(id: string, address: string, reason?: string): boolean
     dependsOn: [],
     priority: 1,
     createdAt: new Date().toISOString(),
-    humanQA: [{ q: `**${address} stopped working: ${reason ?? 'the mail server refused the password'}**\n\nOpen [Settings, Connections, Mailboxes](dbm:settings/connections/mailboxes) and choose Fix to enter a new app password.`, askedAt: new Date().toISOString(), raisedBy: 'god' }]
+    humanQA: [{ q: `**${address} stopped working: ${reason ?? 'the mail server refused the password'}**\n\nOpen [Settings, Connections, Mailboxes](dbm:settings/connections/mailboxes) and ${next}.`, askedAt: new Date().toISOString(), raisedBy: 'god' }]
   };
   return hive.addTask(card) || hive.patchTask(cardId, { status: 'blocked', humanQA: card.humanQA });
 }
@@ -1356,7 +1358,7 @@ function retryMailboxCards(): void {
   for (const id of owedMailboxCards) {
     const rec = (readConfig().mailboxes ?? []).find((m) => m.id === id);
     try {
-      if (rec?.status !== 'needs-attention' || raiseMailboxCard(id, rec.address, rec.statusReason)) owedMailboxCards.delete(id);
+      if (rec?.status !== 'needs-attention' || raiseMailboxCard(id, rec.address, rec.statusReason, rec.auth === 'google')) owedMailboxCards.delete(id);
     } catch (e) { console.error('[mail] ask me card:', e); }
   }
 }
@@ -1598,13 +1600,16 @@ function raiseGoogleCard(acct: GoogleAccount, reason: string): void {
 }
 
 /** A Google account signed in again: its signed in mailboxes open new
- *  connections and their Ask me cards close (the mailbox rows read the
- *  account's status, so they show connected at once). */
+ *  connections. Only a mailbox marked for Google's refusal is cleared, and only
+ *  when the new grant has Gmail: a failure of its own (IMAP turned off) stays
+ *  until the next mail call decides (ship review). */
 function googleSignedInAgain(accountId: string): void {
-  for (const m of readConfig().mailboxes ?? []) {
+  const cfg = readConfig();
+  const hasMail = (cfg.google ?? []).some((a) => a.id === accountId && a.mail === true);
+  for (const m of cfg.mailboxes ?? []) {
     if (m.auth !== 'google' || m.googleAccountId !== accountId) continue;
     mailService.close(m.id);
-    if (m.status === 'needs-attention') markMailboxStatus(m.id, 'connected');
+    if (hasMail && m.status === 'needs-attention' && m.statusReason === GOOGLE_MAIL_REFUSED) markMailboxStatus(m.id, 'connected');
   }
 }
 

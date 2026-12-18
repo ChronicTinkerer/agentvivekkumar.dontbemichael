@@ -939,7 +939,7 @@ test('the note comes again while Michael has not closed, at most twice, and neve
 test('on a break that holds Michael, Close office closes without waiting', (t) => {
   // Value: protects=an office on a plan limit can still be closed (issue 847: Close office never closed); fails_when=start sends the brief and waits for a COMPLETE Michael cannot send, or quits before the bar shows complete; why_new=closing time did not know about breaks; seam=ClosingTimeController with a fake hive and mocked timers; no_claim=which members a break holds (heldByBreak has its own tests)
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const f = floor({ t, workers: ['pam', 'dwight'], godOnBreak: { on: true } });
+  const f = floor({ t, workers: ['pam', 'dwight'], godOnBreak: { on: true }, silent: new Set(['pam', 'dwight']) });
   assert.deepEqual(f.ct.start(), { ok: true });
   assert.equal(f.sent.length, 0, 'no brief that could only wait');
   assert.equal(f.steers.length, 0);
@@ -953,12 +953,14 @@ test('a break that holds Michael starting mid close ends the wait', (t) => {
   // Value: protects=a limit hit while closing does not leave the bar waiting forever; fails_when=refresh ignores the break or concludes twice; why_new=issue 847; seam=refresh, which a break change calls; no_claim=the IPC wiring in index.ts
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const brk = { on: false };
-  const f = floor({ t, workers: ['pam'], godOnBreak: brk });
+  const held = new Set();
+  const f = floor({ t, workers: ['pam'], godOnBreak: brk, silent: held });
   f.ct.start();
   assert.equal(last(f.events).phase, 'started');
   f.ct.refresh();
   assert.notEqual(last(f.events).phase, 'complete', 'no break, still waiting');
   brk.on = true;
+  held.add('pam');
   f.ct.refresh();
   assert.equal(last(f.events).phase, 'complete');
   const n = f.events.length;
@@ -966,4 +968,16 @@ test('a break that holds Michael starting mid close ends the wait', (t) => {
   assert.equal(f.events.length, n, 'concluded once');
   t.mock.timers.tick(2_500);
   assert.equal(f.concluded, 1);
+});
+
+test('a break that holds Michael does not close over a member on another engine', (t) => {
+  // Value: protects=a member the break does not hold (Codex or Gemini) is not cut off mid turn by Close office; fails_when=start or refresh concludes while a worker the break does not hold is still working; why_new=ship review of issue 847; seam=ClosingTimeController with not reporting standing in for heldByBreak; no_claim=heldByBreak itself
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = floor({ t, workers: ['pam', 'cody'], godOnBreak: { on: true }, silent: new Set(['pam']) });
+  f.ct.start();
+  assert.notEqual(last(f.events).phase, 'complete', 'cody, on another engine, is still working');
+  f.ct.refresh();
+  assert.notEqual(last(f.events).phase, 'complete');
+  t.mock.timers.tick(2_500);
+  assert.equal(f.concluded, 0);
 });
