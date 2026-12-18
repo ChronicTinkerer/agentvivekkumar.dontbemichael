@@ -29,7 +29,8 @@ test.after(() => { HM.runHiddenModel = run; });
 HM.runHiddenModel = async (prompt, opts) => {
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (k.startsWith('CLAUDE')) delete env[k];
-  const r = spawnSync('claude', ['-p', '--model', opts.model, '--tools', '', '--strict-mcp-config'], { input: prompt, env, encoding: 'utf8', timeout: 180_000 });
+  const r = spawnSync('claude', ['-p', '--model', opts.model, '--tools', '', '--strict-mcp-config'], { input: prompt, env, encoding: 'utf8', timeout: 400_000 });
+  if (r.status !== 0) console.error('claude -p failed:', r.status, r.signal, r.error?.code, r.stderr.slice(0, 300));
   return r.status === 0 ? { ok: true, text: r.stdout } : { ok: false, error: r.stderr.slice(0, 300) || 'failed' };
 };
 
@@ -44,7 +45,7 @@ const handles = 'Answers customers who write to the support inbox and logs their
 const deps = { engine: 'claude', command: 'claude', cwd: os.tmpdir() };
 const RUNS = 5;
 
-test(`the role line is left to the app in ${RUNS} runs, and only the duty is added`, { skip, timeout: 1_200_000 }, async () => {
+test(`the role line is left to the app in ${RUNS} runs, and only the duty is added`, { skip, timeout: 2_400_000 }, async () => {
   const opening = T.sentences(update.duty)[0].split(/\s+/).slice(0, 5).join(' ');
   for (let i = 0; i < RUNS; i++) {
     const ok = await W.reviseWorkStyle(W.readReviseRequest({ to: 'revise', ctx, current: { instructions: before, handles }, changes: [update.duty], update: true, updateRoleLine: [update.routing] }), deps);

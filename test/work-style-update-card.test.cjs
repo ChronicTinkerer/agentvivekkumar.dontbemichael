@@ -189,13 +189,14 @@ test('the card facts count the current lines an update touches, the role line in
   const narrowed = W.updateCardFacts(JOB, JOB, role, 'Answers customers. Send here for customer questions.');
   assert.equal(narrowed.touched, 1, 'a role line that loses words counts');
   assert.ok(narrowed.rolePhrases.some((p) => p.kind === 'del'));
+  assert.ok(narrowed.rolePhrases.every((p) => /[a-z]/i.test(p.text)), 'no lone punctuation rows');
   const dropped = W.updateCardFacts(JOB, JOB.replace('Follow up on every quote within two days.', ''), role, null);
   assert.equal(dropped.touched, 1, 'a removed line counts');
   assert.equal(dropped.role, null);
 });
 
 test('only the pack card folds its lines, and the ask card keeps whole lines', () => {
-  // Value: protects=owner D2 2026-12-17 and eng V1 (JobChangeAskCard unchanged); fails_when=the ask card gets rows or a fold, the pack card loses the summary or the fold, or the fold stays closed when current lines change; why_new=new layout; seam=source; no_claim=layout
+  // Value: protects=owner D2 2026-12-17, owner 2026-12-17 ("keep only summary part visible") and eng V1 (JobChangeAskCard unchanged); fails_when=the ask card gets rows or a fold, the pack card loses the summary or the fold, or the card opens expanded; why_new=new layout; seam=source; no_claim=layout
   const card = fs.readFileSync(path.join(__dirname, '../src/renderer/src/components/WorkStyleUpdateCards.tsx'), 'utf8');
   assert.match(card, /jobLinesView\(useStore\.getState\(\)\.agents\.find\(\(a\) => a\.id === offer\.agentId\), ok, name, t, \{ pieces: true \}\)/);
   assert.match(card, /lines=\{c\.added\.flatMap\(sentences\)\}/);
@@ -203,7 +204,8 @@ test('only the pack card folds its lines, and the ask card keeps whole lines', (
   const ask = fs.readFileSync(path.join(__dirname, '../src/renderer/src/components/JobChangeAskCard.tsx'), 'utf8');
   assert.match(ask, /jobLinesView\(job\.current\(\), ok, name, t\)\}/, 'the ask card passes no options');
   const review = fs.readFileSync(path.join(__dirname, '../src/renderer/src/components/JobChangeReview.tsx'), 'utf8');
-  assert.match(review, /useState\(\(\) => !!changesFold && \(changesFold\.touched > 0 \|\| ok\.summary\.length === 0\)\)/, 'open when current lines change or there is no summary');
+  assert.match(review, /useState\(\(\) => !!changesFold && ok\.summary\.length === 0\)/, 'folded at first, open only with no summary (owner, 2026-12-17)');
+  assert.doesNotMatch(review, /touchedLine/, 'only the summary shows on the folded card');
   assert.match(review, /\{changes && !changesFold \? changes : \(/, 'the summary leads on the pack card');
   assert.match(review, /aria-expanded=\{exact\}/);
 });

@@ -3215,8 +3215,6 @@
     "countRemoved_one": "{{count}} line taken out",
     "countRemoved_other": "{{count}} lines taken out",
     "countRole": "1 role line change",
-    "alsoChanges_one": "Also changes 1 of {{name}}'s current lines",
-    "alsoChanges_other": "Also changes {{count}} of {{name}}'s current lines",
     "updateNothing": "Nothing changes for {{name}}: the job already covers this.",
     "updateAgain": "Work it out again",
     "askTitle": "Change to {{name}}'s job",

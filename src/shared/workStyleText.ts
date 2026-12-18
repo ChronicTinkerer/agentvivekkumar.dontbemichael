@@ -884,7 +884,8 @@ export function updateCardFacts(before: string, after: string, roleBefore: strin
   const lines = lineChanges(before, after);
   const role = roleLineChange(roleBefore, roleAfter);
   const parts = role ? wordDiff(role.before, role.after) : [];
-  const rolePhrases = parts.flatMap((p) => (p.kind === 'same' || !p.text.trim() ? [] : [{ kind: p.kind, text: p.text.trim() }]));
+  // A lone comma or full stop is no phrase to read.
+  const rolePhrases = parts.flatMap((p) => (p.kind === 'same' || !/[\p{L}\p{N}]/u.test(p.text) ? [] : [{ kind: p.kind, text: p.text.trim() }]));
   const touched = lines.changed.length + lines.removed.length + (parts.some((p) => p.kind === 'del') ? 1 : 0);
   return { lines, role, rolePhrases, touched };
 }

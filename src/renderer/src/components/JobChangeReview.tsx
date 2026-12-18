@@ -129,10 +129,11 @@ function failureNote(reason: Failure, card: boolean): string {
 
 const SUMMARY_SHOWN = 6;
 
-/** The pack update card (owner, D2, 2026-12-17): the summary first, the
- *  exact lines behind "See exactly what changes", open at once when the
- *  change touches any of the member's current lines (`touched`). */
-export interface ChangesFold { label: string; touched: number; touchedLine: string }
+/** The pack update card (owner, D2, 2026-12-17): only the summary shows;
+ *  the exact lines wait behind "See exactly what changes", whose count says
+ *  when current lines change or go (owner, 2026-12-17: "keep only summary
+ *  part visible"). */
+export interface ChangesFold { label: string }
 
 /**
  * "What should change?" and its preview (docs/designs/work-style-change-request.md,
@@ -480,9 +481,9 @@ function Preview({ ok, who, lead, sendsTask, title, heading, applyLabel, applyin
   const [all, setAll] = useState(false);
   const [whole, setWhole] = useState(false);
   const [whyOpen, setWhyOpen] = useState(false);
-  // Open at once when the change touches a current line, or when there is no
-  // summary to read first, so nothing the owner wrote sits unseen (O5).
-  const [exact, setExact] = useState(() => !!changesFold && (changesFold.touched > 0 || ok.summary.length === 0));
+  // Folded at first, so the card reads as its summary (owner, 2026-12-17);
+  // with no summary to read, the exact lines show instead.
+  const [exact, setExact] = useState(() => !!changesFold && ok.summary.length === 0);
   const keep = useContext(KeepSlot);
   const lines = all ? ok.summary : ok.summary.slice(0, SUMMARY_SHOWN);
   // The pack card's coloured change list reads on the card itself, with no
@@ -499,9 +500,6 @@ function Preview({ ok, who, lead, sendsTask, title, heading, applyLabel, applyin
       )}
       {(!changes || changesFold) && ok.summary.length > SUMMARY_SHOWN && (
         <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} style={linkStyle}>{all ? t('jobChange.showLess') : t('jobChange.showAll')}</button>
-      )}
-      {changesFold && changesFold.touched > 0 && (
-        <span style={{ fontSize: 12, lineHeight: '16.5px', fontWeight: 600, color: 'var(--cth-amber-text)' }}>{changesFold.touchedLine}</span>
       )}
       {changesFold && (
         <button type="button" aria-expanded={exact} onClick={() => setExact((v) => !v)} style={{ ...linkStyle, display: 'inline-flex', alignItems: 'center', gap: 4, textDecoration: 'none', color: 'var(--cth-ink)', fontWeight: 600 }}>

@@ -161,9 +161,8 @@ export function WorkStyleUpdateCards({ offers, look, hiddenIds, fold }: {
  *  member's job, or that nothing changes. The pack update card and the job
  *  change card both show it. */
 /** What a job change card lists. `fold` (the pack card only): the lines sit
- *  behind "See exactly what changes", open at once when the change touches
- *  any current line, and `touched` counts those lines. */
-export interface LinesView { node: ReactNode; none: boolean; fold?: { label: string; touched: number; touchedLine: string } }
+ *  behind "See exactly what changes", whose count names what changes. */
+export interface LinesView { node: ReactNode; none: boolean; fold?: { label: string } }
 
 /** The exact changes. `pieces` (the pack update card only; JobChangeAskCard
  *  keeps whole lines, eng review V1): each line one sentence per row, the role
@@ -182,7 +181,7 @@ export function jobLinesView(agent: Agent | undefined, ok: ReviseOk, name: strin
     ].filter(Boolean).join(', ');
     return {
       none: false,
-      fold: { label: t('jobChange.seeExact', { counts }), touched: f.touched, touchedLine: t('jobChange.alsoChanges', { count: f.touched, name }) },
+      fold: { label: t('jobChange.seeExact', { counts }) },
       node: (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {c.added.length > 0 && <Group label={t('jobChange.updateAdds', { name })} lines={c.added.flatMap(sentences)} kind="add" />}
