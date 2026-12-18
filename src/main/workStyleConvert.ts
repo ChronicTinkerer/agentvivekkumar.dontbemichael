@@ -27,6 +27,7 @@ import {
   type WorkStyleContext
 } from '../shared/workStyleText';
 import { hiddenFailLog, hiddenFailReason } from '../shared/failureReport';
+import { replyShape } from '../shared/jsonReply';
 
 /** Reading instructions back is a summary: Haiku. Writing them is the part the
  *  team member lives by: Sonnet. */
@@ -267,6 +268,7 @@ export async function reviseWorkStyle(
     ...(req.update ? { update: true, routing: bound.lines } : {})
   };
   try {
+    const readOpts = { askHome: req.askHome, teammates: req.teammates, handoffList: req.handoffList, update: req.update };
     const result = await runHiddenModel(toRevisePrompt(input), {
       engine: deps.engine,
       engineModel: deps.engineModel,
@@ -288,19 +290,25 @@ export async function reviseWorkStyle(
       // No hidden thinking (owner, 2026-10-23): measured on a real change, the
       // model took 7s without it against 12 to 35s with it, and the owner waits.
       thinking: false,
+      // Taken early only once it reads as an answer: a sentence written
+      // before the JSON is not the answer (2026-12-17).
+      answerReady: (text) => 'answer' in readRevise(text, req.ctx, req.lead, readOpts),
       onPromptSent: () => progress({ stage: 'reading' }),
       onScreenText: (text) => progress({ stage: 'writing', preview: revisePreview(text) }),
       signal
     });
     if (result.error === 'cancelled' || signal?.aborted) return { kind: 'error', reason: 'cancelled' };
     const read = result.ok && result.text
-      ? readRevise(result.text, req.ctx, req.lead, { askHome: req.askHome, teammates: req.teammates, handoffList: req.handoffList, update: req.update })
+      ? readRevise(result.text, req.ctx, req.lead, readOpts)
       : null;
     const answer = read && 'answer' in read ? read.answer : null;
     if (answer?.kind === 'ok') return withHandoffLines(answer, req, bound, deps.log);
     if (answer) return answer;
     // Which check failed, as a fixed word the failure report can carry (issue 676).
-    deps.log?.({ kind: 'work-style-revise-failed', ...reviseLogReason(result, read && 'fail' in read ? read.fail : undefined), ...hiddenFailLog(result) });
+    const failed = hiddenFailLog(result);
+    const shape = result.ok ? replyShape(result.text ?? '') : null;
+    const context = shape ? { ...(failed.context ?? {}), reply: shape } : failed.context;
+    deps.log?.({ kind: 'work-style-revise-failed', ...reviseLogReason(result, read && 'fail' in read ? read.fail : undefined), ...(context ? { context } : {}) });
     return { kind: 'error', reason: reviseFailure(result, deps.engine) };
   } catch (e) {
     deps.log?.({ kind: 'work-style-revise-failed', reason: REVISE_THREW, error: String(e).slice(0, 200) });

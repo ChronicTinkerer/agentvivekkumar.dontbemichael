@@ -81,6 +81,13 @@ export interface HiddenClaudeOptions {
    *  a headless terminal, for a live preview (screenAnswer.ts). The result
    *  still comes from the transcript. */
   onScreenText?: (text: string) => void;
+  /** With noTools, whether the text in the transcript is the whole answer
+   *  yet. A model can write a sentence ("I'll check this first.") as its own
+   *  block before the answer, and the poll would take that sentence as the
+   *  answer (Work style update card, 2026-12-17). When this says no, the call
+   *  waits for the screen to go quiet after the turn and takes the last text
+   *  then. Leave it out to take the first text that lands. */
+  answerReady?: (text: string) => boolean;
   /** The session has the prompt: it is reading, not starting any more. For a
    *  waiting screen's steps (owner, 2026-10-23). */
   onPromptSent?: () => void;
@@ -529,7 +536,7 @@ export function runHiddenClaude(prompt: string, opts: HiddenClaudeOptions): Prom
       if (opts.noTools) {
         answerPoll = setInterval(() => {
           const text = ownAnswer();
-          if (text) finish({ ok: true, text });
+          if (text && (opts.answerReady?.(text) ?? true)) finish({ ok: true, text });
         }, ANSWER_POLL_MS);
       }
     };

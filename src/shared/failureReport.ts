@@ -495,7 +495,9 @@ const CONTEXT: Partial<Record<FailureKind, Readonly<Record<string, (v: string) =
   // (out), and how much text it read (issue 808).
   'trust-check-failed': { way: oneOf('in', 'out'), size: oneOf(...TEXT_SIZE), launch: oneOf(...EXIT_LAUNCH), missing: oneOf(...EXIT_MISSING) },
   // How Claude was started and which command was missing (issue 837).
-  'hidden-call-failed': { launch: oneOf(...EXIT_LAUNCH), missing: oneOf(...EXIT_MISSING) },
+  // reply: how an unreadable answer was laid out (2026-12-17), fixed words
+  // that jsonReply.ts replyShape gives.
+  'hidden-call-failed': { launch: oneOf(...EXIT_LAUNCH), missing: oneOf(...EXIT_MISSING), reply: oneOf('empty', 'no-json', 'prose-first', 'json') },
   'main-uncaught': crashContext,
   'main-rejection': crashContext,
   // The component the screen crashed in (componentFromStack).
