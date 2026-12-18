@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
-import { EARLIER_TIMES_NOTE, blankProblem, cardReplyEmail, fillBlanks, isGroup, overlaps, type MailProposal, type ProposalDecision } from '@shared/mailProposals';
+import { EARLIER_TIMES_NOTE, blankProblem, cardForwardEmail, cardReplyEmail, fillBlanks, isGroup, overlaps, type MailProposal, type ProposalDecision } from '@shared/mailProposals';
 import { useStore } from '@/store/store';
 import { useHarnessConfig } from '@/hooks/useHarnessConfig';
 import { AgentAvatar } from './AgentAvatar';
@@ -68,6 +68,11 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f }: { p: MailPro
   const replying = replyHref ? parseEmailHref(replyHref) : null;
   const replyWords = (shown && shown.label) || p.to;
   const { t } = useTranslation();
+  // The email a forward sends, whole, one click away (owner, 2026-12-18).
+  const fwd = cardForwardEmail(p);
+  const fwdHref = fwd ? emailHref(fwd) : null;
+  const forwarding = fwdHref ? parseEmailHref(fwdHref) : null;
+  const fwdWords = (fwd && fwd.label) || t('askMe.mailForwardsOriginal');
   const agents = useStore((s) => s.agents);
   const mailboxes = useHarnessConfig()?.mailboxes;
   const name = agents.find((a) => a.id === p.agentId)?.name ?? p.agentId;
@@ -227,7 +232,13 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f }: { p: MailPro
       {/* What else leaves with it (eng review D2): the owner approves seeing it. */}
       {(p.forward || (p.attachFrom?.length ?? 0) > 0) && (
         <div style={meta}>
-          {p.forward && <div>{t('askMe.mailForwards')}</div>}
+          {p.forward && (forwarding ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              {t('askMe.mailForwardsLead')}
+              <EmailChip email={forwarding} words={fwdWords}>{fwdWords}</EmailChip>
+              {t('askMe.mailForwardsWhole')}
+            </div>
+          ) : <div>{t('askMe.mailForwards')}</div>)}
           {(p.attachFrom?.length ?? 0) > 0 && <div>{t('askMe.mailAttaches', { count: p.attachFrom!.length })}</div>}
         </div>
       )}

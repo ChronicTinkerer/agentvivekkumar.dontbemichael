@@ -451,6 +451,17 @@ export function cardReplyEmail(p: Pick<MailProposal, 'mailbox' | 'thread' | 'rep
   return t?.inReplyTo ? { mailbox: p.mailbox, messageId: t.inReplyTo } : null;
 }
 
+/** The email a forward sends, for the card's link: its mailbox and
+ *  Message-ID, named by the proposal's subject without its Fwd: prefix.
+ *  Null when the proposal kept no Message-ID (filed before 2026-12), so the
+ *  card says what is attached without a link. */
+export function cardForwardEmail(p: Pick<MailProposal, 'forward' | 'subject'>): { mailbox: string; messageId: string; label: string } | null {
+  const f = p.forward;
+  if (!f?.messageId) return null;
+  const label = String(p.subject ?? '').replace(/^\s*((fwd?|fw)\s*:\s*)+/i, '').trim();
+  return { mailbox: f.mailbox, messageId: f.messageId, label };
+}
+
 /** The one refusal for a reply_to under a grant that names anything but the
  *  member's own send, before any lookup (E1b): it never says whether an id exists. */
 export const OWN_SENDS_ONLY = 'Reply only to an email you sent from here (list_mailboxes lists them); send anything else as a new email.';

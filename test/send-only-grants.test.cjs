@@ -666,7 +666,8 @@ test('screens: Add a mailbox greys what it can\'t do, the owner side and Setting
   assert.match(tab, /t\('capabilities\.alsoSendsFromHere'/);
   assert.match(read('src/renderer/src/components/MailboxesSettings.tsx'), /t\('capabilities\.alsoSendsFromHere', \{ names: list\(senders\) \}\)/);
   const card = read('src/renderer/src/components/MailProposalCards.tsx');
-  assert.match(card, /\{p\.forward && <div>\{t\('askMe\.mailForwards'\)\}<\/div>\}/);
+  // Since 2026-12-18 a forward also links the email it sends (email-chip test).
+  assert.match(card, /\{p\.forward && \(forwarding \?[\s\S]*?: <div>\{t\('askMe\.mailForwards'\)\}<\/div>\)\}/);
   assert.match(card, /t\('askMe\.mailAttaches', \{ count: p\.attachFrom!\.length \}\)/);
   assert.match(read('src/main/index.ts'), /const line = `sends only from \$\{address\}: \$\{sendingWords\(grant\.sending\)\}`;/, 'the focus check knows the grant');
   for (const loc of ['en']) {
