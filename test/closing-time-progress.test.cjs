@@ -45,7 +45,8 @@ function floor(opts = {}) {
     () => { concluded++; },
     control,
     opts.silent ? (id) => opts.silent.has(id) : undefined,
-    opts.stuck ? (id) => opts.stuck.has(id) : undefined
+    opts.stuck ? (id) => opts.stuck.has(id) : undefined,
+    opts.godOnBreak ? () => opts.godOnBreak.on : undefined
   );
   const route = (from, subject, targets = ['god']) => ct.onRouted({ from, subject, to: targets[0] }, targets);
   // Closing time arms a 6-minute timer; cancel it so the test process ends.
@@ -809,7 +810,7 @@ test('main wires the stuck check into closing time and refreshes it when a membe
   const path = require('node:path');
   const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   const main = read('src/main/index.ts');
-  assert.match(main, /\(agentId\) => hookServer\.isStuck\(agentId\)\n\);/);
+  assert.match(main, /\(agentId\) => hookServer\.isStuck\(agentId\),\n/);
   assert.match(main, /hookServer\.onStuckChange = \(agentId\) => closingTime\.refresh\(agentId\);/);
   const bar = read('src/renderer/src/components/ClosingTimeBar.tsx');
   assert.match(bar, /\{stuck\.map\(\(id\) => \([\s\S]{0,200}t\('closingTime\.stuck'\)/);
@@ -828,7 +829,10 @@ test('the closing bar lists members that are not reporting, and its count opens 
   assert.match(bar, /: t\('closingBar\.notWaited', \{ count: silent \}\)/);
   assert.match(bar, /\{notReporting\.map\(\(id\) => \([\s\S]{0,200}t\('closingTime\.notReporting'\)/);
   const main = read('src/main/index.ts');
-  assert.match(main, /\(agentId\) => mailFor\(silentWatch\?\.episode\(agentId\)\) === 'hold',\n/);
+  assert.match(main, /\(agentId\) => mailFor\(silentWatch\?\.episode\(agentId\)\) === 'hold' \|\| heldByBreak\(officeBreak\.view\(\), hive\.registry\(\)\.agents\[agentId\]\?\.provider\),\n/);
+  // Value (extension): protects=a break that holds Michael reaches closing time, and a break change wakes it (issue 847); fails_when=the callback or the refresh on a break change is dropped, so Close office waits on a held Michael again; why_new=issue 847; seam=source pins (main wiring)
+  assert.match(main, /return heldByBreak\(officeBreak\.view\(\), reg\.agents\[reg\.godId \?\? 'god'\]\?\.provider\);\n  \}\n\);/);
+  assert.match(main, /function publishOfficeBreak\(\): void \{[\s\S]{0,300}closingTimeRef\?\.refresh\(\);/);
   assert.match(main, /try \{ closingTimeRef\?\.refresh\(\); \}/);
   for (const loc of ['en']) {
     const l = JSON.parse(read(`src/renderer/src/i18n/locales/${loc}.json`));
@@ -928,4 +932,38 @@ test('the note comes again while Michael has not closed, at most twice, and neve
   g.route('god', 'CLOSING-TIME-COMPLETE', ['human']);
   await new Promise((r) => setTimeout(r, 30));
   assert.equal(g.sent.filter((m) => /everyone has confirmed/.test(m.subject)).length, 1, 'closed: no reminder');
+});
+
+// ── A break that holds Michael (issue 847) ────────────────────────────────
+
+test('on a break that holds Michael, Close office closes without waiting', (t) => {
+  // Value: protects=an office on a plan limit can still be closed (issue 847: Close office never closed); fails_when=start sends the brief and waits for a COMPLETE Michael cannot send, or quits before the bar shows complete; why_new=closing time did not know about breaks; seam=ClosingTimeController with a fake hive and mocked timers; no_claim=which members a break holds (heldByBreak has its own tests)
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = floor({ t, workers: ['pam', 'dwight'], godOnBreak: { on: true } });
+  assert.deepEqual(f.ct.start(), { ok: true });
+  assert.equal(f.sent.length, 0, 'no brief that could only wait');
+  assert.equal(f.steers.length, 0);
+  assert.equal(last(f.events).phase, 'complete');
+  assert.equal(f.concluded, 0, 'the bar shows it first');
+  t.mock.timers.tick(2_500);
+  assert.equal(f.concluded, 1);
+});
+
+test('a break that holds Michael starting mid close ends the wait', (t) => {
+  // Value: protects=a limit hit while closing does not leave the bar waiting forever; fails_when=refresh ignores the break or concludes twice; why_new=issue 847; seam=refresh, which a break change calls; no_claim=the IPC wiring in index.ts
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const brk = { on: false };
+  const f = floor({ t, workers: ['pam'], godOnBreak: brk });
+  f.ct.start();
+  assert.equal(last(f.events).phase, 'started');
+  f.ct.refresh();
+  assert.notEqual(last(f.events).phase, 'complete', 'no break, still waiting');
+  brk.on = true;
+  f.ct.refresh();
+  assert.equal(last(f.events).phase, 'complete');
+  const n = f.events.length;
+  f.ct.refresh();
+  assert.equal(f.events.length, n, 'concluded once');
+  t.mock.timers.tick(2_500);
+  assert.equal(f.concluded, 1);
 });

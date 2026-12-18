@@ -152,7 +152,12 @@ export class ClosingTimeController {
     /** True while a team member is stuck on a prompt only a person could
      *  answer (hooks isStuck): it can't confirm, so it is not waited on.
      *  Optional so tests can omit it. */
-    private stuck?: (agentId: string) => boolean
+    private stuck?: (agentId: string) => boolean,
+    /** True while the office is on a break that holds Michael (his plan's
+     *  limit, sign in or credit, officeBreak heldByBreak): he cannot run a
+     *  turn, so he can never confirm, and nobody held with him is working.
+     *  The app closes without waiting (issue 847). Optional so tests can omit it. */
+    private godOnBreak?: () => boolean
   ) {}
 
   isActive(): boolean {
@@ -210,6 +215,13 @@ export class ClosingTimeController {
     this.active = true;
     this.relaunch = opts.relaunch === true;
     this.switching = opts.switching ?? null;
+
+    // On a break that holds Michael nobody can confirm, and nobody held with
+    // him is working: close now, with no brief that could only wait (issue 847).
+    if (this.isGodOnBreak()) {
+      this.concludeNow();
+      return { ok: true };
+    }
 
     const names = [...this.workers]
       .map((id) => `${reg.agents[id]?.name ?? id} (${id})`)
@@ -371,6 +383,8 @@ export class ClosingTimeController {
    *  closing time. */
   refresh(agentId?: string): void {
     if (!this.active || this.concluded) return;
+    // A break that holds Michael began mid close: he can no longer confirm (issue 847).
+    if (this.isGodOnBreak()) { this.concludeNow(); return; }
     if (agentId !== undefined && agentId !== this.godId && !this.workers.has(agentId)) return;
     this.emitProgress();
   }
@@ -606,15 +620,24 @@ export class ClosingTimeController {
         this.emitProgress();
         return;
       }
-      this.cleanup();
-      this.active = true; // stays "active" through the grace so the UI holds
-      this.concluded = true;
-      this.emitState('complete');
-      this.teardownTimer = setTimeout(() => {
-        this.active = false;
-        this.onConcluded(this.relaunch);
-      }, TEARDOWN_GRACE_MS);
+      this.concludeNow();
     }
+  }
+
+  /** The close is done: the bar shows it, and the app tears down after a short grace. */
+  private concludeNow(): void {
+    this.cleanup();
+    this.active = true; // stays "active" through the grace so the UI holds
+    this.concluded = true;
+    this.emitState('complete');
+    this.teardownTimer = setTimeout(() => {
+      this.active = false;
+      this.onConcluded(this.relaunch);
+    }, TEARDOWN_GRACE_MS);
+  }
+
+  private isGodOnBreak(): boolean {
+    try { return this.godOnBreak?.() === true; } catch { return false; }
   }
 
   /**

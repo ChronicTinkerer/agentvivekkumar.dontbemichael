@@ -2960,6 +2960,8 @@ ipcMain.handle('agents:stopped', () => [...stoppedMembers.values()]);
 
 function publishOfficeBreak(): void {
   try { liveWebContents()?.send('office:break', officeBreak.view()); } catch { /* window gone */ }
+  // A break that began while the office is closing ends the wait for Michael (issue 847).
+  try { closingTimeRef?.refresh(); } catch { /* closing time not set up yet */ }
 }
 
 function armOfficeBreak(): void {
@@ -7020,11 +7022,18 @@ const closingTime = new ClosingTimeController(
   // at their next hook boundary instead of waiting for a Stop.
   control,
   // A member that isn't reporting has its mail held: closing time can't reach
-  // it, so it is shown apart and not waited on (owner, 2026-10-17).
-  (agentId) => mailFor(silentWatch?.episode(agentId)) === 'hold',
+  // it, so it is shown apart and not waited on (owner, 2026-10-17). So is one
+  // a break holds while Michael, on another engine, still runs (issue 847).
+  (agentId) => mailFor(silentWatch?.episode(agentId)) === 'hold' || heldByBreak(officeBreak.view(), hive.registry().agents[agentId]?.provider),
   // A member stuck on a prompt only a person could answer can't confirm
   // either: shown apart and not waited on (2026-12-14).
-  (agentId) => hookServer.isStuck(agentId)
+  (agentId) => hookServer.isStuck(agentId),
+  // A break that holds Michael: nobody on the Claude plan can work or confirm,
+  // so the office closes without waiting (issue 847).
+  () => {
+    const reg = hive.registry();
+    return heldByBreak(officeBreak.view(), reg.agents[reg.godId ?? 'god']?.provider);
+  }
 );
 closingTimeRef = closingTime;
 hookServer.onStuckChange = (agentId) => closingTime.refresh(agentId);
