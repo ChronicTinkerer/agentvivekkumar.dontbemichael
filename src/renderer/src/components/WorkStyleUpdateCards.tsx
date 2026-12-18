@@ -14,6 +14,7 @@ import { effectiveWorkStyle } from '@shared/michaelWorkStyle';
 import { useResolvedGodName } from '@/hooks/useResolvedGodName';
 import { decisionId, withUpdateRouting, type WorkStyleOffer } from '@shared/workStyleUpdates';
 import { decideWorkStyleOffer, adoptWorkStyleOffer } from '@/shell/workStyleOffers';
+import { memberWhenListed } from '@/shell/memberWhenListed';
 import { refreshNeedsYou } from '@/shell/useNeedsYou';
 import { JobChangeReview, type ReviseOk, type ReviseResult, type ReviseRun } from './JobChangeReview';
 
@@ -64,7 +65,8 @@ export function WorkStyleUpdateCards({ offers, look, hiddenIds, fold }: {
   /** The analysis: the update's duties worked into the member's own job. */
   const analyze = (offer: WorkStyleOffer, name: string) => async ({ requestId }: ReviseRun): Promise<ReviseResult> => {
     const config = await window.cth.getConfig() as { businessName?: string; businessCity?: string };
-    const agent = useStore.getState().agents.find((a) => a.id === offer.agentId);
+    // At launch the member can be briefly out of the list (memberWhenListed.ts).
+    const agent = await memberWhenListed(useStore, offer.agentId);
     if (!agent) return { kind: 'error', reason: 'failed' };
     const own = splitAgentRole(agent.description ?? '');
     const ctx = { name, title: own.role || undefined, business: { name: config.businessName, city: config.businessCity }, manager: godName };
