@@ -98,6 +98,11 @@ moving, and brings you only the decisions that need you.
 - A customer's complaint or praise, and a new customer, supplier or debt, reach Michael, who
   passes it to the role that keeps that record. Customer feeling news also reaches any member whose
   role acts on it.
+- An email from a person that nobody answered (praise, a complaint, an offer) gets one reply:
+  Michael asks the member who answers that person (Customer Support for a customer, Sales for a
+  lead or partner), else whoever read it. The reply goes in the email's thread under that member's
+  Sending setting; a writer who can't reply from that mailbox hands the text to whoever reads it.
+  An offer comes to Ask me as a decision, and its reply waits for your answer.
 - Customer Support asks customers who are not unhappy for a testimonial, and which uses are fine
   (their name, logo, the quote on your website or social posts): at a good moment, and in a Friday
   job that asks at most 10 new customers a week. It asks again monthly, pauses while a customer is
