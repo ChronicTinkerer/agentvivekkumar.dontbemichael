@@ -568,3 +568,55 @@ test('a Bird failure during a call is said in plain words, not thrown', async ()
   assert.equal(r.body.kind, 'auth');
   assert.match(r.body.error, /Settings/);
 });
+
+// ── Replies that cover every part, on WhatsApp (mixed-topic-messages.md E2) ──
+
+function partsCheck(outcome) {
+  const reqs = [];
+  return { reqs, check: async (req) => { reqs.push(req); return typeof outcome === 'function' ? outcome(req) : outcome; } };
+}
+
+test('suggest_reply is checked with the customer messages since the office last wrote; the card keeps the parts', async () => {
+  // Value: protects=a WhatsApp suggestion covers every ask before the owner sees it; fails_when=the check reads the wrong messages or the parts are lost; why_new=E2, eng E1; seam=fake Bird, fake check
+  const seen = fakeSeen();
+  seen.record([rowFor(msg('m1', 'inbound', DANA, 1000))]);
+  const check = partsCheck({ go: true, parts: [{ label: 'Ship date', wants: true, state: 'answered' }, { label: 'Invoice', wants: true, state: 'acknowledged' }] });
+  const { deps, suggested } = reqDeps({ seen, replyCheck: check, answers: [
+    json(200, { data: [msg('m1', 'inbound', DANA, 1000, { text: 'Old ask' }), msg('m3', 'inbound', DANA, 3000, { text: 'When does it ship?' }), msg('m4', 'inbound', DANA, 4000, { text: 'And the invoice?' })] }),
+    json(200, { data: [msg('m2', 'outbound', DANA, 2000, { text: 'We got your order.' })] })
+  ] });
+  const r = await handleWhatsAppRequest(deps, 'ana', 'suggest_reply', { contact: DANA, text: 'Ships Friday; invoice by Monday.' });
+  assert.equal(r.status, 200);
+  const req = check.reqs[0];
+  assert.equal(req.channel, 'whatsapp');
+  assert.equal(req.path, 'card');
+  assert.deepEqual(req.collected.messages.map((m) => m.text), ['When does it ship?', 'And the invoice?'], 'only after the newest office message');
+  assert.equal(req.collected.earlier, 'We got your order.');
+  assert.equal(suggested[0].parts.length, 2);
+});
+
+test('a suggestion that skips a part files no card; Bird down files it as not checked (D15)', async () => {
+  // Value: protects=no half reply reaches the owner, and an outage never blocks the owner's card; fails_when=a miss is filed, or Bird down blocks the suggestion; why_new=E2, S14; seam=fake Bird, fake check
+  const seen = fakeSeen();
+  seen.record([rowFor(msg('m1', 'inbound', DANA, 1000))]);
+  const miss = partsCheck({ go: false, held: false, error: 'No suggestion was filed: your reply skips a part of the WhatsApp messages it answers: "Invoice".' });
+  const a = reqDeps({ seen, replyCheck: miss, answers: [json(200, { data: [msg('m3', 'inbound', DANA, 3000, { text: 'Ship? Invoice?' })] }), json(200, { data: [] })] });
+  const r = await handleWhatsAppRequest(a.deps, 'ana', 'suggest_reply', { contact: DANA, text: 'Ships Friday.' });
+  assert.equal(r.status, 409);
+  assert.match(r.body.error, /"Invoice"/);
+  assert.equal(a.suggested.length, 0);
+  const down = partsCheck((req) => ('unreadable' in req.collected ? { go: true, unchecked: true } : { go: false, error: 'unexpected' }));
+  const b = reqDeps({ seen, replyCheck: down, answers: [json(500, {}), json(500, {})] });
+  const ok = await handleWhatsAppRequest(b.deps, 'ana', 'suggest_reply', { contact: DANA, text: 'Ships Friday.' });
+  assert.equal(ok.status, 200);
+  assert.equal(b.suggested[0].partsUnchecked, true);
+});
+
+test('more than five customer messages since the last reply is unreadable, and media is named by kind', async () => {
+  const many = Array.from({ length: 6 }, (_, i) => msg(`n${i}`, 'inbound', DANA, 5000 + i, { text: `ask ${i}` }));
+  const client = { listMessages: async (q) => ({ data: q.direction === 'inbound' ? many : [] }) };
+  assert.deepEqual(await wa.chatSinceLastReply(client, DANA), { unreadable: 'too-many' });
+  const voice = { ...msg('v1', 'inbound', DANA, 9000), text: undefined, audio: { id: 'a1', mime_type: 'audio/ogg' } };
+  const one = await wa.chatSinceLastReply({ listMessages: async (q) => ({ data: q.direction === 'inbound' ? [voice] : [] }) }, DANA);
+  assert.deepEqual(one.messages[0].media, ['voice note']);
+});

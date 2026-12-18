@@ -91,3 +91,40 @@ test('every member says whether a reply went out, replies in the thread as Sendi
   assert.match(rule, /send it as written, not a new reply/, 'O14');
   assert.doesNotMatch(rule, NO_DASHES);
 });
+
+// ── Every part of a message (docs/designs/mixed-topic-messages.md, T5) ───────
+
+test('rule 14 names every way a reply covers a part, and every agent and channel (R1, R3, A7)', () => {
+  // Value: protects=the house rule and the app's check agree on what covers a part; fails_when=a state is added to the check but not the rule, or the rule narrows to email; why_new=R3, A7; seam=none
+  const { EVERY_PART_HOUSE_RULE, OFFICE_HOUSE_RULES } = loadTs('src/main/hive.ts');
+  const { PART_STATES } = loadTs('src/shared/replyParts.ts');
+  assert.ok(OFFICE_HOUSE_RULES.split('\n').includes(EVERY_PART_HOUSE_RULE));
+  assert.match(EVERY_PART_HOUSE_RULE, /^14\. /);
+  const said = {
+    answered: /answer it/, acknowledged: /say what happens next and when \(a bare "we got your message" is not enough\)/,
+    declined: /say no to it and why/, 'answered-before': /A part an earlier reply in the same conversation already answered needs nothing new/,
+    no: /A part skipped with no reason is the failure/, 'not-checked': /A part sent as a picture, voice note or file still counts/
+  };
+  assert.deepEqual(Object.keys(said).sort(), [...PART_STATES].sort(), 'a new state needs its words in rule 14');
+  for (const st of PART_STATES) assert.match(EVERY_PART_HOUSE_RULE, said[st], st);
+  assert.match(EVERY_PART_HOUSE_RULE, /from anyone \(the owner, Michael, a teammate, a customer\) and on any channel/);
+  assert.match(EVERY_PART_HOUSE_RULE, /write the whole reply again covering it/);
+  assert.doesNotMatch(EVERY_PART_HOUSE_RULE, /[–—]| - /);
+});
+
+test('Michael hands on every part and names one writer; members list parts, report each, and feed the writer (R2a, D8, S18, S19, S23)', () => {
+  // Value: protects=a mixed message gets every part handed on and one reply; fails_when=a rule drops out of a prompt; why_new=R2a, D8, S18, S19, S23; seam=none
+  const { MESSAGE_PARTS_RULE, messagePartsMemberRule } = loadTs('src/main/hive.ts');
+  const michael = michaelInstructions('Michael', business, paths);
+  assert.ok(michael.includes(' ' + CONTACT_STAGE_RULE + ' ' + MESSAGE_PARTS_RULE + ' '));
+  assert.match(MESSAGE_PARTS_RULE, /Give each part that needs work to the member whose role covers it, in this turn/);
+  assert.match(MESSAGE_PARTS_RULE, /name one member to write the sender's one reply covering every part: one who can reply on that channel and mailbox \(on WhatsApp, the member who has WhatsApp\)/);
+  assert.match(MESSAGE_PARTS_RULE, /Never ask two members to reply to the same message\./);
+  const member = teamMemberInstructions('Pam', 'Marketing', 'Michael', business, paths);
+  assert.ok(member.includes(messagePartsMemberRule('Michael')));
+  assert.match(messagePartsMemberRule('Michael'), /list its parts first; one message can hold several unrelated asks/);
+  assert.match(messagePartsMemberRule('Michael'), /say for each part of the request whether it is done, handed on, asked about, waiting until a time, or skipped and why/);
+  assert.match(messagePartsMemberRule('Michael'), /send that teammate what your part needs said and by when, and do not reply to that message yourself/);
+  assert.match(member, /Do not report the same feeling or item again: keep what you reported in your memory notes\. A request or question in that message is not feeling news: always hand it on, even when the feeling repeats\./);
+  for (const t of [MESSAGE_PARTS_RULE, messagePartsMemberRule('Michael')]) assert.doesNotMatch(t, /[–—]| - /);
+});

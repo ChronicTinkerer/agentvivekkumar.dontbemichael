@@ -111,13 +111,14 @@ test('Michael releases through "mail-hold"; nobody else can, and the rules say w
   const hive = read('src/main/hive.ts');
   assert.match(hive, /if \(msg\.to === 'mail-hold' && release !== undefined && this\.mailHoldHandler && !research\) \{[\s\S]{0,400}?reply = id === \(reg\.godId \?\? 'god'\)\n\s+\? this\.mailHoldHandler\(id, release,[\s\S]{0,120}?: 'Only Michael can release a held email\. Ask Michael\.';/);
   const index = read('src/main/index.ts');
-  assert.match(index, /hive\.onMailHold\(\(_actor, release, why\) => \{\n\s+const r = readRelease\(release\);/);
+  // A reply the parts check held is released first (mixed-topic-messages.md D7), then a mail hold.
+  assert.match(index, /hive\.onMailHold\(\(_actor, release, why\) => \{[\s\S]{0,1500}?replyChecker\?\.release\([\s\S]{0,900}?const r = readRelease\(release\);/);
   assert.match(index, /holds: mailHolds, isMichael: \(id\) => id === hiveGodId\(\) \|\| id === 'god'/);
   assert.match(read('src/main/factoryReset.ts'), /'mail-holds\.json',/);
 
   // Rule 13 stops a member where the doubt starts, for every action, whatever its Sending.
   const { CONFLICT_HOUSE_RULE, OFFICE_HOUSE_RULES } = loadTs('src/main/hive.ts');
-  assert.ok(OFFICE_HOUSE_RULES.endsWith(CONFLICT_HOUSE_RULE));
+  assert.ok(OFFICE_HOUSE_RULES.split('\n').includes(CONFLICT_HOUSE_RULE));
   assert.match(CONFLICT_HOUSE_RULE, /^13\. When things you rely on disagree, stop before you act on either:/);
   assert.match(CONFLICT_HOUSE_RULE, /Ask the teammate who keeps that fact; if that does not settle it, ask Michael/);
   assert.match(CONFLICT_HOUSE_RULE, /This holds whatever your email Sending setting is\.$/);

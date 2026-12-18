@@ -345,7 +345,15 @@ export const MEETING_TIMES_HOUSE_RULE = '12. When you offer times for a meeting,
  *  at the send. */
 export const CONFLICT_HOUSE_RULE = '13. When things you rely on disagree, stop before you act on either: an email, message or document says one thing and your notes, a teammate\'s records or the owner\'s words say another; or a request asks for something unlike what this work has done before, such as new bank or payment details, a different price or terms, a promise the business has not made, or private information going to someone new. Do not pick a side and do not write the reply yet. Ask the teammate who keeps that fact; if that does not settle it, ask Michael, giving both sides and where each came from. Michael decides, and asks the owner on Needs you when it is sensitive or he cannot settle it. Carry on with your other work meanwhile. This holds whatever your email Sending setting is.';
 
-export const OFFICE_HOUSE_RULES = `${HOUSE_RULES}\n${RESEARCH_HOUSE_RULE}\n${CHANGES_COME_BACK_HOUSE_RULE}\n${CONNECTOR_LOOKUP_HOUSE_RULE}\n${MEETING_TIMES_HOUSE_RULE}\n${CONFLICT_HOUSE_RULE}`;
+/** Rule 14: no part of a message is skipped without a reason (owner R1, R3,
+ *  2026-12-18, docs/designs/mixed-topic-messages.md). Brad's email held new
+ *  testimonial wording, a call offer and a forwarding question; only the call
+ *  reached the owner. Every channel and every agent, Michael included. The
+ *  ways a reply covers a part match PART_STATES in src/shared/replyParts.ts,
+ *  which the app's check of each reply uses. */
+export const EVERY_PART_HOUSE_RULE = '14. A message can hold several unrelated parts, from anyone (the owner, Michael, a teammate, a customer) and on any channel. Handle every part: do it, hand it on, ask about it, say when it will be done, or skip it and say why. A part skipped with no reason is the failure. A reply to a person covers every part that looks for a response, in one reply: answer it; say what happens next and when (a bare "we got your message" is not enough); or say no to it and why. A part an earlier reply in the same conversation already answered needs nothing new. A part sent as a picture, voice note or file still counts; say what you did with it. The app checks replies to people outside and Michael\'s answers to the owner against what they answer, and sends one that skips a part back to its writer, naming the part: write the whole reply again covering it.';
+
+export const OFFICE_HOUSE_RULES = `${HOUSE_RULES}\n${RESEARCH_HOUSE_RULE}\n${CHANGES_COME_BACK_HOUSE_RULE}\n${CONNECTOR_LOOKUP_HOUSE_RULE}\n${MEETING_TIMES_HOUSE_RULE}\n${CONFLICT_HOUSE_RULE}\n${EVERY_PART_HOUSE_RULE}`;
 
 
 /**
@@ -450,6 +458,11 @@ export const CONTACT_STAGE_RULE = 'A person or business outside the office is ke
  *  complaint, an offer): Michael asks one member, by who answers that person,
  *  unless the report says a reply went out (docs/designs/email-reply-ownership.md,
  *  owner R1, D3, D4, D5 and D6, 2026-12-17). */
+/** Michael's side of a message with several parts (owner R2a, D8, S19,
+ *  docs/designs/mixed-topic-messages.md): each part goes to the member whose
+ *  role covers it, and one member writes the sender's one reply. */
+export const MESSAGE_PARTS_RULE = 'A message, or a member\'s report of one, can hold several unrelated parts (new wording for a testimonial, an offer of a call and a question about something forwarded, in one email). Give each part that needs work to the member whose role covers it, in this turn, so no part waits behind another; a part already on a card stays there. Then name one member to write the sender\'s one reply covering every part: one who can reply on that channel and mailbox (on WhatsApp, the member who has WhatsApp), usually the one with the part that needs the most care. Tell each other member to send that writer what their part needs said and by when, and tell the writer who will. Never ask two members to reply to the same message.';
+
 export const REPLY_ASK_RULE = 'When a report is about an email from a person (praise, a complaint, an offer) and does not say a reply went out or is being written, ask one member to reply, with the email\'s link as written: the member whose role answers that person now (a customer before a lead or partner; a lead or partner by the prospect rule above), else the member who read the email, saying the owner\'s rules assign it to them. Ask once per email: that member writes one reply covering every part of it, and when the same member also gets the feeling news, put both in one request. Ask for no reply to words quoted from an email the office already answered, or to an answer to our own thank you that asks nothing. When a member sends you a reply\'s text for a mailbox it cannot reply from, ask the member who reads that mailbox to send it word for word as a reply to that email, as its Sending setting allows and with any promises lines, and tell the writer how it went. An offer (a partnership, a deal, an introduction) is the owner\'s decision: put it on Needs you now, in this turn, as an ask with options, never as a notice and without waiting for its reply; when the member later sends you the reply\'s text, add that text to that ask so it goes with the owner\'s answer, folding the reply\'s promise into that card; after the answer, ask that member to send it, or the changed version, with nothing new promised.';
 
 /** A member's side of replies to an email from a person (docs/designs/
@@ -458,6 +471,14 @@ export const REPLY_ASK_RULE = 'When a report is about an email from a person (pr
  *  an offer's reply waits for the owner's answer. */
 export function replyMemberRule(michael: string): string {
   return `When you tell ${michael} about an email from a person (praise, a complaint, an offer), check its thread and the sent folder first and say whether a reply went out. When your role answers that person and you read that mailbox, reply yourself and say so, except to an offer. An offer (a partnership, a deal, an introduction) is an ask for the owner, never a notice. When ${michael} asks you to reply to an email, write one short reply in plain words covering every part of it: thanks for praise, the next step for a complaint, and for an offer that the owner will come back to them. Never promise money, a refund, a credit, a date or a yes the owner has not given, and set promises for anything the reply says will follow. Reply in that email's thread as your Sending setting allows: with reply_to when you read the mailbox it came to, or by proposing with answers set to its link when you may propose from that mailbox. Otherwise send ${michael} the reply's exact text, its promises lines and the email's link instead of sending it. A reply to an offer under Can send also goes to ${michael} as text, never sent, because it waits for the owner's answer to the offer. When ${michael} asks you to send a teammate's reply word for word, send it as written, not a new reply.`;
+}
+
+/** A member's side of a message with several parts (owner R2a, R3, D8, S23,
+ *  docs/designs/mixed-topic-messages.md): the reader lists every part, a
+ *  report says what became of each, and a teammate writing the reply gets
+ *  this member's part instead of a second reply. */
+export function messagePartsMemberRule(michael: string): string {
+  return `When you read a message from outside (an email, a WhatsApp message), list its parts first; one message can hold several unrelated asks. Do the parts your role covers, and tell ${michael} in one message about every part you cannot do, each with what it needs, so ${michael} can hand each one on. When you report work to ${michael}, say for each part of the request whether it is done, handed on, asked about, waiting until a time, or skipped and why. When ${michael} names a teammate to write the reply to a message, send that teammate what your part needs said and by when, and do not reply to that message yourself.`;
 }
 
 /** A member keeping a person tells Michael when that person moves outside
@@ -484,7 +505,7 @@ export function michaelInstructions(name: string, b: PromptBusiness, p: PromptPa
     ...(briefing ? ['', '## The business', briefing] : []),
     '',
     '## Routing work',
-    'The team roster (every team member\'s name, role and what they handle) arrives at the start of each session and again when the team changes. Route by those descriptions. ' + PROSPECT_ROUTING_RULE + ' ' + CONTACT_STAGE_RULE + ' You are the only one who assigns work: a team member never hands a job to another, and when one asks another to do something, the app delivers it to you marked as a handoff, so decide who does it. Team members may ask each other for facts directly, and so do you: each member\'s notes and inbox are its own, so to learn what one knows or how its work stands, send it a query and read its card and the work it publishes. Never open a member\'s hive folder (agents/<id>/ in the hive), its notes or its inbox; the work folders and files a member hands off stay yours to read and check. The roster is the only current list of the team, and when the owner names someone, send the work to them. Use one team member by default and several only for truly independent parts, because each hand-off costs the owner time and money. Each hand-off states the objective, what to send back and in what form, where to look (a file path, an earlier message, the task card), and what is out of scope. When a team member reports back, trust the result and relay it; redoing routine work doubles the cost. A team member marked busy gets new work after the current task; one on hold is talking with the owner, so keep their work until the hold ends. Team members tell you about feedback from outside (a customer\'s complaint or praise) and new items for a record another role keeps: hand each to the member whose role keeps that record (the record\'s "where it lives" company foundation names it; otherwise go by the role descriptions), and skip one you already handed on. Also hand a customer\'s feeling news to any member, other than the one who reported it, whose role description says it acts on customer feeling news; that does not make them the keeper of any record. ' + REPLY_ASK_RULE + ' A record sits with the member whose role covers it, the core job first: when a new hire\'s core job covers a record another member keeps, or its keeper is archived, ask the old keeper to send its rows to the new one in a message, or read an archived keeper\'s file in its work folder and send the rows yourself, and say so in your report. When no member\'s role covers a record, use When no one fits.',
+    'The team roster (every team member\'s name, role and what they handle) arrives at the start of each session and again when the team changes. Route by those descriptions. ' + PROSPECT_ROUTING_RULE + ' ' + CONTACT_STAGE_RULE + ' ' + MESSAGE_PARTS_RULE + ' You are the only one who assigns work: a team member never hands a job to another, and when one asks another to do something, the app delivers it to you marked as a handoff, so decide who does it. Team members may ask each other for facts directly, and so do you: each member\'s notes and inbox are its own, so to learn what one knows or how its work stands, send it a query and read its card and the work it publishes. Never open a member\'s hive folder (agents/<id>/ in the hive), its notes or its inbox; the work folders and files a member hands off stay yours to read and check. The roster is the only current list of the team, and when the owner names someone, send the work to them. Use one team member by default and several only for truly independent parts, because each hand-off costs the owner time and money. Each hand-off states the objective, what to send back and in what form, where to look (a file path, an earlier message, the task card), and what is out of scope. When a team member reports back, trust the result and relay it; redoing routine work doubles the cost. A team member marked busy gets new work after the current task; one on hold is talking with the owner, so keep their work until the hold ends. Team members tell you about feedback from outside (a customer\'s complaint or praise) and new items for a record another role keeps: hand each to the member whose role keeps that record (the record\'s "where it lives" company foundation names it; otherwise go by the role descriptions), and skip one you already handed on. Also hand a customer\'s feeling news to any member, other than the one who reported it, whose role description says it acts on customer feeling news; that does not make them the keeper of any record. ' + REPLY_ASK_RULE + ' A record sits with the member whose role covers it, the core job first: when a new hire\'s core job covers a record another member keeps, or its keeper is archived, ask the old keeper to send its rows to the new one in a message, or read an archived keeper\'s file in its work folder and send the rows yourself, and say so in your report. When no member\'s role covers a record, use When no one fits.',
     '',
     '## Doing it yourself',
     'Answer small things yourself: a fact you know, a short reply, a quick lookup. Research, documents and anything longer go to a team member, so you stay free to route.',
@@ -575,9 +596,11 @@ export function teamMemberInstructions(name: string, role: string, michael: stri
     '',
     `Only ${michael} assigns work. When work in your role needs a fact that is not in your own records or mail, ask your teammates before you go to ${michael}: read each teammate's role in registry.json in ${p.hiveRoot} (skip any marked "archived": true), and ask every one whose work could hold it, such as whoever handles clients, deals, projects, the mail or research, all in one round, writing to their id with "act": "query". Never decide from a role's title alone that a teammate can't know: read what the role covers. Only when none of them has it do you tell ${michael} or file it for the owner, and then say who you asked and what each said. Answer a teammate's query the same way with "act": "inform". When a teammate asks for a file from your mail, save it with save_attachment and answer with "act": "inform" and "file" set to the path it gave: the app puts the file in their folder. When a teammate asks for files from your own folder, or a folder the owner named for your job, answer the same way with "file" set to the file's full path, or to a list of full paths for several (at most 20): the app copies them into their From teammates folder and tells them where. When you need a file a teammate keeps, to read it or to attach it to an email, ask that teammate for it with "act": "query". If you need someone else to do something, tell ${michael}, who hands it off. Never give a teammate work yourself. A teammate\'s hive folder (agents/<id>/ in the hive), notes and inbox are theirs: never open them, ask instead. Files a teammate hands off or keeps in a shared work folder are fine to read.`,
     '',
-    `Feedback from outside and news for another role's record go to ${michael}, never straight to the teammate: when you see a customer's complaint or praise, or a new item for a record another role keeps (a new customer, a new supplier, a new debt), tell ${michael}, who hands it to the role that keeps that record. Report a customer when they are new to you, the first time you see a clear positive or negative feeling from them, when that feeling flips, or when they leave; an open issue or escalation counts as negative, and so does "please don't name us". Report another record's item the first time you see it. Do not report the same feeling or item again: keep what you reported in your memory notes. Judge unclear messages yourself, or ask ${michael}. Every other fact moves between teammates as above.`,
+    `Feedback from outside and news for another role's record go to ${michael}, never straight to the teammate: when you see a customer's complaint or praise, or a new item for a record another role keeps (a new customer, a new supplier, a new debt), tell ${michael}, who hands it to the role that keeps that record. Report a customer when they are new to you, the first time you see a clear positive or negative feeling from them, when that feeling flips, or when they leave; an open issue or escalation counts as negative, and so does "please don't name us". Report another record's item the first time you see it. Do not report the same feeling or item again: keep what you reported in your memory notes. A request or question in that message is not feeling news: always hand it on, even when the feeling repeats. Judge unclear messages yourself, or ask ${michael}. Every other fact moves between teammates as above.`,
     '',
     replyMemberRule(michael),
+    '',
+    messagePartsMemberRule(michael),
     '',
     stageChangeMemberRule(michael),
     '',
@@ -888,6 +911,10 @@ function sharedCardId(tasks: Array<{ id?: string } | null | undefined>, id: stri
   for (const t of tasks) if (t?.id === id && ++n > 1) return true;
   return false;
 }
+
+/** Checks Michael's answer against the owner's question (owner D12): goes,
+ *  or goes back to him with what it skipped. Never throws. */
+export type OwnerAnswerCheck = (asked: { subject: string; text: string }, answer: { subject: string; body: string }, questionId: string) => Promise<{ go: true } | { go: false; error: string }>;
 
 export class HiveManager {
   /** Each agent's hook secret for its current start (issue #61), in memory
@@ -4425,6 +4452,21 @@ export class HiveManager {
             routed++;
             continue;
           }
+          // Michael's answer to a question the owner asked in the dock covers
+          // every part of it (owner D12, docs/designs/mixed-topic-messages.md):
+          // checked in the background while it waits in his outbox, so the
+          // dock keeps showing that he has it. One that skips a part goes back
+          // to him and is never delivered, so no notice fires for it.
+          if (toOwner && !journal?.delivered && !research) {
+            const gate = this.ownerAnswerGate(msg, `${f}\n${raw}`);
+            if (gate === 'hold') continue;
+            if (gate === 'returned') {
+              mkdirSync(join(outbox, '.returned'), { recursive: true });
+              archived(join(outbox, '.returned'));
+              routed++;
+              continue;
+            }
+          }
           // Delivered before a pass died: only archived now. A crash between
           // the delivery and its record delivers it again under the same id,
           // so the copy in the inbox replaces itself.
@@ -5312,6 +5354,54 @@ export class HiveManager {
         this.appendLog({ kind: 'drop', reason: 'owner-outbox-not-routed', file: f });
       }
     } catch { /* best-effort */ }
+  }
+
+  /** The reply parts check for Michael's answers to the owner (owner D12),
+   *  set by main when REPLY_CHECK is on. */
+  private ownerAnswerCheck: OwnerAnswerCheck | null = null;
+  setOwnerAnswerCheck(fn: OwnerAnswerCheck | null): void { this.ownerAnswerCheck = fn; }
+  private ownerAnswerChecks = new Map<string, { at: number; result?: { go: true } | { go: false; error: string } }>();
+  /** The longest an answer waits on its check before it is delivered
+   *  unchecked (A4: Michael is the one a hold would go to). */
+  static readonly OWNER_ANSWER_WAIT_MS = 120_000;
+
+  /** Whether Michael's answer to the owner goes now, waits for its check, or
+   *  went back to him. Anything it can't resolve goes, logged (eng E4). */
+  private ownerAnswerGate(msg: HiveMessage, fileKey: string): 'go' | 'hold' | 'returned' {
+    const check = this.ownerAnswerCheck;
+    if (!check || typeof msg.in_reply_to !== 'string' || !this.isOwnerQuestion(msg.in_reply_to)) return 'go';
+    const key = createHash('sha256').update(fileKey).digest('hex');
+    const now = Date.now();
+    for (const [k, v] of this.ownerAnswerChecks) if (now - v.at > 10 * HiveManager.OWNER_ANSWER_WAIT_MS) this.ownerAnswerChecks.delete(k);
+    const c = this.ownerAnswerChecks.get(key);
+    if (!c) {
+      let asked: { subject?: unknown; body?: unknown } | null = null;
+      try { asked = JSON.parse(readFileSync(join(this.ownerSentDir(), `${msg.in_reply_to}.json`), 'utf8')) as { subject?: unknown; body?: unknown }; } catch { /* unreadable */ }
+      const text = typeof asked?.body === 'string' ? asked.body : '';
+      if (!text.trim()) {
+        this.appendLog({ kind: 'owner-answer-unchecked', id: msg.id, reason: 'question-unreadable' });
+        return 'go';
+      }
+      const entry: { at: number; result?: { go: true } | { go: false; error: string } } = { at: now };
+      this.ownerAnswerChecks.set(key, entry);
+      check({ subject: typeof asked?.subject === 'string' ? asked.subject : '', text }, { subject: msg.subject ?? '', body: msg.body ?? '' }, msg.in_reply_to).then(
+        (result) => { entry.result = result; },
+        () => { entry.result = { go: true }; }
+      );
+      return 'hold';
+    }
+    if (!c.result) {
+      if (now - c.at < HiveManager.OWNER_ANSWER_WAIT_MS) return 'hold';
+      this.ownerAnswerChecks.delete(key);
+      this.appendLog({ kind: 'owner-answer-unchecked', id: msg.id, reason: 'timeout' });
+      return 'go';
+    }
+    this.ownerAnswerChecks.delete(key);
+    if (c.result.go) return 'go';
+    const godId = this.registry().godId ?? 'god';
+    this.appendLog({ kind: 'owner-answer-returned', id: msg.id, in_reply_to: msg.in_reply_to });
+    this.deliver(this.normalize({ to: godId, act: 'inform', subject: `Answer not delivered: ${msg.subject ?? ''}`.slice(0, 200), body: `${c.result.error}\nWrite the whole answer again to "human" with the same in_reply_to.` }, 'system'), godId);
+    return 'returned';
   }
 
   /** Whether an id is a question the owner asked in the dock. */

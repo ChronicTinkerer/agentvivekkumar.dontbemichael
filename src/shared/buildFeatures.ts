@@ -80,3 +80,9 @@ export const SHOW_LOCAL_GIT = true;
  *  (docs/designs/google-workspace.md): the Google block in Settings, Google on
  *  Capabilities and md-google. Sign in also needs the build's Google key. */
 export const SHOW_GOOGLE = true;
+
+/** Replies that cover every part (docs/designs/mixed-topic-messages.md, owner
+ *  D1, 2026-12-18): the app checks each reply to an email, a WhatsApp message
+ *  or the owner with the messages it answers, and sends back one that skips a
+ *  part. Off restores today's send paths; the house rule text stays. */
+export const REPLY_CHECK = true;

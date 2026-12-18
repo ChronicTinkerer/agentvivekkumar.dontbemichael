@@ -12,6 +12,9 @@
  *
  * The fetch, clock and timers are injected so tests run without a network.
  */
+import { REPLY_CHECK } from '../shared/buildFeatures';
+import { REPLY_CHECK_MAX, type AnsweredMessage, type ReplyPart } from '../shared/replyParts';
+import type { ReplyChecker } from './replyCheck';
 import type Database from 'better-sqlite3';
 import {
   WHATSAPP_TOOL_OPS, birdRegionOf, contactKey, maskPhone, quietSince, quotedName, secretRefForWhatsApp, whatsappAccess, whatsappHolder, whatsappToolsJustAttached, windowOpenUntil,
@@ -499,7 +502,7 @@ export class WhatsAppService {
 
 // ── md-whatsapp tool calls ──────────────────────────────────────────────────
 
-export interface SuggestInput { agentId: string; contact: string; name: string | null; text: string; why?: string; lastInboundAt: number | null }
+export interface SuggestInput { agentId: string; contact: string; name: string | null; text: string; why?: string; lastInboundAt: number | null; parts?: ReplyPart[]; partsUnchecked?: boolean }
 
 export interface WhatsAppRequestDeps {
   getConfig: () => WhatsAppAccessConfig;
@@ -507,6 +510,8 @@ export interface WhatsAppRequestDeps {
   seen: WhatsAppSeen;
   /** Files a suggestion card on Needs you; returns its id. */
   suggest?: (input: SuggestInput) => string;
+  /** The reply parts check (docs/designs/mixed-topic-messages.md, E2). */
+  replyCheck?: Pick<ReplyChecker, 'check'>;
   memberFolder?: (agentId: string) => string | undefined;
   documentText?: (path: string) => Promise<string | null>;
   tellMichael?: (subject: string, body: string) => void;
@@ -583,6 +588,32 @@ function readable(m: BirdMessage): Record<string, unknown> & { instruction_like?
   return { ...base, untrusted: true, ...(marked.instruction_like ? { instruction_like: marked.instruction_like } : {}) };
 }
 
+const MEDIA_WORDS: Record<string, string> = { image: 'picture', video: 'video', audio: 'voice note', sticker: 'sticker', document: 'file' };
+
+/** The customer's messages a suggested reply answers: those after the
+ *  office's newest message in the chat (from the office or the owner's
+ *  phone), newest five, from the same pair of lists read_chat uses (eng E1).
+ *  That newest office message is kept as the earlier reply. More than five
+ *  is unreadable, never judged on part of them. */
+export async function chatSinceLastReply(client: Pick<BirdClient, 'listMessages'>, contact: string): Promise<{ messages: AnsweredMessage[]; earlier?: string } | { unreadable: string }> {
+  const addr = birdAddress(contact);
+  const [inbound, outbound] = await Promise.all([
+    client.listMessages({ limit: 20, direction: 'inbound', from: addr }),
+    client.listMessages({ limit: 5, direction: 'outbound', to: addr })
+  ]);
+  const lastOut = [...outbound.data].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)).at(-1);
+  const since = lastOut ? Date.parse(lastOut.created_at) : -Infinity;
+  const fresh = inbound.data.filter((m) => Date.parse(m.created_at) > since).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  if (fresh.length > REPLY_CHECK_MAX.messages) return { unreadable: 'too-many' };
+  const messages = fresh.map((m): AnsweredMessage => {
+    const media = mediaOf(m);
+    const text = String(m.text?.body ?? media?.media.caption ?? m.interactive_reply?.title ?? '');
+    return { from: m.from?.display_name ? `${m.from.display_name} (customer)` : 'customer', text, ...(media ? { media: [MEDIA_WORDS[media.kind] ?? 'file'] } : {}) };
+  });
+  const earlier = lastOut?.text?.body ? String(lastOut.text.body) : undefined;
+  return { messages, ...(earlier ? { earlier } : {}) };
+}
+
 /**
  * One md-whatsapp tool call, already authenticated by the broker token (so
  * `agentId` is trusted). Checks whatsappAccess, then runs it. Never throws.
@@ -641,7 +672,20 @@ async function runRequest(deps: WhatsAppRequestDeps, agentId: string, op: string
     if (!summary) return { status: 404, body: { error: 'That chat is not one the office has seen. Use list_chats.' } };
     if (!deps.suggest) return { status: 503, body: { error: 'Suggestions are not available right now. Tell Michael.' } };
     const why = typeof body.why === 'string' ? body.why.trim().slice(0, 300) : undefined;
-    const id = deps.suggest({ agentId, contact, name: summary.name, text, why, lastInboundAt: summary.lastInboundAt });
+    // Checked with the customer's messages since the office last wrote (E2,
+    // eng E1). A suggestion that skips a part is not filed; one the check
+    // can't read is filed as "not checked", since the owner sends it (S14).
+    let checked: { parts?: ReplyPart[]; partsUnchecked?: boolean } = {};
+    if (REPLY_CHECK && deps.replyCheck) {
+      const client = deps.client();
+      const collected = client ? await chatSinceLastReply(client, contact).catch(() => ({ unreadable: 'bird' })) : { unreadable: 'no-key' };
+      if (!('messages' in collected) || collected.messages.length) {
+        const out = await deps.replyCheck.check({ channel: 'whatsapp', path: 'card', writer: agentId, key: `whatsapp\u0000${contact}`, reply: { text }, collected });
+        if (!out.go) return { status: 409, body: { error: out.error } };
+        checked = out.unchecked ? { partsUnchecked: true } : out.parts?.length ? { parts: out.parts } : {};
+      }
+    }
+    const id = deps.suggest({ agentId, contact, name: summary.name, text, why, lastInboundAt: summary.lastInboundAt, ...checked });
     return { status: 200, body: { suggestion: id, state: 'waiting for the owner on Needs you', next: 'The owner sends it from the office or from the phone, or changes it. You get a message either way; there is nothing to send yourself.' } };
   }
 

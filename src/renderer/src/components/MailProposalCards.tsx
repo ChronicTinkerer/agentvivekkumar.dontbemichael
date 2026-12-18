@@ -12,6 +12,8 @@ import { emailHref, parseEmailHref } from '@shared/emailLink';
 import { EmailChip } from '@/markdown/EmailChip';
 import { Icon } from './Icon';
 import { InfoTip } from './InfoTip';
+import { ReplyAsks } from './ReplyAsks';
+import { readStoredParts } from '@shared/replyParts';
 import { sizeWords } from './EmailTabView';
 import { useResolvedGodName } from '@/hooks/useResolvedGodName';
 import { WhatsAppSuggestionCard } from './WhatsAppSuggestionCard';
@@ -340,6 +342,9 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f }: { p: MailPro
           )}
         </div>
       )}
+      {/* The sender's asks, as the app's check found them, under the reply
+          they judge and above what it promises (D18, D19). */}
+      <ReplyAsks parts={readStoredParts(p.parts)} unchecked={p.partsUnchecked === true} edited={body !== p.body} heading={label} />
       {/* What the email promises for later: each becomes a card Michael keeps
           once it is sent (owner, 2026-11-27). */}
       {(p.promises?.length ?? 0) > 0 && (

@@ -1239,6 +1239,18 @@ These replace the CEO list's T8 and T9 wording for the screens; T9's join logic 
 
 Unresolved design decisions: none.
 
+## Build notes (2026-12-18)
+
+Built on mit/ceo-review-mixed-topics-57ab9a behind `REPLY_CHECK` (src/shared/buildFeatures.ts, on). Where the build differs from the plan text above:
+
+- Reply holds (D7) live in memory in `ReplyChecker` (src/main/replyCheck.ts), not as a new reason in the mail hold store. Michael releases one by writing to "mail-hold" with `"release": {"reply": "<id>"}`; the writer is told and its next send of that reply skips the check once. The injection hold in mailHolds is untouched. A restart forgets a hold; the writer's next send is checked again.
+- "Answered before" comes from the office's own earlier reply in the thread, which the reader passes to the check, not from a writer named `answered_in` parameter.
+- The email reader tells the office's own messages by their From address, not by Sent folder membership.
+- The heading of the asks list reads "Their asks" for every sender: the app does not know a sender's pronouns, so it never guesses His or Her.
+- Michael's answer to the owner waits in his outbox while checked, up to 2 minutes, then is delivered unchecked and logged (`owner-answer-unchecked`). One that skips a part goes to `.returned` in his outbox, never delivered, so no notice fires; he gets a system note naming the part.
+- New office log kinds: `reply-check-unread` (a background check kind, so an unreadable answer can be a failure report), `owner-answer-returned` and `owner-answer-unchecked` (no report). Each check writes one `reply-check` audit row with counts only.
+- House rule 14 carries the rule for every agent and channel; resumed members hear it through the existing house rules notice.
+
 ## GSTACK REVIEW REPORT
 
 | Review | Trigger | Why | Runs | Status | Findings |

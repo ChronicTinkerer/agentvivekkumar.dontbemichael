@@ -183,6 +183,13 @@ moving, and brings you only the decisions that need you.
 - When an email tells someone the office will do or send something later, Michael keeps a card
   for each promise once it is sent, until the follow up goes out. An email waiting on Ask me lists
   what it promises.
+- A reply covers every part of the message it answers. When an email or a WhatsApp message mixes
+  several asks, Michael hands each part to whoever's job it is and names one member to write the
+  one reply; the others send that member their part. A separate quick check reads each reply with
+  the message it answers before it goes out or onto Needs you, and one that skips a part goes back
+  to its writer. The card lists the sender's asks under the message, each Answered, Said when,
+  Declined or Not checked, greyed once you edit the text. Cards from the same email list each
+  other, and the email lists its cards. Michael's answers to you get the same check.
 - WhatsApp Business through your own Bird account, and you keep the WhatsApp Business app on your
   phone. The team member you choose reads new chats when a customer writes and suggests replies on
   Needs you, each with Send from the office or Copy to WhatsApp to send it from your phone; the card

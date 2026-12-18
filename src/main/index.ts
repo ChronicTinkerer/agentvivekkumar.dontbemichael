@@ -168,7 +168,8 @@ import { ControlRegistry } from './control';
 import { WorkerWakeWatchdog, type WorkerWakeFacts } from './workerWake';
 import { inboxNudgeText } from '../shared/hiveNudge';
 import { resolveGodName } from '../shared/godIdentity';
-import { SHOW_DELIVERY_SWITCH, SHOW_GOOGLE, SHOW_LOCAL_GIT, SHOW_MAILBOXES, SHOW_WHATSAPP } from '../shared/buildFeatures';
+import { REPLY_CHECK, SHOW_DELIVERY_SWITCH, SHOW_GOOGLE, SHOW_LOCAL_GIT, SHOW_MAILBOXES, SHOW_WHATSAPP } from '../shared/buildFeatures';
+import { ReplyChecker } from './replyCheck';
 import { GMAIL_SCOPE, GOOGLE_SERVICES, gmailScopes, hasGoogleTools, scopesFor, secretRefForGoogle, type GoogleAccount, type GoogleLevel, type GoogleService } from '../shared/google';
 import { TodayCalendar } from './todayCalendar';
 import { todayGetArgs } from '../shared/todayEvents';
@@ -1767,6 +1768,29 @@ const standingFit = standingFitCheck({
   log: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }
 });
 
+/** Replies that cover every part (docs/designs/mixed-topic-messages.md): the
+ *  app's check of each reply to an email, a WhatsApp message or the owner,
+ *  in the standing check's folder, with its command and engine. */
+const replyChecker = REPLY_CHECK ? new ReplyChecker({
+  cwd: () => {
+    const dir = officeDataPath(STANDING_CHECK_DIR);
+    mkdirSync(dir, { recursive: true });
+    try { ensureClaudePermissionsAccepted(dir); } catch { /* the check fails closed */ }
+    return dir;
+  },
+  command: () => readConfig().defaultCommand ?? 'claude',
+  modelEngine: () => {
+    const cfg = readConfig();
+    return { engine: cfg.godProvider ?? 'claude', engineModel: cfg.godModel };
+  },
+  env: () => memory.env(),
+  log: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } },
+  audit: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } },
+  tellMichael: (subject, text) => { if (hive.enabled()) hive.send({ to: hiveGodId(), act: 'inform', subject, body: text }, 'mail-hold'); },
+  michaelName: () => foundationsNameOf(hiveGodId()),
+  agentName: (id) => foundationsNameOf(id)
+}) : null;
+
 /** The fit check for a file added on a foundation card: the standing check's
  *  folder, command and engine (D3, D10). */
 const fileFit = fileFitCheck({
@@ -1940,6 +1964,7 @@ const integrationBroker = new IntegrationBroker({
     client: whatsappClient,
     seen: whatsappSeen,
     suggest: (input) => mailApprovals.fileWhatsApp(input).id,
+    ...(replyChecker ? { replyCheck: replyChecker } : {}),
     memberFolder: attachmentFolder,
     documentText: attachmentText,
     tellMichael: (subject, text) => { whatsappTell(hiveGodId(), 'inform', subject, text); },
@@ -1947,7 +1972,7 @@ const integrationBroker = new IntegrationBroker({
     log: (line) => console.log(line)
   }, agentId, op, body) : undefined,
   google: SHOW_GOOGLE ? (agentId, op, body) => handleGoogleRequest(googleRequestDeps(), agentId, op, body) : undefined,
-  mail: SHOW_MAILBOXES ? (agentId, op, body) => handleMailRequest(mailService, { outgoing: outgoingFiles, memberFolder: attachmentFolder, documentText: attachmentText, getConfig: () => readConfig(), audit: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }, organized: (moved) => hive.recordOrganized(moved), proposals: mailApprovals, fitCheck: standingFit, present: memberPresent, log: (line) => console.log(line), tellMichael: (subject, text) => { if (hive.enabled()) hive.send({ to: hiveGodId(), act: 'inform', subject, body: text }, 'mail'); }, holds: mailHolds, isMichael: (id) => id === hiveGodId() || id === 'god', michaelName: () => foundationsNameOf(hiveGodId()), agentName: (id) => foundationsNameOf(id) }, agentId, op, body) : undefined
+  mail: SHOW_MAILBOXES ? (agentId, op, body) => handleMailRequest(mailService, { outgoing: outgoingFiles, memberFolder: attachmentFolder, documentText: attachmentText, getConfig: () => readConfig(), audit: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }, organized: (moved) => hive.recordOrganized(moved), proposals: mailApprovals, fitCheck: standingFit, ...(replyChecker ? { replyCheck: replyChecker } : {}), present: memberPresent, log: (line) => console.log(line), tellMichael: (subject, text) => { if (hive.enabled()) hive.send({ to: hiveGodId(), act: 'inform', subject, body: text }, 'mail'); }, holds: mailHolds, isMichael: (id) => id === hiveGodId() || id === 'god', michaelName: () => foundationsNameOf(hiveGodId()), agentName: (id) => foundationsNameOf(id) }, agentId, op, body) : undefined
 });
 
 /** Absolute path to the bundled md-git MCP server (same place as md-mail's). */
@@ -7917,6 +7942,17 @@ function bootstrapHiveServices(): void {
   // Michael restarts a stuck member when the owner picks "Try <name> again".
   hive.onRestartRequest((agentId) => hookServer.restartRequested(agentId));
   hive.onMailHold((_actor, release, why) => {
+    // A reply held by the reply parts check (replyCheck.ts): its next send
+    // skips the check once, and its writer is told.
+    const reply = release && typeof release === 'object' && typeof (release as { reply?: unknown }).reply === 'string' ? (release as { reply: string }).reply : null;
+    if (reply !== null) {
+      const done = replyChecker?.release(reply.trim().slice(0, 100));
+      if (!done?.found) return 'Not released: no held reply has that id. Copy it from the held notice.';
+      if (done.writer && hive.enabled()) {
+        try { hive.send({ to: done.writer, act: 'inform', subject: 'Reply released', body: `${foundationsNameOf(hiveGodId())} released your held reply. Send it again as it was; it goes out without the parts check this once.${why.trim() ? ` Their note: ${why.trim().slice(0, 500)}` : ''}` }, 'mail-hold'); } catch { /* the release stands */ }
+      }
+      return `Released. ${done.writer ? foundationsNameOf(done.writer) : 'The writer'} was told and can send it now.`;
+    }
     const r = readRelease(release);
     if (!r) return 'Not released: give "release": {"mailbox": "...", "id": "..."} as the held notice shows.';
     const done = mailHolds.release(r.mailbox, r.id, why.trim());
@@ -7927,6 +7963,17 @@ function bootstrapHiveServices(): void {
   hive.onOntology((actor, payload) => ontology.handle(actor, payload));
   try { ontology.seed(); } catch (e) { console.error('[ontology] seed', e); }
   hive.setTrustLayer(trustLayer);
+  // Michael's answers to the owner cover every part of the question (D12).
+  if (replyChecker) {
+    hive.setOwnerAnswerCheck(async (asked, answer, questionId) => {
+      const out = await replyChecker.check({
+        channel: 'owner', path: 'owner', writer: hiveGodId(), key: `owner\u0000${questionId}`,
+        reply: { subject: answer.subject, text: answer.body },
+        collected: { messages: [{ from: 'the owner', subject: asked.subject, text: asked.text }] }
+      });
+      return out.go ? { go: true } : { go: false, error: out.error };
+    });
+  }
   hive.setResearchEnabled(() => !!readConfig().research?.on);
   hive.setResearchName(() => readConfig().research?.name);
   // The update that took the internet from the team (issue #230): an office
