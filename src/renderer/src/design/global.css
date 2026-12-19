@@ -233,6 +233,10 @@ canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
    With reduced motion it stays still and fades instead. */
 .cth-today-refresh-spin { animation: cth-spin 0.9s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .cth-today-refresh-spin { animation: none; opacity: 0.45; } }
+/* The street field's ring while an address is looked up, the same way
+   (docs/designs/address-lookup-feedback.md). */
+.cth-busy-spin { animation: cth-spin 0.9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .cth-busy-spin { animation: none; opacity: 0.45; } }
 
 /* Pulse (docs/designs/pulse-smart-view.md): a quiet tile's chip (5A), and a
    tile or chip that just moved between the grid and the chip row (3A). */

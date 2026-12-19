@@ -5094,7 +5094,8 @@ ipcMain.handle('backup:reopen', () => { allowQuit = true; restartApp(app); retur
 // ─── Address suggestions (shared/photon.ts) ──────────────────────────────────
 // What the owner typed in the street field goes to Photon (OpenStreetMap, free,
 // no key); the answers fill the address. Asked only from the street field, at
-// most every 300 ms, with a short wait; a recent answer is reused. Any failure
+// most every 300 ms, with a short wait; a recent answer is reused. Too soon
+// after the last ask is busy, not a failure: the field asks again. Any failure
 // is no suggestions: the fields are typed by hand as before. The request names
 // only the app, never the owner.
 const addressCache = new Map<string, AddressSuggestion[]>();
@@ -5105,7 +5106,7 @@ ipcMain.handle('address:suggest', async (_evt, typed: unknown, lang: unknown) =>
   const hit = addressCache.get(url);
   if (hit) return { ok: true, suggestions: hit };
   const now = Date.now();
-  if (now - addressLastAt < 300) return { ok: false };
+  if (now - addressLastAt < 300) return { ok: false, busy: true };
   addressLastAt = now;
   try {
     const res = await net.fetch(url, { headers: { 'User-Agent': `DontBeMichael/${app.getVersion()} (open source desktop app)` }, signal: AbortSignal.timeout(4000) });

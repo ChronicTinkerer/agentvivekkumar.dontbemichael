@@ -407,7 +407,8 @@ moving, and brings you only the decisions that need you.
 - Setup by kind of business: restaurant and food, retail, professional services, home services,
   SaaS and consulting, or anything else. Each comes with a suggested team.
 - Setup and the company profile save typing: address suggestions from OpenStreetMap as you type
-  the street, business hours set day by day, languages served and currency picked from a list,
+  the street, with a line under it while it looks up, or when nothing matches or the lookup is
+  not available, so you know when to type the rest; business hours set day by day, languages served and currency picked from a list,
   and one field per social link with the site named. Team setup shows the members side by side
   and asks for one office folder.
 - Runs on your computer with the Claude plan you already have. Plain words, no developer settings.
