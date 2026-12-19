@@ -172,7 +172,8 @@ test('every engine bridge sends the secret, and the spawn hands it over without 
   for (const name of ['HOOK_SHIM', 'GEMINI_HOOK_SHIM']) {
     assert.match(shimBody(name), /hook_token[:= ]+process\.env\.HIVE_HOOK_SEAL/, name);
   }
-  assert.match(fs.readFileSync(path.resolve(__dirname, '../src/main/agyHookShim.ts'), 'utf8'), /hook_token: process\.env\.HIVE_HOOK_SEAL \|\| null/, 'the Antigravity bridge sends the secret');
+  const agyBridge = fs.readFileSync(path.resolve(__dirname, '../src/main/agyHookShim.ts'), 'utf8');
+  assert.match(agyBridge, /hook_token[:= ]+process\.env\.HIVE_HOOK_SEAL/, 'the Antigravity bridge sends the secret');
   assert.match(hiveSrc, /payload\.hook_token = process\.env\.HIVE_HOOK_SEAL \|\| null;/, 'the Claude shim emits');
 
   const { home, hive } = office(t);

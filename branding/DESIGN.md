@@ -2408,7 +2408,11 @@ REST integration starts with nobody, the owner names each team member who may us
 change, and taking access away holds on its next call; the mail line ends with: attachments a member saves
 go to its own folder, marked as downloads (never "never run", which Windows does not hold); and the memory
 line ends with: files are handed over the same way, a teammate asks for one and the app copies it across
-(never "nobody opens another member's folder"). Where your data lives adds, after the no usage data
+(never "nobody opens another member's folder"). Where your data lives says, in place of the old no usage data
+sentence (owner, 2026-12-18), that Don't Be Michael is 100% free, that to justify the investment we
+need to see interest and impact, so the app tells us the business name, city, state, country and
+kind once a week, kept in our PostHog account and never shared or sold, and that an owner can email
+hello@dontbemichael.com to be removed. It adds, after that
 sentence, that a case study from Pulse's Get featured is a submission the owner chooses to make, not usage
 data: it goes to us only when they press Send, from their own mailbox, and building one reads the logo from
 the website in the company profile, once (TELEMETRY.md, Case studies you send us). No publishing or take
@@ -2627,8 +2631,10 @@ edits and the job cards (§9.21) and with the hero link gone (§9.3), are the ne
 The home page's third question: one `card` panel (`r-2xl`, `shadow-md`, padding 40, 28 under 980 px)
 holding three columns at 980 px and up and one column below. Each column is a 40 px icon square, a
 `w-h3` title and one or two sentences in `ink-2`: Kept on your computer (lock on `indigo` soft: the
-team's work, memory and mailbox passwords are kept on your computer, the app sends no usage data,
-and the code is open); You approve what matters (check on `neutral-soft`, never coral: no one pays a bill, promises
+team's work, memory and mailbox passwords are kept on your computer, the app sends no usage data
+beyond which businesses run the office (owner, 2026-12-18: business name, city, state, country and
+kind, once a week, to our PostHog account, never shared or sold; TELEMETRY.md, Which businesses run
+the office), and the code is open); You approve what matters (check on `neutral-soft`, never coral: no one pays a bill, promises
 a refund or posts in public without you, and emails wait for your OK unless you say otherwise, since
 0.3.2); Built to stop agents going rogue
 (shield on `green` soft: Pete does the web research and the rest of the team is told to ask Pete,

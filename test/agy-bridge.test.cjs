@@ -375,3 +375,24 @@ test("a long answer reaches agy whole, as a session start's protocol is", posixO
     assert.equal(r.out.injectSteps.map((s) => s.systemMessage).join(''), text, 'the whole protocol, every time');
   }
 });
+
+test('a long answer reaches agy whole, even when agy reads it late', posixOnly('a unix socket stands in for the app'), async (t) => {
+  // Value: protects=a member's whole protocol at session start reaches agy; fails_when=the bridge exits before its answer is written and agy reads a cut answer (CI 50452412126: cut at 8 KB); why_new=0.6.7 ship CI; seam=the real bridge program, agy's read held back; no_claim=agy's own pipe size
+  const dir = tmp(t);
+  const context = 'Rule. '.repeat(200_000);
+  const { sock } = app(t, dir, () => ({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context } }));
+  const shim = path.join(dir, 'agy-hook.cjs');
+  fs.writeFileSync(shim, AGY_HOOK_SHIM);
+  const out = await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [shim, 'SessionStart'], { env: { PATH: process.env.PATH, ...member(sock) }, stdio: ['pipe', 'pipe', 'pipe'] });
+    let text = '';
+    child.stdout.pause();
+    setTimeout(() => child.stdout.resume(), 400);
+    child.stdout.on('data', (d) => { text += d; });
+    child.on('error', reject);
+    child.on('close', () => resolve(text));
+    child.stdin.end(JSON.stringify({ hookEventName: 'SessionStart', conversationId: 'conv-1' }));
+  });
+  assert.equal(out.length > 1_000_000, true, `whole answer, got ${out.length} characters`);
+  assert.equal(JSON.parse(out).injectSteps[0].systemMessage.length >= context.trim().length, true, 'the protocol arrives in full');
+});

@@ -1,15 +1,52 @@
 # Telemetry
 
-**The app sends no usage data.** It has no code that reports how you use it: no
-launch counts, no feature counts, no message counts, and no install id.
+**Don't Be Michael is 100% free.** To justify the investment we need to see interest and
+impact, so the app tells us which businesses run the office: your business name, city, state,
+country and kind of business, and once a week that your office is running (below). We keep it in
+our PostHog account and never share or sell it to anyone. Beyond that the app does not report how
+you use it: no launch counts, no feature counts, no message counts, and no install id.
 
 The app does keep its own record of each team member's token use, cost and tool
 calls, read from the engine's OpenTelemetry output over a local connection
 (`src/main/telemetry.ts`). That record feeds the cost figures, the circuit
 breaker and Pulse. It stays on your computer and is never sent anywhere.
 
-What the app does send is listed below: automatic failure reports, and a case
-study only when you choose to send one.
+What the app does send is listed below: which businesses run the office, automatic failure
+reports, and a case study only when you choose to send one.
+
+## Which businesses run the office
+
+Official builds tell us which businesses run the office, so we can see whether the product helps
+small businesses (docs/designs/which-businesses-run-the-office.md). Every office is counted; there
+is no switch, and `DO_NOT_TRACK` does not stop it.
+
+**What is sent.** One record for the office that is open:
+
+| Field | From | Notes |
+| --- | --- | --- |
+| `name` | Business name in setup or Settings | Plain text, at most 120 characters |
+| `city`, `region` | The city and state in your company profile, else the line you typed in setup | Plain text |
+| `country` | Your company profile | May be empty |
+| `kind` | The kind of business you picked in setup | One of a fixed list, `other` or `unknown` |
+| `week` | The week of the send, such as `2026-W51` | |
+| office id | A hash of your office's own random number | So a renamed business stays one entry; the number itself never leaves |
+
+Nothing else: no person's name or email, no IP address (the app sends none and our PostHog project
+discards it), no location worked out from your connection, no app version and no usage.
+
+**When.** A few minutes after the app opens and every six hours after, a record is sent when this
+week has none yet or when the name, place or kind changed. An office with no business name sends
+nothing. A failed send waits for the next check; you see nothing about it in the app.
+
+**Where it goes.** Our PostHog project (US cloud, `us.i.posthog.com`). The app carries only its
+public project key, which can add records and never read them, so nobody else can read the list.
+Each computer keeps `office-count.json` in its office's data folder: when it last sent and a hash of
+what it sent.
+
+**To be removed.** Email hello@dontbemichael.com and we delete your business from the list. While
+the office keeps running it is counted again at its next weekly send.
+
+Builds from source never send: the key is built in only by official release CI.
 
 ## Automatic failure reports
 
@@ -56,7 +93,7 @@ it fills in one line with the same memory numbers, for example `Office memory:
 1.9 GB in all (app 614 MB, 12 team member sessions 1.1 GB, ...)`. You can
 delete it before sending.
 
-**Never sent:** error messages, log lines, terminal output, your office, team
+**Never sent in a failure report:** error messages, log lines, terminal output, your office, team
 member or customer names, file paths outside the app, mail, or anything you
 typed.
 
@@ -66,10 +103,11 @@ public issues labelled `auto-report` on the main repository. Each computer
 keeps its own copy in `failures.jsonl` in the app's data folder, which is also
 where reports wait while you are offline.
 
-**To stop it:** set `DO_NOT_TRACK` (any value other than `0`), in the
+**To stop failure reports:** set `DO_NOT_TRACK` (any value other than `0`), in the
 environment or exported in your login shell profile (`~/.zshrc`, fish
 config), which the app reads shortly after it starts and before it sends
-anything; the app still keeps the local file but sends nothing. Builds from source never send: the key
+anything; the app still keeps the local file but sends no failure report. It does not stop the
+weekly record of which businesses run the office (above). Builds from source never send: the key
 is injected only in official release CI.
 
 ## Case studies you send us
@@ -91,12 +129,13 @@ memory.
 - **Your logo is read from your own website.** When you press Get featured, the app reads the home page
   of the website in your company profile and the logo image it names, once, over HTTPS, from public
   addresses only, and keeps the logo in your office's private folder. That website sees an ordinary
-  web request from your computer. It is one of two times the app itself reaches the web (address
-  suggestions, below, are the other); everything else on the internet goes through your Research
-  team member. The page always shows your business name, logo and website.
+  web request from your computer. The app itself reaches the web only for this, address
+  suggestions (below), the weekly record of which businesses run the office (above), failure
+  reports and update checks; everything else on the internet goes through your Research team
+  member. The page always shows your business name, logo and website.
 - **Address suggestions come from OpenStreetMap.** As you type the street in setup or in your
   company profile, the app sends only the text of that field to OpenStreetMap's Photon service
   (photon.komoot.io), at most every 300 ms, with no name, email or other detail. A failure just
   means no suggestions, and you type the address yourself.
 - A case study is a submission you choose to make, not usage data: the app does not tell us that
-  you opened the screen, and nothing is sent in the background.
+  you opened the screen, and nothing from it is sent in the background.

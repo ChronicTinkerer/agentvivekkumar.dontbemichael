@@ -44,11 +44,13 @@ let answered = false;
 const say = (obj) => {
   if (answered) return;
   answered = true;
-  // On macOS a write to a pipe finishes later: leaving at once cut a long
-  // answer (a session start's protocol) at 8 KB, which agy cannot read and
-  // so lets the step run. Leave only once the answer is out (#782 CI).
-  if (!obj) { process.exit(0); return; }
-  try { process.stdout.write(JSON.stringify(obj), () => process.exit(0)); } catch (_) { process.exit(0); }
+  // Exit only once the answer is written: on a pipe the write finishes later,
+  // and exiting at once cut a long answer (a member's whole protocol at
+  // session start) at 8 KB, which agy reads as no answer.
+  let text = '';
+  try { if (obj) text = JSON.stringify(obj); } catch (_) { text = ''; }
+  if (!text) process.exit(0);
+  try { process.stdout.write(text, () => process.exit(0)); } catch (_) { process.exit(0); }
 };
 
 let data = '';
