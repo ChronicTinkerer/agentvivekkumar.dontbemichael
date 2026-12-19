@@ -112,6 +112,9 @@ export const APP_DATA_ENTRIES = [
   // What waits in a business, saved for the closed business reminder
   // (idle-business-reminder.md), in its office's place.
   'closed-waits.json',
+  // When this office last told the developer it is running
+  // (which-businesses-run-the-office.md); a reset sends it again.
+  'office-count.json',
   // A business's own Claude login (separate-businesses.md, E6). Only ever in
   // its office's place (offices/<id>/claude), which a reset erases whole.
   'claude',

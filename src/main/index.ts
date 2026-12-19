@@ -125,10 +125,15 @@ import { createFailureReporter, FLUSH_MS } from './failureReport';
 import { quietConsoleStreams } from './consoleStreams';
 import { agoBucket, breakerArm, crashContextFor, EXIT_OTHERS_WINDOW_MS, exitOthers, hiddenFailContext, hiddenFailReason, loopAgentContext, loopAgentDetail, textSizeBucket } from '../shared/failureReport';
 import { createFailureSender, SEND_EVERY_MS } from './failureSender';
+import { createOfficeCountSender } from './officeCount';
 
 /** The failure reports key (docs/designs/auto-report-failures.md): injected by
  *  release CI from FAILURE_REPORT_KEY, '' in every other build. */
 declare const __REPORT_KEY__: string;
+/** Which businesses run the office (docs/designs/which-businesses-run-the-office.md):
+ *  the PostHog project key, injected by release CI from OFFICE_COUNT_KEY, '' in
+ *  every other build. */
+declare const __OFFICE_COUNT_KEY__: string;
 declare const __GOOGLE_CLIENT_ID__: string;
 /** Gmail through Sign in with Google (docs/designs/gmail-signin.md, GS-6). */
 declare const __GMAIL_SIGNIN__: boolean;
@@ -1226,6 +1231,24 @@ if (AUTO_FAILURE_REPORTS && __REPORT_KEY__) {
   setTimeout(() => { void failureSender.tick(); }, 60_000 + Math.floor(Math.random() * 4 * 60_000)).unref();
   setInterval(() => { void failureSender.tick(); }, SEND_EVERY_MS).unref();
 }
+// Which businesses run the office (docs/designs/which-businesses-run-the-office.md):
+// the open office's name, place and kind, once a week, to the developer's
+// PostHog project. Every office is counted and nothing stops it (owner D1, D2);
+// builds without the key (development, CI, source) never send.
+const officeCount = createOfficeCountSender({
+  key: __OFFICE_COUNT_KEY__,
+  readConfig: () => readConfig(),
+  officeId: () => currentOfficeId(),
+  statePath: () => officeDataPath('office-count.json'),
+  readFile: (path) => { try { return readFileSync(path, 'utf8'); } catch { return null; } },
+  writeFile: (path, data) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, data); },
+  fetch: (url, init) => fetch(url, init),
+  now: () => Date.now(),
+  log: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } },
+  timeout: (ms) => AbortSignal.timeout(ms)
+});
+officeCount.start();
+onConfigWritten((next) => officeCount.configWritten(next));
 // The office log kinds Pulse counts, and the board each tick reads. Every
 // event also goes to the failure reporter first, which classifies it and
 // never throws (docs/designs/auto-report-failures.md, eng E-R2).
@@ -5094,6 +5117,8 @@ function switchOffice(newHome: string, mode: 'move' | 'fresh', oldHome: string |
 
   // Repoint config and relaunch so every service re-bootstraps against newHome.
   // (Identical recovery path to resetAll — relaunch is the clean re-bind.)
+  // The relaunched app counts the new office; nothing more is sent from here.
+  try { officeCount.stop(); } catch (e) { console.error('[changeHome] officeCount.stop:', e); }
   allowQuit = true;
   // The old office's running time and buffered points land before the switch.
   try { pulseTelemetry.runningPause(officeStopped()); pulseTelemetry.flush(); } catch (e) { console.error('[changeHome] pulse flush:', e); }
@@ -7090,6 +7115,7 @@ function teardownAndQuit(): void {
   // Each teardown step is best-effort: a throw here (e.g. a dying child or a
   // half-torn-down socket) must never abort the quit or pop a crash dialog.
   try { clearMissionTimers(); } catch (e) { console.error('[quit] clearMissionTimers:', e); }
+  try { officeCount.stop(); } catch (e) { console.error('[quit] officeCount.stop:', e); }
   try { stopAlwaysOnBeats(); } catch (e) { console.error('[quit] stopAlwaysOnBeats:', e); }
   try { integrationBroker.stop(); } catch (e) { console.error('[quit] broker.stop:', e); }
   try { mailService.closeAll(); } catch (e) { console.error('[quit] mail.closeAll:', e); }
@@ -7199,6 +7225,7 @@ ipcMain.handle('app:closingTimeSaid', (_evt, ids: unknown) => {
 function stopForReset(tag: string, opts: { keepPersist?: boolean } = {}): void {
   const step = (name: string, fn: () => void): void => { try { fn(); } catch (e) { console.error(`[${tag}] ${name}:`, e); } };
   step('clearMissionTimers', () => clearMissionTimers());
+  step('officeCount.stop', () => officeCount.stop());
   step('stopAlwaysOnBeats', () => stopAlwaysOnBeats());
   step('broker.stop', () => integrationBroker.stop());
   step('mail.closeAll', () => mailService.closeAll());

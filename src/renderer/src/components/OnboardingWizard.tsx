@@ -11,6 +11,7 @@ import lockupDark from '@brandkit/logo/lockup/dbm-lockup-horizontal-dark.svg?url
 import { PixelButton } from './PixelButton';
 import { Icon, type IconName } from './Icon';
 import { InfoTip } from './InfoTip';
+import { CONTACT_EMAIL } from '@shared/appName';
 import { SpritePortrait } from './SpritePortrait';
 import { ProviderLogo } from './ProviderLogo';
 import { modelsForProvider, onboardingEngineChoices, teamDefaultsFromMichael, type AgentProvider, type HarnessConfig } from '@/store/config';
@@ -30,7 +31,7 @@ import {
 import { missingBusinessFields, type BusinessField } from '@shared/businessProfile';
 import { useResolvedGodName } from '@/hooks/useResolvedGodName';
 import { teamPlanFromRecord, type OfficeRecord } from '@shared/officeRecord';
-import { fieldLabel, groupName, requiredMark } from './fieldText';
+import { Field, fieldLabel, groupName, requiredMark } from './fieldText';
 import { BackupRestore } from './BackupRestore';
 
 /** Add a business (docs/designs/separate-businesses.md, DT3, D19): the wizard
@@ -722,11 +723,12 @@ export function OnboardingWizard({ onComplete, preview, add }: OnboardingWizardP
                     they need to know what it's called and where it is. Neither is
                     ever used as an id or a path. */}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 10 }}>
-                  <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <span style={fieldLabel}>
-                      {t('onboarding.business.nameLabel')}{' '}
-                      <span style={requiredMark}>{t('companyProfile.required')}</span>
-                    </span>
+                  {/* The info icon says the app tells the developer this business runs
+                      the office (which-businesses-run-the-office.md, D1). */}
+                  <Field
+                    label={<>{t('onboarding.business.nameLabel')}{' '}<span style={requiredMark}>{t('companyProfile.required')}</span></>}
+                    info={t('onboarding.business.countInfo', { email: CONTACT_EMAIL })}
+                  >
                     <input
                       value={businessName}
                       onChange={(e) => setBusinessName(e.target.value)}
@@ -736,7 +738,7 @@ export function OnboardingWizard({ onComplete, preview, add }: OnboardingWizardP
                       className="cth-input"
                       style={inputStyle}
                     />
-                  </label>
+                  </Field>
 
                 </div>
 

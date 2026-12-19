@@ -461,6 +461,10 @@ moving, and brings you only the decisions that need you.
   in a loop or still stuck on a prompt after a restart, a message that could not be delivered
   because of a bug. Each report is fixed fields only, with no names, messages or files, and
   anything you can fix yourself is never sent. Setting DO_NOT_TRACK stops it.
+- Which businesses run the office: the app is 100% free, so to see interest and impact it tells us
+  your business name, city, state, country and kind of business, once a week while the office runs,
+  kept in our PostHog account and never shared or sold. Every office is counted; the info icon by
+  Business name in setup and Settings says so. Email hello@dontbemichael.com to be removed.
 - Copy on every file that opens in a tab: an email draft or a blog post pastes with its headings,
   bold, lists and links into Gmail, Outlook, Google Docs or WordPress, and as clean words with no
   Markdown marks into a plain box such as LinkedIn. A spreadsheet pastes as real cells, a picture
