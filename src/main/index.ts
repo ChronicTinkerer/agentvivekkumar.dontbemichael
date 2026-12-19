@@ -14,7 +14,7 @@ import { promises as fsPromises } from 'node:fs';
 import { randomBytes, createHash } from 'node:crypto';
 import { join, resolve, sep, basename, dirname, isAbsolute } from 'node:path';
 import { homedir, release as osRelease, tmpdir, totalmem, constants as osConstants } from 'node:os';
-import { agySandboxSupport, mergedMcpFile } from '../shared/agyBridge';
+import { agySandboxSupport, mergedMcpFile, ownerEntriesOnly, readAgyObject } from '../shared/agyBridge';
 import { PtyManager, type ProcessLaunch, type PtyExitInfo, type SpawnOptions } from './pty';
 import { resolveCommand as resolveCliCommand, userShellPath, userShellDoNotTrack } from './shellEnv';
 import { buildPtyEnv } from './ptyEnv';
@@ -2015,9 +2015,27 @@ function writeAgyMailServer(workspace: string, server: Record<string, unknown> |
   let existing: string | null = null;
   try { existing = readFileSync(file, 'utf8'); } catch { /* none yet */ }
   if (!server && existing === null) return;
+  // A file that is not plain JSON is the owner's, left as it is: no mail for
+  // this member rather than a lost config (#782 review).
+  const current = readAgyObject(existing);
+  if (!current) throw new Error('the workspace MCP file is not plain JSON, left as it is');
+  // Only the owner's own servers from before the app first wrote here stay: a
+  // member can write its folder, and agy starts a server outside its sandbox.
+  const servers = current.mcpServers && typeof current.mcpServers === 'object' && !Array.isArray(current.mcpServers)
+    ? current.mcpServers as Record<string, unknown> : {};
+  const baselineFile = hive.agyBaselinePath(workspace, 'mcp');
+  let baseline: Record<string, unknown> | null = null;
+  try { baseline = readAgyObject(readFileSync(baselineFile, 'utf8')); } catch { /* first time here */ }
+  const owner = ownerEntriesOnly(servers, baseline, ['md-mail']);
+  if (!baseline) { mkdirSync(dirname(baselineFile), { recursive: true }); writeFileSync(baselineFile, JSON.stringify(owner.baseline, null, 2), { mode: 0o600 }); }
   mkdirSync(dirname(file), { recursive: true });
-  const next = mergedMcpFile(existing, server ? { 'md-mail': server } : {}, server ? [] : ['md-mail']);
-  writeFileSync(file, JSON.stringify(next, null, 2), { mode: 0o600 });
+  const next = mergedMcpFile(JSON.stringify({ ...current, mcpServers: owner.kept }), server ? { 'md-mail': server } : {}, server ? [] : ['md-mail']);
+  // It holds a broker token: a new file, owner only, renamed over the old, so
+  // an existing file's wider mode never carries the token.
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
+  try { chmodSync(tmp, 0o600); } catch { /* Windows */ }
+  renameSync(tmp, file);
 }
 
 /** Delete this agent's md-mail MCP file from the private dir and the legacy
@@ -4362,7 +4380,12 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
       // --settings and its instructions with --append-system-prompt.
       if (isResearch) opts.args = [...opts.args, '--setting-sources', ''];
       // Only the settings file itself counts: another engine takes none.
-      settingsApplied = !claudeProvider || inj.args.includes('--settings');
+      // Antigravity holds its walls only through its --settings file and its
+      // sandbox, and the bridge only through the hook socket: a member missing
+      // any of them would run with nothing in its way (#782 review).
+      settingsApplied = provider === 'antigravity'
+        ? inj.args.includes('--settings') && inj.args.includes('--sandbox') && Boolean(inj.env?.HIVE_SOCK)
+        : !claudeProvider || inj.args.includes('--settings');
       researchWalled = isResearch && settingsApplied;
       // A degraded spawn (a team list it couldn't read, a hooks file of the
       // owner's it left alone) is told the
@@ -4396,7 +4419,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   // hold every other member to that. Another engine whose set up failed has
   // no hooks or folder list either (ship review, 2026-11-09). It tries again
   // on its next start.
-  if (opts.hive && (claudeProvider ? !settingsApplied : setupFailed)) {
+  if (opts.hive && (claudeProvider || provider === 'antigravity' ? !settingsApplied : setupFailed)) {
     console.error(`[spawn] ${opts.hive.id}: hive settings not in place; not started`);
     return { ok: false, error: `${opts.hive.name?.trim() || 'This team member'} could not be set up safely, so they did not start. Try again.` };
   }
@@ -4663,7 +4686,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
       try {
         const token = integrationBroker.grant(opts.id, [], agentId);
         const env = { MD_BROKER_URL: integrationBroker.url(), MD_BROKER_TOKEN: token };
-        writeAgyMailServer(workspace, { command: hive.nodeCommand(), args: [mdMailScriptPath()], env });
+        writeAgyMailServer(workspace, { command: hive.agyNodeCommand(), args: [mdMailScriptPath()], env });
         agyMailWorkspaces.set(agentId, workspace);
       } catch (e) { console.error('[mail] antigravity md-mail config:', e); }
     }

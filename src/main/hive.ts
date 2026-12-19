@@ -89,7 +89,7 @@ import { expandTilde } from './fs';
 import { MEMBER_SESSIONS_FILE, idsFromRecord, lastIdsFromRecord, sessionOwners, transcriptsFromRecord } from './memoryReset';
 import { CONNECTOR_UNDECIDED, MCP_RESOURCE_TOOLS, type SpawnConnectorPlan } from '../shared/claudeConnectors';
 import { HOOK_PATH_UNCHECKED, MAX_HOOK_FRAME_BYTES } from '../shared/hookEvents';
-import { agyHookGroup, agySettings, mergedHooksFile } from '../shared/agyBridge';
+import { AGY_HOOK_GROUP, agyHookGroup, agySettings, mergedHooksFile, ownerEntriesOnly, readAgyObject } from '../shared/agyBridge';
 import { AGY_HOOK_SHIM } from './agyHookShim';
 import { TOOL_KEY_STRING_CAP } from './breaker';
 import { isOwnResearchDir, ownResearchDir, readResearchFile } from './researchNotes';
@@ -6097,18 +6097,33 @@ export class HiveManager {
     mkdirSync(settingsDir, { recursive: true });
     this.atomicWriteText(shim, AGY_HOOK_SHIM);
     const windows = process.platform === 'win32' ? this.hookWrapperWindows('hive-agy-hook', shim) : null;
-    // agy runs a hook through sh on Mac and Linux and cmd.exe on Windows.
-    const command = (event: string) => windows ? `${windows} ${event}` : this.nodeRun(shim, event);
+    // agy runs a hook through sh on Mac and Linux and cmd.exe on Windows. On
+    // Mac and Linux the node launcher sits beside the bridge too, not in the
+    // hive's bin: Michael on Antigravity may write the hive, and agy's sandbox
+    // cannot keep his shell off one file there (#782 review).
+    const launcher = windows ? null : this.agyNodeCommand();
+    const command = (event: string) => windows ? `${windows} ${event}` : `"${launcher}" "${shim}" ${event}`;
     const workspace = meta.cwd ? expandTilde(meta.cwd) : dir;
-    const hooksFile = join(workspace, '.agents', 'hooks.json');
-    mkdirSync(dirname(hooksFile), { recursive: true });
+    const agents = join(workspace, '.agents');
+    const hooksFile = join(agents, 'hooks.json');
     let existing: string | null = null;
     try { existing = readFileSync(hooksFile, 'utf8'); } catch { /* none yet */ }
-    this.atomicWriteJson(hooksFile, mergedHooksFile(existing, agyHookGroup(command)));
-    // The hook programs' folders are shut to every member's file tools, as
-    // Claude's sandbox shuts its own to its shell (issue 100). The Windows
-    // wrapper stays in the hive's bin, where cmd.exe finds it by name.
-    const shut = [bin, settingsDir];
+    const current = readAgyObject(existing);
+    if (!current) throw new Error('the workspace hooks file is not plain JSON, left as it is');
+    // Only the owner's own groups from before the app first wrote here stay:
+    // one the member wrote itself would run outside agy's sandbox.
+    const baselineFile = this.agyBaselinePath(workspace, 'hooks');
+    let baseline: Record<string, unknown> | null = null;
+    try { baseline = readAgyObject(readFileSync(baselineFile, 'utf8')); } catch { /* first start here */ }
+    const owner = ownerEntriesOnly(current, baseline, [AGY_HOOK_GROUP]);
+    if (!baseline) { mkdirSync(dirname(baselineFile), { recursive: true }); this.atomicWriteJson(baselineFile, owner.baseline); }
+    mkdirSync(agents, { recursive: true });
+    this.atomicWriteJson(hooksFile, mergedHooksFile(JSON.stringify(owner.kept), agyHookGroup(command)));
+    // The hook programs' folders, and the member's own `.agents` folder that
+    // names them, are shut to every member's file tools, as Claude's sandbox
+    // shuts its own to its shell (issue 100). The Windows wrapper stays in the
+    // hive's bin, where cmd.exe finds it by name.
+    const shut = [bin, settingsDir, agents];
     const peers = this.otherMembersAgyHistory(meta.id, root);
     const walls = folders
       ? { ...folders, sandbox: { ...folders.sandbox, denyRead: [...folders.sandbox.denyRead, ...peers], denyWrite: [...folders.sandbox.denyWrite, ...shut] } }
@@ -6117,12 +6132,33 @@ export class HiveManager {
     return settingsPath;
   }
 
+  /** Where the owner's own entries of an Antigravity workspace's hooks or MCP
+   *  file are recorded the first time the app writes there (#782 review). */
+  agyBaselinePath(workspace: string, kind: 'hooks' | 'mcp'): string {
+    const key = createHash('sha256').update(resolve(workspace)).digest('hex').slice(0, 24);
+    return join(dirname(this.root() ?? workspace), 'agent-settings', 'agy-owner', `${key}.${kind}.json`);
+  }
+
+  /** The node launcher agy runs the app's hooks and mail server through on Mac
+   *  and Linux, written beside the bridge, outside the hive: Michael on
+   *  Antigravity may write the hive, and agy's sandbox cannot keep his shell
+   *  off one file there (#782 review). Windows keeps the hive's launcher. */
+  agyNodeCommand(): string {
+    if (process.platform === 'win32') return this.nodeCommand();
+    const root = this.root();
+    if (!root) return this.nodeCommand();
+    const p = join(dirname(root), 'agent-settings', 'agy-node');
+    mkdirSync(dirname(p), { recursive: true });
+    this.writeIfChanged(p, `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec "${process.execPath}" "$@"\n`, 0o755);
+    return p;
+  }
+
   /** Every other member's agy history folders (`brain/<id>`, `conversations/<id>`
    *  under ~/.gemini/antigravity-cli), from the app's private record of who
    *  owns which session. agy keeps every conversation in one place for the
    *  whole computer, so these are denied by name: the member's own stay open
    *  for agy to write its artifacts (#782). */
-  private otherMembersAgyHistory(agentId: string, root: string): string[] {
+  otherMembersAgyHistory(agentId: string, root: string): string[] {
     const home = this.getHome() ?? dirname(root);
     let text = '';
     try { text = readFileSync(join(privateRoot(home), MEMBER_SESSIONS_FILE), 'utf8'); } catch { return []; }

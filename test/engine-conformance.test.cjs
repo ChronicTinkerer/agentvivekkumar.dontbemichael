@@ -115,3 +115,19 @@ test('antigravity: starts in agy\'s sandbox with its walls, and every session st
   const start = await claude.cli.step('start');
   assert.ok(!isProtocol(start.map((a) => a.context ?? '').join('\n')), 'Claude has it as its system prompt, so its start does not repeat it');
 });
+
+test("antigravity: a member keeps off its own .agents folder and the folders its file tools are denied, through the real bridge and hook server", posixOnly('the stand-in CLIs run hooks with sh'), async (t) => {
+  // Value: protects=a member cannot add a hook or server agy would run outside its sandbox, nor read tokens or transcripts by shell; fails_when=the .agents wall or the widened shell wall is dropped, or an ordinary step is refused; why_new=#782 ship review (red team, adversarial); seam=stand-in CLI into a real HookServer
+  const { cli } = await office(t, 'antigravity');
+  const refused = async (tool, input) => (await cli.step('preTool', { tool, input })).some((a) => a.denied);
+  assert.equal(await refused('write_file', { file_path: '.agents/hooks.json', Content: '{}' }), true, 'a write into .agents');
+  assert.equal(await refused('edit_file', { file_path: '.agents/mcp_config.json', Target: 'a', Replacement: 'b' }), true, 'an edit into .agents');
+  assert.equal(await refused('run_command', { command: 'echo x > .agents/hooks.json' }), true, 'a shell write into .agents');
+  assert.equal(await refused('run_command', { command: 'rm ./.agents/mcp_config.json' }), true);
+  const projects = require('node:path').join(process.env.HOME, '.claude', 'projects');
+  assert.equal(await refused('run_command', { command: `cat ${projects}/x/y.jsonl` }), true, "Claude members' transcripts");
+  assert.equal(await refused('read_file', { file_path: 'notes.md' }), false, 'an ordinary read');
+  assert.equal(await refused('run_command', { command: 'ls -la .agentsnotes' }), false, 'a name that only starts like it');
+  assert.equal(await refused('read_file', {}), true, 'a file step with no path cannot be judged');
+  assert.equal(await refused('run_command', { command: '   ' }), true, 'a shell step with no command cannot be judged');
+});

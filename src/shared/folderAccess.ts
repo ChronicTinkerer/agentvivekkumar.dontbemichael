@@ -589,6 +589,19 @@ export function windowsShellWallDecision(platform: string, command: unknown, pee
  *  what it reads (issue #782). */
 export const AGY_SHELL_WALL = 'On Antigravity the app cannot keep your shell commands from reading other folders, so a command that names another team member\'s folder is not run. Ask that teammate for what you need, or tell Michael.';
 
+/** The refusal an Antigravity member gets for touching its own `.agents`
+ *  folder: it names the commands agy runs outside its sandbox (#782 review). */
+export const AGY_AGENTS_WALL = 'The .agents folder holds the office\'s settings for Antigravity, so team members do not change it. Tell Michael if something there needs to change.';
+
+/** Whether a shell command names an `.agents` folder (`.agents`, `./.agents/x`,
+ *  `/a/b/.agents`), by its text: agy runs the hooks and servers listed there
+ *  outside its sandbox, so an Antigravity member's shell keeps off it. */
+export function namesAgentsFolder(command: unknown): boolean {
+  if (typeof command !== 'string') return false;
+  const text = command.replace(/["'`]/g, '').replace(/\\+/g, '/').toLowerCase();
+  return /(^|[\s/=:;&|(<>])\.agents($|[\s/;&|)<>])/.test(text);
+}
+
 /** A shell command judged by its text, on any platform: one naming another
  *  member's folder, by full path or as a sibling ("../Sales"), is refused with
  *  `reason`. Narrows the gap where no sandbox walls the shell's reads. */

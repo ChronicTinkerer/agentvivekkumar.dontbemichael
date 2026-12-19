@@ -307,6 +307,8 @@ test('a Send only member names the email it answers, and the owner\'s card keeps
   // The app may look for the customer's last email for the owner's card
   // (reply-card-last-email.md, S21), but nothing of the mailbox reaches the member.
   assert.equal(JSON.stringify(p.body).includes('m2@x.com'), false, 'nothing is read from the mailbox for the member');
+  // Nor anything the app could only have learned by reading it: the sender, the date or the body.
+  for (const leak of ['a@b.com', 'body m2', '25 Sep', 'ceo@x.com']) assert.equal(JSON.stringify(p.body).includes(leak), false, leak);
   // Approved, it goes out in the thread of the email it answers, from the link alone.
   approvals.decide(p.body.proposal, 'approve', {}, '');
   state.fetched = undefined;
@@ -320,7 +322,7 @@ test('a Send only member names the email it answers, and the owner\'s card keeps
   // An id that names no email is kept the same way: the member learns nothing.
   const none = await call('dwight', 'propose', { mailbox: 'ceo', to: 'x@client.com', subject: 'Hello', body: 'b', answers: 'email:ceo/%3Cnobody%40x.com%3E' });
   assert.equal(none.status, 200);
-  assert.deepEqual(Object.keys(none.body).sort(), Object.keys(p.body).sort(), 'the same answer whether or not the email exists');
+  assert.deepEqual({ ...none.body, proposal: 'x' }, { ...p.body, proposal: 'x' }, 'the same answer whether or not the email exists');
   const bad = await call('dwight', 'propose', { mailbox: 'ceo', to: 'y@client.com', subject: 'Hi', body: 'b', answers: 'the email Rob sent' });
   assert.equal(bad.status, 400);
   assert.match(bad.body.error, /"answers" takes the email: link/);
@@ -756,6 +758,7 @@ test('under a grant, a new email under a standing approval goes out and is kept;
   assert.equal(state.sends.length, 1);
   // The owner's card may name the customer's last email; the member learns nothing of it.
   assert.equal(JSON.stringify(held.body).includes('r1@client.com'), false, 'nothing of the owner mailbox reaches the member');
+  for (const leak of ['a@b.com', 'body ', 'ceo@x.com']) assert.equal(JSON.stringify(held.body).includes(leak), false, leak);
 });
 
 test('the owner sees a Send only member\'s recent sends on its Access tab, and Settings lists only current senders', (t) => {

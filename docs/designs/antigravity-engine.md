@@ -374,6 +374,52 @@ short scripted session in a scratch folder.
 | P6b | **First.** With `read_file(<other folder>)` denied, can `run_command` still `cat` a file in it under `--sandbox`? |
 | P15 | Can `read_file(~/.gemini/antigravity-cli/brain)` be denied without breaking a member's own artifacts? |
 
+## Ship review fixes (2026-12-19)
+
+The pre landing review (specialists, red team, adversarial, gate check and the
+DeepSeek outside voice) found ways around the walls. Each is closed in code:
+
+- **The member's own `.agents` folder.** agy runs the hooks and MCP servers
+  listed in `<workspace>/.agents` outside its sandbox, and the member can write
+  its own folder. Now: `write_file` is denied there in the member's settings;
+  the hook server refuses any file write into an `.agents` folder and any shell
+  command that names one, for every Antigravity member, Michael included; and
+  each start keeps only the hook groups and MCP servers the owner had before the
+  app first wrote the file (recorded once in `agent-settings/agy-owner/`), so a
+  group or server a member added, or changed, is dropped. A hooks or MCP file
+  that is not plain JSON (JSONC) is the owner's and is left alone: the member
+  then does not start (hooks) or gets no mail (MCP).
+- **The node launcher.** Hooks and the md-mail server ran through
+  `<hive>/bin/hive-node`, which Michael on Antigravity could rewrite (his hive
+  is writable and agy's sandbox has no per file write deny). On Mac and Linux
+  they now run through `agent-settings/agy-node`, outside the hive. Windows still
+  uses the hive's launcher and wrapper (the known Windows gap).
+- **A start without walls.** If the bridge could not be installed, the member
+  used to start without `--settings` or `--sandbox`. An Antigravity start now
+  needs both flags and the hook socket, as a Claude start needs its settings.
+- **The event name.** The event the app wrote on the hook's command line
+  decides; a payload naming another event can no longer make a tool step print
+  nothing. A file or shell step without its path or command is refused as
+  unchecked. A payload over 8 MiB is refused at once on a tool step.
+- **Shell reads.** The Antigravity shell text wall now also covers the app's
+  private folder, Claude's transcripts, Michael's hive folder and other
+  members' agy history, the folders its file tools are already denied. A wall
+  that cannot judge refuses.
+- **The mail config's token.** Written to a new owner only file and renamed
+  over the old, so an existing file's wider mode never carries it.
+
+Still open, by owner choice not to run live probes:
+
+- **Compaction (P3).** The readiness bar counts SessionStart delivery as
+  surviving compaction and resume. Whether agy fires SessionStart again after it
+  compacts by itself is unprobed; if not, a long session could lose the house
+  rules until its next start.
+- **Background check prompts on argv.** `agy -p <prompt>` is the only form the
+  docs show, so a background check's prompt is visible in the process list to
+  other users of the same computer. If agy reads the prompt from stdin, move it.
+- **The md-mail token lives in the workspace file** while the member runs, as
+  agy reads servers only from there; it is removed at teardown.
+
 ## Implementation outline
 
 1. `agentProvider.ts`: add `'antigravity'` to the union, `isAgentProvider`,

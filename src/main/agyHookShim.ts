@@ -49,13 +49,27 @@ const say = (obj) => {
 };
 
 let data = '';
+// A payload past this is never read whole: a tool step is refused at once,
+// before agy's own timeout could pass it unchecked (#782 review).
+const INPUT_CAP = 8 * 1024 * 1024;
 process.stdin.setEncoding('utf8');
-process.stdin.on('data', (d) => { data += d; });
+process.stdin.on('data', (d) => {
+  data += d;
+  if (data.length > INPUT_CAP) {
+    process.stdin.pause();
+    if (String(process.argv[2] || '') === 'PreToolUse') say({ decision: 'deny', reason: UNCHECKED });
+    else say(null);
+  }
+});
 process.stdin.on('end', () => {
   let agy = {};
   try { agy = JSON.parse(data || '{}') || {}; } catch (_) { agy = {}; }
-  const raw = String(agy.hookEventName || process.argv[2] || '');
-  const pre = raw === 'PreToolUse';
+  // The event the app wrote on the hook's command line is the authority: a
+  // payload that names another event can never turn a tool step into one the
+  // bridge lets through unchecked (#782 review).
+  const named = String(process.argv[2] || '');
+  const raw = named || String(agy.hookEventName || '');
+  const pre = named === 'PreToolUse' || agy.hookEventName === 'PreToolUse';
   const deny = (reason) => say({ decision: 'deny', reason });
   try { run(agy, raw, pre, deny); } catch (_) { if (pre) deny(SILENT); else say(null); }
 });
@@ -80,8 +94,12 @@ function translate(name, args) {
   const m = Object.prototype.hasOwnProperty.call(TOOLS, name) ? TOOLS[name] : null;
   if (!m) return null;
   const input = Object.assign({}, a);
-  if (m.path && typeof a[m.path] === 'string') input.file_path = a[m.path];
-  if (m.command && typeof a[m.command] === 'string') input.command = a[m.command];
+  // A file or shell step without its path or command cannot be judged by the
+  // walls, so it is not sent on as if it were harmless.
+  if (m.path && !(typeof a[m.path] === 'string' && a[m.path])) return { unjudged: true };
+  if (m.command && !(typeof a[m.command] === 'string' && a[m.command].trim())) return { unjudged: true };
+  if (m.path) input.file_path = a[m.path];
+  if (m.command) input.command = a[m.command];
   if (m.claude === 'Bash' && a.BypassSandbox === true) input.dangerouslyDisableSandbox = true;
   return { tool_name: m.claude, tool_input: input };
 }
@@ -90,7 +108,7 @@ function run(agy, raw, pre, deny) {
   const me = process.env.AGENT_ID || null;
   const sock = process.env.HIVE_SOCK || null;
   if (!me) { say(null); return; }
-  const event = Object.prototype.hasOwnProperty.call(EVENTS, raw) ? EVENTS[raw] : null;
+  const event = Object.prototype.hasOwnProperty.call(EVENTS, raw) ? EVENTS[raw] : (pre ? 'PreToolUse' : null);
   if (!event) { say(null); return; }
   if (!sock) { if (pre) deny(SILENT); else say(null); return; }
 
@@ -112,7 +130,10 @@ function run(agy, raw, pre, deny) {
     const call = agy.toolCall && typeof agy.toolCall === 'object' ? agy.toolCall : {};
     const name = String(call.name || '');
     const mapped = translate(name, call.args);
-    if (!mapped) {
+    if (mapped && mapped.unjudged) {
+      if (pre) { deny(UNCHECKED); return; }
+      payload.tool_name = name;
+    } else if (!mapped) {
       if (pre) { deny(UNKNOWN); return; }
       payload.tool_name = name;
     } else {
