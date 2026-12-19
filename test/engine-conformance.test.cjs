@@ -22,6 +22,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const { posixOnly } = require('./platform.cjs');
 const { officeOn, isolateHome, AGENT, STEPS, FAKE_ENGINES } = require('./fake-engines.cjs');
 
@@ -91,3 +92,26 @@ for (const engine of FAKE_ENGINES) {
     assert.deepEqual(heard(events, 'Stop').map((e) => e.agentId), [AGENT], 'with its own secret it is heard');
   });
 }
+
+/** The identity and protocol block ensureAgent builds (as hive-protocol-on-spawn.test.cjs matches it). */
+const isProtocol = (s) => typeof s === 'string' && s.length > 1000 && s.includes('PROTOCOL.md') && s.includes('inbox') && s.includes('outbox');
+
+test('antigravity: starts in agy\'s sandbox with its walls, and every session start hands the member its whole protocol; Claude\'s start does not', posixOnly('the stand-in CLIs run hooks with sh'), async (t) => {
+  // Value: protects=an Antigravity member's shell always runs in agy's sandbox under its --settings walls, and it learns who it is, its house rules and its inbox, since its argv carries only the shift seed; fails_when=the spawn drops --sandbox or --settings (agy then runs every command unsandboxed), or the session-start branch in hooks.ts goes, reads the wrong engine, or only fires on compact or resume; why_new=#782, hive-protocol-on-spawn checks only that the protocol is cached, not that SessionStart hands it over; seam=stand-in CLI into a real HookServer; no_claim=the real agy injecting the systemMessage
+  const { cli, injection } = await office(t, 'antigravity');
+  assert.deepEqual(injection.args.filter(isProtocol), [], 'not on the command line');
+  assert.ok(injection.args.includes('--sandbox'), 'the shell runs in agy\'s sandbox');
+  const settings = injection.args[injection.args.indexOf('--settings') + 1];
+  assert.ok(settings && fs.existsSync(settings), 'its walls are passed as --settings');
+  // agy sends no start source, so a resume is another start of the same conversation.
+  for (const start of ['first start', 'a later start']) {
+    const answers = await cli.step('start');
+    const context = answers.map((a) => a.context ?? '').join('\n');
+    assert.ok(isProtocol(context), `the protocol came back at session start (${start})`);
+    assert.ok(context.includes(GOAL), 'with the live context after it');
+    assert.ok(context.indexOf('PROTOCOL.md') < context.indexOf(GOAL), 'the protocol comes first');
+  }
+  const claude = await office(t, 'claude');
+  const start = await claude.cli.step('start');
+  assert.ok(!isProtocol(start.map((a) => a.context ?? '').join('\n')), 'Claude has it as its system prompt, so its start does not repeat it');
+});

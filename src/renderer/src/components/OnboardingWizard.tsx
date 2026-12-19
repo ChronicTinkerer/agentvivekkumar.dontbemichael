@@ -271,6 +271,14 @@ export function OnboardingWizard({ onComplete, preview, add }: OnboardingWizardP
   const autoHome = useRef('');
   const [autoMode, setAutoMode] = useState<boolean>(true);
   const [godProvider, setGodProvider] = useState<AgentProvider>('claude');
+  // Antigravity is offered only where its shell sandbox runs (#782, owner D4):
+  // elsewhere its row is greyed with the reason. null = offered.
+  const [agyBlocked, setAgyBlocked] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void window.cth.agySandbox?.().then((r) => { if (live) setAgyBlocked(r.ok ? null : r.reason ?? ''); }).catch(() => { /* unknown: the start says why */ });
+    return () => { live = false; };
+  }, []);
   const [godModel, setGodModel] = useState<string | undefined>(
     providerPreset('claude').recommendedOrchestratorModel
   );
@@ -886,20 +894,23 @@ export function OnboardingWizard({ onComplete, preview, add }: OnboardingWizardP
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {onboardingEngineChoices().eligible.map((p) => {
                     const sel = godProvider === p.id;
+                    const blocked = p.id === 'antigravity' && agyBlocked !== null;
                     return (
-                      <label key={p.id} style={{
+                      <label key={p.id} aria-disabled={blocked || undefined} title={blocked ? (agyBlocked || t('editAgent.agyNoSandbox')) : undefined} style={{
                         borderRadius: 'var(--cth-r-md)',
                         display: 'flex', alignItems: 'center', gap: 10,
                         padding: '8px 10px',
                         background: sel ? 'var(--cth-mint-light)' : 'var(--cth-paper-100)',
                         boxShadow: `inset 0 0 0 ${sel ? 2 : 1}px ${sel ? 'var(--cth-mint)' : 'var(--cth-ink-300)'}`,
-                        cursor: 'pointer'
+                        cursor: blocked ? 'not-allowed' : 'pointer',
+                        opacity: blocked ? 0.55 : 1
                       }}>
                         <input
                           type="radio"
                           name="godProvider"
                           value={p.id}
                           checked={sel}
+                          disabled={blocked}
                           onChange={() => {
                             setGodProvider(p.id);
                             // Reset the model to the new provider's recommended pick so the
@@ -921,6 +932,11 @@ export function OnboardingWizard({ onComplete, preview, add }: OnboardingWizardP
                           {PROVIDER_BLURB_KEYS[p.id] && (
                             <span style={{ display: 'block', fontSize: 14, lineHeight: '20px', color: 'var(--cth-ink-500)' }}>
                               {t(PROVIDER_BLURB_KEYS[p.id]!)}
+                            </span>
+                          )}
+                          {blocked && (
+                            <span style={{ display: 'block', fontSize: 14, lineHeight: '20px', color: 'var(--cth-ink-500)' }}>
+                              {agyBlocked || t('editAgent.agyNoSandbox')}
                             </span>
                           )}
                         </span>

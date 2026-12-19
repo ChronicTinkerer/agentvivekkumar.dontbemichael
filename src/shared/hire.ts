@@ -38,7 +38,7 @@ export const BUNDLED_SKILL_IDS: ReadonlySet<string> = new Set([
 
 /** Providers a manifest may request. An arbitrary command is deliberately NOT
  *  allowed: it would let a manifest choose an arbitrary local binary. */
-export type HireProvider = 'claude' | 'codex';
+export type HireProvider = 'claude' | 'codex' | 'antigravity';
 
 export interface HireManifest {
   /** Spec tag; exactly `munder-difflin/hire@1` for this version. */
@@ -89,7 +89,8 @@ export interface HireValidation {
   consentRequired?: string[];
 }
 
-const PROVIDERS: readonly string[] = ['claude', 'codex'];
+// Antigravity came back as an engine for issue #782; the agy alias is not a provider name.
+const PROVIDERS: readonly string[] = ['claude', 'codex', 'antigravity'];
 const MAX_BYTES = 64 * 1024;
 
 /** A flag ("-x", "--flag", "--flag=value") or a bare value token that may follow

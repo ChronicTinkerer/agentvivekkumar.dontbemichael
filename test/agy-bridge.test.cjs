@@ -247,3 +247,24 @@ test("the hook program sits outside the hive, and other members' agy history is 
   assert.ok(!deny.some((r) => r.includes('conv-pam')), "the member's own history stays open for agy");
   assert.ok(deny.includes(`write_file(${settingsDir})`), "the bridge's folder is shut to file tools");
 });
+
+test('a member set to Antigravity on a computer with no sandbox shows why it cannot start, on every platform', () => {
+  // Value: protects=the owner sees the plain reason in the member terminal instead of a silent or garbled refusal; fails_when=the sanitiser drops words from a fixed reason, a shell quote or separator gets through, or the Windows line stops being echo commands joined by &; why_new=D4 refusal (#782); seam=pure; no_claim=the spawn wiring in index.ts
+  const { antigravityNoSandboxScript } = loadTs('src/main/engineSetup.ts');
+  const { agySandboxSupport } = loadTs('src/shared/agyBridge.ts');
+  const reasons = [agySandboxSupport('win32', '10.0.19045').reason, agySandboxSupport('freebsd', '14').reason];
+  for (const reason of reasons) {
+    assert.ok(reason, 'a refused platform gives a reason');
+    for (const platform of ['darwin', 'win32']) {
+      const script = antigravityNoSandboxScript(reason, platform);
+      assert.ok(script.includes(reason), `${platform}: the fixed reason survives whole`);
+      assert.match(script, /cannot start here/);
+      assert.match(script, /under Engine/);
+    }
+  }
+  const odd = antigravityNoSandboxScript("x'; echo hi & ver \" `y` \\z", 'darwin');
+  assert.equal(odd.split('\n')[2], "echo '  x echo hi  ver  y z'", 'the reason keeps no quote or separator');
+  const win = antigravityNoSandboxScript(reasons[0], 'win32');
+  assert.ok(win.startsWith('echo.') && win.endsWith('echo.'));
+  for (const part of win.split(' & ')) assert.match(part, /^echo(\.|   )/);
+});

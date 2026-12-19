@@ -166,11 +166,13 @@ test('every engine bridge sends the secret, and the spawn hands it over without 
     return hiveSrc.slice(start, hiveSrc.indexOf('\n`;', start));
   };
   // The Claude shim (Codex runs it too) and the Gemini shim are the bridges
-  // left (Pi's went with Pi; Antigravity, Grok, OpenCode and the proxy with the
-  // other engines, owner 2026-11-11).
+  // left in hive.ts (Pi's went with Pi; Grok, OpenCode and the proxy with the
+  // other engines, owner 2026-11-11). Antigravity's bridge, written fresh for
+  // #782, lives in agyHookShim.ts and carries the same secret.
   for (const name of ['HOOK_SHIM', 'GEMINI_HOOK_SHIM']) {
     assert.match(shimBody(name), /hook_token[:= ]+process\.env\.HIVE_HOOK_SEAL/, name);
   }
+  assert.match(fs.readFileSync(path.resolve(__dirname, '../src/main/agyHookShim.ts'), 'utf8'), /hook_token: process\.env\.HIVE_HOOK_SEAL \|\| null/, 'the Antigravity bridge sends the secret');
   assert.match(hiveSrc, /payload\.hook_token = process\.env\.HIVE_HOOK_SEAL \|\| null;/, 'the Claude shim emits');
 
   const { home, hive } = office(t);

@@ -1,5 +1,5 @@
 /**
- * The Antigravity (`agy`) hook bridge program, written to `<hive>/bin/agy-hook.cjs`
+ * The Antigravity (`agy`) hook bridge program, written to `<harnessHome>/agent-settings/agy-hook.cjs`
  * and run by agy for each hook event under the app's own node (issue #782,
  * docs/designs/antigravity-engine.md).
  *
