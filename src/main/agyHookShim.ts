@@ -50,6 +50,8 @@ const say = (obj) => {
   let text = '';
   try { if (obj) text = JSON.stringify(obj); } catch (_) { text = ''; }
   if (!text) process.exit(0);
+  // If agy stops reading, the write never finishes: leave anyway after 30 s.
+  setTimeout(() => process.exit(0), 30000).unref();
   try { process.stdout.write(text, () => process.exit(0)); } catch (_) { process.exit(0); }
 };
 

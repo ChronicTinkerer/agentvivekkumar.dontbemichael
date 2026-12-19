@@ -26,7 +26,9 @@ export const COUNT_EVENT = 'office_running';
 /** A PostHog project key: public by design and able only to add events. A
  *  personal key (phx_) could read the whole list, so the build refuses
  *  anything else (spec review round 2). */
-export const COUNT_KEY_PATTERN = /^phc_[A-Za-z0-9._-]+$/;
+/** A PostHog project key: phc_ and at least 16 more characters, so a cut or
+ *  half pasted key fails the build instead of every send. */
+export const COUNT_KEY_PATTERN = /^phc_[A-Za-z0-9._-]{16,}$/;
 
 const NAME_MAX = 120;
 const PLACE_MAX = 80;

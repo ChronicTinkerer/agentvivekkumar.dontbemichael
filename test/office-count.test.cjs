@@ -107,10 +107,11 @@ test('the build takes only a PostHog project key, and a release needs one', () =
   // Value: protects=a read key never ships, a release never ships silent; fails_when=phx_ or a bare prefix builds, or a tag build passes with no key; why_new=spec round 2, outside voice 13; seam=none; no_claim=the real CI run
   assert.equal(countKeyForBuild(undefined, false), '');
   assert.equal(countKeyForBuild('  ', false), '');
-  assert.equal(countKeyForBuild(' phc_AbC123-_. ', false), 'phc_AbC123-_.');
+  assert.equal(countKeyForBuild(' phc_AbC123-_.xyzWVU0987 ', false), 'phc_AbC123-_.xyzWVU0987');
   assert.throws(() => countKeyForBuild('', true), /missing/);
-  for (const bad of ['phx_secret', 'phc_', 'phc_a b', 'ghp_x']) assert.throws(() => countKeyForBuild(bad, false), /not a PostHog project key/, bad);
-  assert.ok(COUNT_KEY_PATTERN.test('phc_x'));
+  for (const bad of ['phx_secret', 'phc_', 'phc_x', 'phc_AbC123', 'phc_a b c d e f g h i j', 'ghp_x']) assert.throws(() => countKeyForBuild(bad, false), /not a PostHog project key/, bad);
+  assert.ok(COUNT_KEY_PATTERN.test('phc_' + 'A1b2C3d4E5f6G7h8'));
+  assert.ok(!COUNT_KEY_PATTERN.test('phc_x'), 'a cut key fails the build');
   const vite = read('electron.vite.config.ts');
   assert.match(vite, /import \{ countKeyForBuild \} from '\.\/src\/shared\/officeCount';/);
   assert.match(vite, /__OFFICE_COUNT_KEY__: JSON\.stringify\(countKeyForBuild\(process\.env\.OFFICE_COUNT_KEY, process\.env\.REQUIRE_OFFICE_COUNT_KEY === '1'\)\)/);

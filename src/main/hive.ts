@@ -7442,17 +7442,24 @@ process.stdin.on('end', () => {
   // One answer only: once one is being written, a late timer or socket error
   // must not add a second (two answers are not JSON, so a deny would be lost).
   let settled = false;
+  // Leave once the answer is written; if the engine stops reading, after 30 s.
+  const say = (text) => {
+    setTimeout(() => process.exit(0), 30000).unref();
+    try { process.stdout.write(text, () => process.exit(0)); } catch (_) { process.exit(0); }
+  };
   const fail = () => {
     if (settled) return;
     settled = true;
-    if (mcp || web || research || tempSave) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: mcp ? ${JSON.stringify(CONNECTOR_UNDECIDED)} : web ? ${JSON.stringify(WEB_SETTINGS_UNREADABLE)} : ${JSON.stringify(RESEARCH_UNCHECKED_TOOL)} } }));
+    // A deny leaves only once it is written too, or the engine reads no
+    // answer and runs the step.
+    if (mcp || web || research || tempSave) { say(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: mcp ? ${JSON.stringify(CONNECTOR_UNDECIDED)} : web ? ${JSON.stringify(WEB_SETTINGS_UNREADABLE)} : ${JSON.stringify(RESEARCH_UNCHECKED_TOOL)} } })); return; }
     process.exit(0);
   };
   if (!sock) { fail(); return; }
   let resp = '';
   // Leave only once the answer is written: on macOS a pipe write finishes
   // later, and leaving at once cut a long answer at 8 KB (#782 CI).
-  const done = () => { if (settled) return; if (!resp && (mcp || web || research || tempSave)) { fail(); return; } settled = true; if (resp) { try { process.stdout.write(resp, () => process.exit(0)); return; } catch (_) {} } process.exit(0); };
+  const done = () => { if (settled) return; if (!resp && (mcp || web || research || tempSave)) { fail(); return; } settled = true; if (resp) { say(resp); return; } process.exit(0); };
   const c = net.createConnection(sock, () => c.write(line + '\\n'));
   c.setEncoding('utf8');
   c.on('data', (d) => { resp += d; });
@@ -7510,7 +7517,11 @@ process.stdin.on('end', () => {
       }
     } catch (_) {}
     // Leave only once the answer is written (macOS pipes, #782 CI).
-    if (out) { try { process.stdout.write(JSON.stringify(out), () => process.exit(0)); return; } catch (_) {} }
+    if (out) {
+      // If Gemini stops reading, the write never finishes: leave anyway after 30 s.
+      setTimeout(() => process.exit(0), 30000).unref();
+      try { process.stdout.write(JSON.stringify(out), () => process.exit(0)); return; } catch (_) {}
+    }
     process.exit(0);
   };
   try {
