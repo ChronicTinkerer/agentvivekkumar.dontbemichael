@@ -86,7 +86,7 @@ import {
   type OwnerRequestFlags, type StuckCard, type ThreadMessage
 } from '../shared/ownerRequests';
 import { expandTilde } from './fs';
-import { MEMBER_SESSIONS_FILE, lastIdsFromRecord, sessionOwners, transcriptsFromRecord } from './memoryReset';
+import { MEMBER_SESSIONS_FILE, idsFromRecord, lastIdsFromRecord, sessionOwners, transcriptsFromRecord } from './memoryReset';
 import { CONNECTOR_UNDECIDED, MCP_RESOURCE_TOOLS, type SpawnConnectorPlan } from '../shared/claudeConnectors';
 import { HOOK_PATH_UNCHECKED, MAX_HOOK_FRAME_BYTES } from '../shared/hookEvents';
 import { agyHookGroup, agySettings, mergedHooksFile } from '../shared/agyBridge';
@@ -6077,20 +6077,24 @@ export class HiveManager {
 
   /** The Antigravity bridge for one member (issue #782,
    *  docs/designs/antigravity-engine.md). Writes, each time it starts:
-   *   - the bridge program, `<hive>/bin/agy-hook.cjs`, beside the Claude one,
-   *     where no member's shell or file tools may write;
    *   - the app's group in `<workspace>/.agents/hooks.json`, the file agy reads
    *     hooks from for that folder. Merged by name: the owner's own groups
    *     stay, and nothing goes in their global agy files. The bridge does
    *     nothing without AGENT_ID, so the owner's own agy there is untouched;
-   *   - the member's walls as agy settings, in the app's agent-settings folder,
-   *     passed with --settings for this run only.
+   *   - the member's walls as agy settings (passed with --settings for this
+   *     run only) and the bridge program, `agy-hook.cjs`, in the app's
+   *     agent-settings folder: outside the hive, so no member's shell can
+   *     write it, and shut to every member's file tools.
    *  Returns the settings file's path. */
   private installAgyBridge(meta: AgentMeta, dir: string, root: string, folders?: AgentFolderPolicy): string {
-    const settingsPath = join(dirname(this.settingsPathFor(dir)), `${basename(dir)}.agy.json`);
+    const settingsDir = dirname(this.settingsPathFor(dir));
+    const settingsPath = join(settingsDir, `${basename(dir)}.agy.json`);
     const bin = join(root, 'bin');
-    const shim = join(bin, 'agy-hook.cjs');
-    mkdirSync(bin, { recursive: true });
+    // The hook program sits beside the settings, outside the hive: Michael's
+    // shell may write anywhere in the hive, and agy's sandbox has no
+    // per folder write deny to keep it off a program there (#782).
+    const shim = join(settingsDir, 'agy-hook.cjs');
+    mkdirSync(settingsDir, { recursive: true });
     this.atomicWriteText(shim, AGY_HOOK_SHIM);
     const windows = process.platform === 'win32' ? this.hookWrapperWindows('hive-agy-hook', shim) : null;
     // agy runs a hook through sh on Mac and Linux and cmd.exe on Windows.
@@ -6101,14 +6105,34 @@ export class HiveManager {
     let existing: string | null = null;
     try { existing = readFileSync(hooksFile, 'utf8'); } catch { /* none yet */ }
     this.atomicWriteJson(hooksFile, mergedHooksFile(existing, agyHookGroup(command)));
-    // The hook program's folder is shut to every member's file tools, as
-    // Claude's sandbox shuts it to its shell (issue 100).
+    // The hook programs' folders are shut to every member's file tools, as
+    // Claude's sandbox shuts its own to its shell (issue 100). The Windows
+    // wrapper stays in the hive's bin, where cmd.exe finds it by name.
+    const shut = [bin, settingsDir];
+    const peers = this.otherMembersAgyHistory(meta.id, root);
     const walls = folders
-      ? { ...folders, sandbox: { ...folders.sandbox, denyWrite: [...folders.sandbox.denyWrite, bin] } }
-      : { sandbox: { denyWrite: [bin], denyRead: [], allowRead: [] }, deny: [], sandboxOnly: !meta.isGod };
-    mkdirSync(dirname(settingsPath), { recursive: true });
+      ? { ...folders, sandbox: { ...folders.sandbox, denyRead: [...folders.sandbox.denyRead, ...peers], denyWrite: [...folders.sandbox.denyWrite, ...shut] } }
+      : { sandbox: { denyWrite: shut, denyRead: peers, allowRead: [] }, deny: [], sandboxOnly: !meta.isGod };
     this.atomicWriteJson(settingsPath, agySettings({ folders: walls, caseInsensitive: process.platform !== 'linux' }));
     return settingsPath;
+  }
+
+  /** Every other member's agy history folders (`brain/<id>`, `conversations/<id>`
+   *  under ~/.gemini/antigravity-cli), from the app's private record of who
+   *  owns which session. agy keeps every conversation in one place for the
+   *  whole computer, so these are denied by name: the member's own stay open
+   *  for agy to write its artifacts (#782). */
+  private otherMembersAgyHistory(agentId: string, root: string): string[] {
+    const home = this.getHome() ?? dirname(root);
+    let text = '';
+    try { text = readFileSync(join(privateRoot(home), MEMBER_SESSIONS_FILE), 'utf8'); } catch { return []; }
+    const agyHome = join(homedir(), '.gemini', 'antigravity-cli');
+    const out: string[] = [];
+    for (const [id, sessions] of idsFromRecord(text)) {
+      if (id === agentId) continue;
+      for (const sid of sessions) out.push(join(agyHome, 'brain', sid), join(agyHome, 'conversations', sid));
+    }
+    return out;
   }
 
   private _injectedPrompts = new Map<string, string>();

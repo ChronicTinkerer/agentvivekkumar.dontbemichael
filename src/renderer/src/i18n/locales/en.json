@@ -2447,6 +2447,7 @@
     "otherEnginesTip": "The app can fence in Claude agents only. A member on another engine keeps its own web tools and shell."
   },
   "pulse": {
+    "googlePlan": "Google plan",
     "minutes": "{{m}}m",
     "hoursMinutes": "{{h}}h {{m}}m",
     "hoursShort": "{{h}}h",

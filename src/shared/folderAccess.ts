@@ -580,7 +580,20 @@ export const WINDOWS_SHELL_WALL = 'On Windows the app cannot keep your shell com
  *  holding the path), so this narrows the gap, it does not close it. Other
  *  platforms answer "allow": their sandbox holds the shell. */
 export function windowsShellWallDecision(platform: string, command: unknown, peers: string[], ownFolders: string[]): { deny: boolean; reason?: string } {
-  if (platform !== 'win32' || typeof command !== 'string' || !command.trim()) return { deny: false };
+  if (platform !== 'win32') return { deny: false };
+  return shellTextWallDecision(command, peers, ownFolders, WINDOWS_SHELL_WALL);
+}
+
+/** The refusal an Antigravity member's shell command gets when it names
+ *  another member's folder: agy's sandbox limits what the shell writes, not
+ *  what it reads (issue #782). */
+export const AGY_SHELL_WALL = 'On Antigravity the app cannot keep your shell commands from reading other folders, so a command that names another team member\'s folder is not run. Ask that teammate for what you need, or tell Michael.';
+
+/** A shell command judged by its text, on any platform: one naming another
+ *  member's folder, by full path or as a sibling ("../Sales"), is refused with
+ *  `reason`. Narrows the gap where no sandbox walls the shell's reads. */
+export function shellTextWallDecision(command: unknown, peers: string[], ownFolders: string[], reason: string): { deny: boolean; reason?: string } {
+  if (typeof command !== 'string' || !command.trim()) return { deny: false };
   const norm = (s: string): string => s.replace(/["'`]/g, '').replace(/\\+/g, '/').replace(/\/+/g, '/').toLowerCase();
   const text = norm(command);
   const own = ownFolders.filter(Boolean).map((f) => norm(f).replace(/\/$/, ''));
@@ -596,7 +609,7 @@ export function windowsShellWallDecision(platform: string, command: unknown, pee
       }
       return false;
     };
-    if (at(p) || (base && at(`../${base}`))) return { deny: true, reason: WINDOWS_SHELL_WALL };
+    if (at(p) || (base && at(`../${base}`))) return { deny: true, reason };
   }
   return { deny: false };
 }

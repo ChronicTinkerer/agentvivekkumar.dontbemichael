@@ -2,10 +2,10 @@
 
 Status: Built on the running branch, 2026-12-18, not shipped. Owner chose to bring
 Antigravity back (issue #782, "lets build it"), answered Q1 to Q4 the same day (see Owner
-decisions) and asked for fresh code, not the removed code. Built from Google's agy docs and
-changelog (CLI 1.6.x) and tested with a stand-in agy; never run against the real CLI. Before
-it ships: the live probes (P1 to P15, which need `agy` installed and signed in on the owner's
-Mac), P6b first.
+decisions), asked for fresh code, not the removed code, and then said to finish building
+without the live probes ("no need to test"). Built from Google's agy docs and changelog (CLI
+1.6.x) and tested with a stand-in agy; never run against the real CLI. Where a probe would
+have chosen between options, the build takes the stricter one (see "Probes not run").
 
 Asked by: obertscloud on #782. They run their own fork with Antigravity and say it works,
 but on 2026-12-10 they reported Google credits burned within hours with three members on
@@ -118,8 +118,10 @@ owner picks Antigravity.
 A member's working folder is its workspace. `installAgyBridge` (`src/main/hive.ts`) writes, on
 every start:
 
-- the bridge program `<hive>/bin/agy-hook.cjs` (`src/main/agyHookShim.ts`), beside the Claude
-  one;
+- the bridge program `<harnessHome>/agent-settings/agy-hook.cjs` (`src/main/agyHookShim.ts`),
+  outside the hive: Michael's sandboxed shell may write anywhere in the hive, and agy's sandbox
+  has no per folder write deny, so a program there could be rewritten. The folder is also
+  shut to every member's file tools (`write_file` deny);
 - one `dontbemichael` group in `<cwd>/.agents/hooks.json` (SessionStart, PreInvocation,
   PreToolUse and PostToolUse with matcher `*`, Stop; timeout 30 s), each running the bridge
   under the app's node launcher with the event name. On Windows the command is a bare named
@@ -212,19 +214,22 @@ else no) decides before spawn: a member set to Antigravity there does not start 
 terminal says why (`antigravityNoSandboxScript`), and the member page greys the engine with
 the reason (D4).
 
-**Known gap (probe P6b, first to run).** agy's sandbox docs list what its shell may *write*
-and which hosts it may reach, but not a way to stop it *reading* a folder. Claude Code's
-sandbox has `denyRead`. If agy's `read_file` deny rules do not also reach the shell, a member
-on Antigravity can `cat` another member's files through `run_command`. If P6b shows that,
-the fix is one of: the Bash gate reads paths out of the command line (as the Windows shell
-wall does), or an Antigravity member never shares a computer folder tree with walled members
-(owner decision).
+**Shell reads (P6b not run).** agy's sandbox docs list what its shell may *write* and which
+hosts it may reach, but not a way to stop it *reading* a folder. So an Antigravity member's
+shell is held by the text wall Windows members already have (`shellTextWallDecision`, on every
+platform for Antigravity): a command naming another member's work or hive folder, by full path
+or as a sibling, is refused with a plain reason. Text can be walked around (a variable holding
+the path), so this narrows the gap; it does not close it as Claude's `denyRead` does.
 
-**Other known gaps.** Michael on Antigravity gets the whole hive as an extra folder (as on
-Codex and Gemini), so his shell could rewrite the hook program in `<hive>/bin`; his file tools
-cannot (deny rule). Other members' agy conversations under `~/.gemini/antigravity-cli/brain`
-are not denied, since agy writes each member's own artifacts there (P15 checks whether a
-`brain/<id>` deny is possible without breaking a member's own artifacts).
+**Other members' agy history.** agy keeps every conversation for the whole computer under
+`~/.gemini/antigravity-cli`. Each member's settings deny `read_file` and `write_file` on every
+other member's `brain/<id>` and `conversations/<id>`, by the session ids in the app's private
+record (`otherMembersAgyHistory`); the member's own stay open for agy's artifacts. A session
+not yet recorded when a member starts is covered from that member's next start.
+
+**Windows wrapper.** On Windows the hook command is a named `.cmd` in the hive's
+`bin/runtime`, where cmd.exe finds it; it only points at the bridge, but Michael's shell could
+change it. Mac and Linux run the bridge by its full path.
 
 ### Instructions
 
@@ -246,8 +251,9 @@ Leak to note: agy also loads the owner's global rules (`~/.gemini/AGENTS.md`,
 - Missing: the installer ladder runs Google's native installer visibly in the member's
   terminal (no npm rung), then starts the member.
 - Sign in: agy's own screen in the member's terminal (a browser sign in with the owner's
-  Google account). The app never handles the Google login. Setup's Get Michael ready step
-  stays Claude only; a later version can add `agy login --status` to it.
+  Google account), the first time the member starts. The app never handles the Google
+  login. Setup's Get Michael ready step stays Claude only. Until the owner has signed in once,
+  Michael's background checks on Antigravity return unavailable and keep their fallback.
 
 ### Models
 
@@ -261,6 +267,7 @@ to the published catalog (`docs/model-catalog.json`, no release needed) once P1 
 Hook payloads carry no tokens. Until P11 shows usage in `transcript.jsonl`, an Antigravity
 member's token limit on the Floor is greyed with the reason ("does not report token use"),
 and the turn cap (counted at PreToolUse) still holds it. Antigravity's own plan limits apply.
+Pulse shows "Google plan" in an Antigravity member's cost cells instead of a dollar figure.
 
 ### Resume and reset memory
 
@@ -332,7 +339,18 @@ and the turn cap (counted at PreToolUse) still holds it. Antigravity's own plan 
 - **Q5. Codex and Gemini CLI** stay hidden. Recommendation: yes; this design touches only
   Antigravity, and the asker asked only for it.
 
-## Live probes before build
+## Probes not run
+
+The owner chose to finish without them (2026-12-18). What each would have settled, and what
+the build does instead:
+
+- P6b, P15 (shell reads, history): the text wall and per session denies above.
+- P1, P11 (models, tokens): only "CLI default" in the model list; token cap greyed.
+- P2 to P5, P13, P14 (hook, injection, headless and MCP shapes): built to Google's docs. If a
+  shape differs, the bridge refuses tool steps (it fails closed), so a mismatch shows as a
+  member that cannot act rather than one that acts unchecked.
+
+They stay listed so a later session can run them when the owner wants.
 
 Need `agy` installed and signed in on the owner's Mac (and one Linux box for P8). Each is a
 short scripted session in a scratch folder.

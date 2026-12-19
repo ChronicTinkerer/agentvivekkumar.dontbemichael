@@ -101,7 +101,7 @@ export const ASK_TOOL_REFUSAL =
 
 import { GUARDED_TOOLS, harnessWriteDecision } from './harnessGuard';
 import { TurnCap } from './turnCap';
-import { FOLDER_READ_TOOLS, FOLDER_WRITE_TOOLS, windowsShellWallDecision, agentTmpDecision, agentTmpName, folderDecision, folderToolTarget, AGENT_TMP_DIR, isSharedTempSave, researchFolderDecision, sharedTempWriteDecision, tempFolders, researchWallDecision, memberWallDecision } from '../shared/folderAccess';
+import { FOLDER_READ_TOOLS, FOLDER_WRITE_TOOLS, windowsShellWallDecision, shellTextWallDecision, AGY_SHELL_WALL, agentTmpDecision, agentTmpName, folderDecision, folderToolTarget, AGENT_TMP_DIR, isSharedTempSave, researchFolderDecision, sharedTempWriteDecision, tempFolders, researchWallDecision, memberWallDecision } from '../shared/folderAccess';
 import { REFUSAL_WEB_TOOL, REFUSAL_WEB_TOOL_OFF, RESEARCH_DESK_DIR, RESEARCH_ID, RESEARCH_NAME, RESEARCH_SANDBOX_ONLY, RESEARCH_UNCHECKED_TOOL, researchText } from '../shared/research';
 import { folderLayoutFor } from './officeFile';
 import { expandTilde } from './fs';
@@ -1019,7 +1019,9 @@ export class HookServer {
 
     // Windows has no shell sandbox (#187): a member's shell command that names
     // another member's folder is refused by its text (owner, eng review D2).
-    if (event === 'PreToolUse' && agentId && toolName === 'Bash' && process.platform === 'win32') {
+    // Antigravity's sandbox walls writes but not reads, so its members are
+    // held the same way on every platform (#782).
+    if (event === 'PreToolUse' && agentId && toolName === 'Bash' && (process.platform === 'win32' || this.onAntigravity(agentId))) {
       let d: { deny: boolean; reason?: string };
       try { d = this.windowsShellWall(agentId, p.tool_input); } catch { d = { deny: false }; }
       if (d.deny) {
@@ -1586,7 +1588,12 @@ export class HookServer {
    *  not know is announced as the app. */
   /** One file tool call judged against the office's folder rules. Offices
    *  without a business folder (older installs) have no rules to apply. */
-  /** The Windows shell wall: every other member's work folder and hive folder
+  /** Whether this member runs on Antigravity (#782); false when unknown. */
+  private onAntigravity(agentId: string): boolean {
+    try { return this.hive.registry?.()?.agents[agentId]?.provider === 'antigravity'; } catch { return false; }
+  }
+
+  /** The shell text wall (Windows, and Antigravity everywhere): every other member's work folder and hive folder
    *  (Michael is not held: he may read members' work folders). */
   private windowsShellWall(agentId: string, input: unknown): { deny: boolean; reason?: string } {
     const reg = this.hive.registry();
@@ -1603,6 +1610,7 @@ export class HookServer {
     for (const m of cfg.businessTeam ?? []) if (m.folder) peers.push(m.folder);
     const own = [me.cwd ?? '', hiveRoot ? join(hiveRoot, 'agents', agentId) : ''];
     const command = input && typeof input === 'object' ? (input as Record<string, unknown>).command : undefined;
+    if (me.provider === 'antigravity') return shellTextWallDecision(command, peers, own, AGY_SHELL_WALL);
     return windowsShellWallDecision(process.platform, command, peers, own);
   }
 

@@ -946,8 +946,10 @@ test('the app drives the running clock: a beat each minute, paused and saved bef
 test('while the rate is learned, Team at work shows no dollars either', () => {
   // Value: protects=pay per use value never reads as what a member spent; fails_when=the rows, the headline or the member card fall back to raw dollars; why_new=ship review; seam=source pins; no_claim=rendering
   const view = require('node:fs').readFileSync(require('node:path').resolve(__dirname, '../src/renderer/src/components/pulse/PulseView.tsx'), 'utf8');
-  assert.match(view, /const memberMoney = view\.planLearning \? \(\): string => t\('pulse\.measuring'\) : money;/);
-  assert.match(view, /\{memberMoney\(m\.usd\)\}<\/span>/);
+  assert.match(view, /const planMoney = view\.planLearning \? \(\): string => t\('pulse\.measuring'\) : money;/);
+  // An Antigravity member shows its Google plan, never dollars (#782).
+  assert.match(view, /const memberMoney = \(usd: number, agentId\?: string\): string => agentId && byId\.get\(agentId\)\?\.provider === 'antigravity' \? t\('pulse\.googlePlan'\) : planMoney\(usd\);/);
+  assert.match(view, /\{memberMoney\(m\.usd, m\.agentId\)\}<\/span>/);
   assert.match(view, /\{work\.costliest && !view\.planLearning && <>/);
   assert.match(view, /money=\{view\.planLearning \? \(\): string => t\('pulse\.measuring'\) : money\}/);
   assert.match(view, /m\.costForWork\.perPiece !== null && !data\.planLearning \?/);

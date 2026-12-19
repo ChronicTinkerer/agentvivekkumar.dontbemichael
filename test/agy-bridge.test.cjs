@@ -201,3 +201,49 @@ test("the app's hooks and mail server are merged into the workspace files, never
   assert.deepEqual(Object.keys(mcp.mcpServers).sort(), ['github', 'md-mail']);
   assert.deepEqual(B.mergedMcpFile(JSON.stringify(mcp), {}, ['md-mail']).mcpServers, { github: { command: 'gh' } });
 });
+
+test("an Antigravity member's shell command naming a teammate's folder is refused, on every platform", () => {
+  // Value: protects=a member on Antigravity cannot read a teammate's files through its shell, which agy's sandbox leaves readable; fails_when=the text wall stays Windows only, or refuses the member's own folder; why_new=#782, agy sandbox walls writes not reads; seam=none
+  const F = loadTs('src/shared/folderAccess.ts');
+  const peers = ['/biz/Sales', '/hive/agents/kim'];
+  const own = ['/biz/Books', '/hive/agents/pam'];
+  for (const cmd of ['cat /biz/Sales/leads.csv', 'ls ../Sales', 'grep -r price "/biz/Sales"', 'cat /hive/agents/kim/inbox/1.md']) {
+    assert.deepEqual(F.shellTextWallDecision(cmd, peers, own, F.AGY_SHELL_WALL), { deny: true, reason: F.AGY_SHELL_WALL }, cmd);
+  }
+  for (const cmd of ['ls -la', 'cat /biz/Books/ledger.csv', 'cat /biz/SalesNotes.md']) {
+    assert.deepEqual(F.shellTextWallDecision(cmd, peers, own, F.AGY_SHELL_WALL), { deny: false }, cmd);
+  }
+  assert.deepEqual(F.windowsShellWallDecision('darwin', 'cat /biz/Sales/x', peers, own), { deny: false }, 'a Claude member on a Mac stays held by its sandbox');
+  assert.doesNotMatch(F.AGY_SHELL_WALL, /[\u2013\u2014]/);
+  const hooks = fs.readFileSync(path.resolve(__dirname, '../src/main/hooks.ts'), 'utf8');
+  assert.match(hooks, /toolName === 'Bash' && \(process\.platform === 'win32' \|\| this\.onAntigravity\(agentId\)\)/);
+  assert.match(hooks, /if \(me\.provider === 'antigravity'\) return shellTextWallDecision\(command, peers, own, AGY_SHELL_WALL\)/);
+});
+
+test("the hook program sits outside the hive, and other members' agy history is denied by name", posixOnly('the hook command is a node launcher line'), async (t) => {
+  // Value: protects=Michael's shell, which may write the hive, cannot rewrite the bridge; no member reads a teammate's agy conversations; fails_when=the bridge goes back under the hive, or the history deny is lost or covers the member's own; why_new=#782; seam=HiveManager.ensureAgent
+  const base = tmp(t);
+  const home = path.join(base, 'Harness');
+  const business = path.join(base, 'Biz');
+  const fakeHome = path.join(base, 'user');
+  for (const d of [home, business, fakeHome, path.join(home, 'private')]) fs.mkdirSync(d, { recursive: true });
+  const prevHome = process.env.HOME;
+  process.env.HOME = fakeHome;
+  t.after(() => { process.env.HOME = prevHome; });
+  fs.writeFileSync(path.join(home, 'private', 'member-sessions.jsonl'),
+    [{ agentId: 'kim-1', sessionId: 'conv-kim' }, { agentId: 'pam-1', sessionId: 'conv-pam' }].map((r) => JSON.stringify(r)).join('\n') + '\n');
+  const { HiveManager } = loadTs('src/main/hive.ts');
+  const hive = new HiveManager(() => home);
+  const inj = await hive.ensureAgent({ id: 'pam-1', name: 'Pam', provider: 'antigravity', cwd: business, isGod: false }, { businessFolder: business });
+  const settingsFile = inj.args[inj.args.indexOf('--settings') + 1];
+  const settingsDir = path.dirname(settingsFile);
+  assert.ok(fs.existsSync(path.join(settingsDir, 'agy-hook.cjs')), 'the bridge is written beside the settings');
+  assert.ok(!settingsDir.startsWith(hive.root()), 'outside the hive');
+  const hooksFile = JSON.parse(fs.readFileSync(path.join(business, '.agents', 'hooks.json'), 'utf8'));
+  assert.match(hooksFile.dontbemichael.Stop[0].command, /agent-settings[\\/]agy-hook\.cjs/);
+  const deny = JSON.parse(fs.readFileSync(settingsFile, 'utf8')).permissions.deny;
+  const agy = path.join(fakeHome, '.gemini', 'antigravity-cli');
+  for (const p of [path.join(agy, 'brain', 'conv-kim'), path.join(agy, 'conversations', 'conv-kim')]) assert.ok(deny.includes(`read_file(${p})`), p);
+  assert.ok(!deny.some((r) => r.includes('conv-pam')), "the member's own history stays open for agy");
+  assert.ok(deny.includes(`write_file(${settingsDir})`), "the bridge's folder is shut to file tools");
+});
