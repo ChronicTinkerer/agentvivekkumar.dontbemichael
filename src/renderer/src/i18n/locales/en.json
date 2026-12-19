@@ -3285,6 +3285,8 @@
     "openMailboxes": "Open Mailboxes",
     "frameTitle": "Email from {{sender}}",
     "replyingTo": "Replying to",
+    "theirLast": "Their last email",
+    "ourLast": "Our last email",
     "attachmentOpen": "Open {{name}}",
     "attachmentOpening": "Opening",
     "attachmentKind": "This kind of file only opens from your mail app.",

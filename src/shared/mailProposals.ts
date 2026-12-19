@@ -243,6 +243,11 @@ export interface ProposalContact { key: string; phone?: string; name?: string }
  *  nothing is fetched from a mailbox it sends only from (E1b). */
 export interface ThreadHeaders { inReplyTo: string; references: string[] }
 
+/** An email a reply card links by its sender and date ("Rob, 8 Dec"), found
+ *  by the app when the card is filed (docs/designs/reply-card-last-email.md,
+ *  A1): `at` is when it was sent, for telling which came last. */
+export interface CardEmail { mailbox: string; messageId: string; label: string; at: number }
+
 export interface MailProposal {
   id: string;
   agentId: string;
@@ -265,6 +270,13 @@ export interface MailProposal {
    *  the member: a Send only member answering mail a teammate read has no
    *  reply_to, and this is the owner's only way to the email it answers. */
   answers?: { mailbox: string; messageId: string; label?: string };
+  /** The other person's newest email in the conversation the reply joins, and
+   *  the office's own email when it came after theirs: the owner sees what
+   *  they last wrote before saying yes (owner D1, 2026-12-18). Found by the
+   *  app when the card is filed; absent on older cards and when it found
+   *  none, and the card then links as it did before (cardReplyEmail). */
+  theirLast?: CardEmail;
+  ourLast?: CardEmail;
   createdAt: number;
   state: ProposalState;
   decidedAt?: number;
@@ -455,6 +467,22 @@ export function cardReplyEmail(p: Pick<MailProposal, 'mailbox' | 'thread' | 'rep
   const a = p.answers && p.answers.mailbox === p.mailbox ? p.answers : undefined;
   if (a && (t ? t.inReplyTo === a.messageId || t.references.includes(a.messageId) : !p.replyTo)) return a;
   return t?.inReplyTo ? { mailbox: p.mailbox, messageId: t.inReplyTo } : null;
+}
+
+/** The email links a reply card shows (docs/designs/reply-card-last-email.md,
+ *  M4): the other person's last email, and ours when it came after theirs;
+ *  a card with neither links as it did before (cardReplyEmail). One place
+ *  decides, so the card and its tests agree. */
+export function cardReplyRows(p: Pick<MailProposal, 'mailbox' | 'thread' | 'replyTo' | 'answers' | 'theirLast' | 'ourLast'>): {
+  theirs: { mailbox: string; messageId: string; label: string } | null;
+  ours: { mailbox: string; messageId: string; label: string } | null;
+  replying: { mailbox: string; messageId: string; label?: string } | null;
+} {
+  const link = (e: CardEmail) => ({ mailbox: e.mailbox, messageId: e.messageId, label: e.label });
+  const t = p.theirLast;
+  if (!t?.messageId) return { theirs: null, ours: null, replying: cardReplyEmail(p) };
+  const o = p.ourLast;
+  return { theirs: link(t), ours: o?.messageId && o.at > t.at ? link(o) : null, replying: null };
 }
 
 /** The email a forward sends, for the card's link: its mailbox and

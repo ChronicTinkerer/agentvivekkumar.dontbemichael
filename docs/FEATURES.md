@@ -190,6 +190,11 @@ moving, and brings you only the decisions that need you.
   to its writer. The card lists the sender's asks under the message, each Answered, Said when,
   Declined or Not checked, greyed once you edit the text. Cards from the same email list each
   other, and the email lists its cards. Michael's answers to you get the same check.
+- A reply card links the other person's last email, so you see what they last wrote before you say
+  yes, and our own last email too when it came after theirs. The app finds it when the card is
+  filed, in the inbox or the archive, even when an earlier reply broke the thread. A reply a member
+  sends without a card that names the email it answers now joins that email's conversation, and
+  the reply check reads from their last email.
 - WhatsApp Business through your own Bird account, and you keep the WhatsApp Business app on your
   phone. The team member you choose reads new chats when a customer writes and suggests replies on
   Needs you, each with Send from the office or Copy to WhatsApp to send it from your phone; the card

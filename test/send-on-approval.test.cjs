@@ -553,3 +553,108 @@ test('the same reply sent twice while it is checked goes out once (S15)', async 
   assert.equal((await first).status, 200);
   assert.equal(s.out.sends.length, 1);
 });
+
+// ── Their last email and replies sent without a card (docs/designs/reply-card-last-email.md) ──
+// The finder is faked: these pin what the send paths do with its answer, F1,
+// and the regression contract (owner D6, rows 1 to 8).
+
+const ROB_LINK = '[Rob, 8 Dec](email:support/%3Crob8%40client.com%3E)';
+const FOUND = { theirs: { mailbox: 'support', messageId: '<rob8@client.com>', label: 'Rob, 8 Dec', at: 8 }, ours: { mailbox: 'support', messageId: '<ours15@x.com>', label: 'Kelly, 15 Dec', at: 15 } };
+
+function lastSetup({ last = FOUND, withCheck = true } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-last-email-'));
+  const out = { sends: [], checks: [], collected: [], finds: [], audit: [], toasts: [] };
+  const approvals = new MailApprovals({
+    path: path.join(dir, 'mail-proposals.json'), send: () => {}, remember: () => {}, toast: (b) => out.toasts.push(b),
+    agentName: (id) => id, godId: () => 'god', changed: () => {}, now: () => 1_000_000
+  });
+  const svc = {
+    send: async (agentId, id, input) => { out.sends.push({ agentId, id, input }); return { sent: true, messageId: `<m${out.sends.length}@x.com>` }; },
+    threadOf: async () => ({ inReplyTo: '<ours15@x.com>', references: ['<ours15@x.com>'] }),
+    lastFromThem: async (mailbox, start, reply) => { out.finds.push({ mailbox, start, reply }); if (last instanceof Error) throw last; return last; },
+    replyMessages: async (mailbox, start, opts) => { out.collected.push({ mailbox, start, opts }); return { messages: [{ from: 'rob@client.com', text: 'April? A quote?' }], key: start.messageId ?? '' }; }
+  };
+  const replyCheck = { check: async (req) => { out.checks.push(req); return { go: true, parts: [{ label: 'April', wants: true, state: 'answered' }] }; } };
+  const call = (agent, op, body) => handleMailRequest(svc, { getConfig: () => cfg, proposals: approvals, audit: (e) => out.audit.push(e), fitCheck: async () => ({ fits: true }), ...(withCheck ? { replyCheck } : {}) }, agent, op, body);
+  return { approvals, call, out, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
+}
+
+test('a card keeps their last email and ours; the check starts from theirs with ours as the earlier reply', async (t) => {
+  // Value: protects=A1 and F2 share one lookup: the owner's card links Rob's last email and the check reads it (owner D1, D4); fails_when=the card keeps nothing, the check starts at our own email, or the lookup runs twice; why_new=new; seam=fake finder
+  const s = lastSetup();
+  t.after(s.cleanup);
+  const p = await s.call('pam', 'propose', { mailbox: 'ceo', to: 'Rob <rob@client.com>', cc: 'ann@client.com', subject: 'Re: Spring tours', body: 'Checking in.', reply_to: { mailbox: 'ceo', id: '7' } });
+  assert.equal(p.status, 200);
+  const card = s.approvals.get(p.body.proposal);
+  assert.deepEqual(card.theirLast, FOUND.theirs);
+  assert.deepEqual(card.ourLast, FOUND.ours);
+  assert.equal(s.out.finds.length, 1, 'one lookup serves the card and the check');
+  assert.deepEqual(s.out.finds[0].reply, { people: ['rob@client.com', 'ann@client.com'], subject: 'Re: Spring tours' });
+  assert.deepEqual(s.out.collected[0], { mailbox: 'support', start: { messageId: '<rob8@client.com>' }, opts: { earlierId: '<ours15@x.com>' } });
+  assert.equal(JSON.stringify(p.body).includes('rob8'), false, 'the member is told nothing it found');
+});
+
+test('regression rows 1 and 7: a lookup that fails leaves the card and the check as today, and is logged with one word', async (t) => {
+  // Value: protects=a failed lookup never removes the owner's link or holds a reply (M6); fails_when=filing fails, the check start moves, or nothing is logged; why_new=D6 rows 1, 7; seam=fake finder
+  for (const last of [{ unread: 'timeout' }, new Error('boom'), {}]) {
+    const s = lastSetup({ last });
+    t.after(s.cleanup);
+    const p = await s.call('pam', 'propose', { mailbox: 'ceo', to: 'rob@client.com', subject: 'Re: Spring tours', body: 'Checking in.', reply_to: { mailbox: 'ceo', id: '7' } });
+    assert.equal(p.status, 200);
+    const card = s.approvals.get(p.body.proposal);
+    assert.equal(card.theirLast, undefined);
+    assert.equal(card.ourLast, undefined);
+    assert.deepEqual(s.out.collected[0].start, { ref: { mailbox: 'ceo', id: '7' } }, 'the check starts where it does today');
+    const logged = s.out.audit.filter((e) => e.kind === 'reply-last-unread');
+    if (last instanceof Error || last.unread) assert.deepEqual(logged, [{ kind: 'reply-last-unread', agentId: 'pam', mailbox: 'ceo', reason: last instanceof Error ? 'unreadable' : 'timeout' }]);
+    else assert.equal(logged.length, 0, 'found nothing is not a failure');
+  }
+});
+
+test('F1: a reply sent without a card joins the conversation of the email it names', async (t) => {
+  // Value: protects=Kelly's 8 Dec reply would have stayed in Rob's thread (owner D3; eng E2); fails_when=a direct or standing send naming an email goes out unthreaded; why_new=only approved cards threaded on answers; seam=none
+  const s = lastSetup({ withCheck: false });
+  t.after(s.cleanup);
+  assert.equal((await s.call('kelly', 'send', { mailbox: 'support', to: 'rob@client.com', subject: 'Re: Spring tours', body: 'April works.', answers: ROB_LINK })).status, 200);
+  assert.deepEqual(s.out.sends[0].input.thread, { inReplyTo: '<rob8@client.com>', references: ['<rob8@client.com>'] });
+  assert.equal(s.out.finds.length, 0, 'eng E9: with the check off a direct send looks nothing up');
+  // Under a standing approval too.
+  const id = (await s.call('pam', 'propose', { mailbox: 'ceo', to: 'a@client.com', subject: 'Status', body: 'On track.', offer_standing: 'order status replies' })).body.proposal;
+  s.approvals.decide(id, 'approve', {}, '', 'order status replies');
+  const rule = s.approvals.standing('pam')[0];
+  const r = await s.call('pam', 'send', { mailbox: 'ceo', standing: rule.id, to: 'rob@client.com', subject: 'Re: order', body: 'Shipped.', answers: '[Rob, 8 Dec](email:ceo/%3Crob8%40client.com%3E)' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(s.out.sends.at(-1).input.thread, { inReplyTo: '<rob8@client.com>', references: ['<rob8@client.com>'] });
+});
+
+test('regression rows 3 to 6 and 8: replies with a thread of their own, other mailboxes, new outreach, approved cards and group emails as today', async (t) => {
+  // Value: protects=the threading and reads every other path had before (owner D6); fails_when=answers overrides a reply_to, threads into another mailbox, new outreach or a group email reads the mailbox, or an approved card threads differently; why_new=D6 rows 3 to 6, 8; seam=fake finder
+  const s = lastSetup();
+  t.after(s.cleanup);
+  // Row 4 (same rule as a grant's own send): a reply_to wins over answers.
+  await s.call('kelly', 'send', { mailbox: 'support', to: 'rob@client.com', subject: 'Re: x', body: 'y', reply_to: { mailbox: 'support', id: '3' }, answers: ROB_LINK });
+  assert.equal(s.out.sends.at(-1).input.thread, undefined);
+  assert.deepEqual(s.out.sends.at(-1).input.replyTo, { mailbox: 'support', id: '3' });
+  // Row 5: an email in another mailbox threads nothing.
+  await s.call('kelly', 'send', { mailbox: 'support', to: 'rob@client.com', subject: 'Re: x', body: 'y', answers: '[Rob, 8 Dec](email:ceo/%3Crob8%40client.com%3E)' });
+  assert.equal(s.out.sends.at(-1).input.thread, undefined);
+  // Row 6: new outreach reads nothing and is not checked.
+  const finds = s.out.finds.length;
+  const checks = s.out.checks.length;
+  assert.equal((await s.call('kelly', 'send', { mailbox: 'support', to: 'new@lead.com', subject: 'Hello', body: 'Intro.' })).status, 200);
+  assert.equal(s.out.finds.length, finds);
+  assert.equal(s.out.checks.length, checks);
+  // Row 3: an approved card threads by approvedThread and looks nothing up at the send.
+  const id = (await s.call('pam', 'propose', { mailbox: 'ceo', to: 'rob@client.com', subject: 'Re: Spring tours', body: 'Hi', answers: '[Rob, 8 Dec](email:ceo/%3Crob8%40client.com%3E)' })).body.proposal;
+  s.approvals.decide(id, 'approve', {}, '');
+  const before = s.out.finds.length;
+  assert.equal((await s.call('pam', 'send', { mailbox: 'ceo', proposal: id })).status, 200);
+  assert.deepEqual(s.out.sends.at(-1).input.thread, loadTs('src/shared/mailProposals.ts').approvedThread(s.approvals.get(id)));
+  assert.deepEqual(s.out.sends.at(-1).input.thread, { inReplyTo: '<rob8@client.com>', references: ['<rob8@client.com>'] });
+  assert.equal(s.out.finds.length, before, 'the approved send looks nothing up');
+  // Row 8: a group email looks nothing up.
+  const g = await s.call('pam', 'propose', { mailbox: 'ceo', subject: 'Hello {name}', body: 'Hi {name},\n{line}', people: [{ name: 'Dana', email: 'dana@acme.com', line: 'We met.' }, { name: 'Lee', email: 'lee@globex.com', line: 'Pricing.' }] });
+  assert.equal(g.status, 200);
+  assert.equal(s.out.finds.length, before);
+  assert.equal(s.approvals.get(g.body.proposal).theirLast, undefined);
+});

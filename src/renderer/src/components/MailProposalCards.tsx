@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
-import { EARLIER_TIMES_NOTE, blankProblem, cardForwardEmail, cardReplyEmail, fillBlanks, isGroup, overlaps, type MailProposal, type ProposalDecision } from '@shared/mailProposals';
+import { EARLIER_TIMES_NOTE, blankProblem, cardForwardEmail, cardReplyRows, fillBlanks, isGroup, overlaps, type MailProposal, type ProposalDecision } from '@shared/mailProposals';
 import { useStore } from '@/store/store';
 import { useHarnessConfig } from '@/hooks/useHarnessConfig';
 import { AgentAvatar } from './AgentAvatar';
@@ -61,14 +61,20 @@ const label: CSSProperties = { fontSize: 11, fontWeight: 600, color: 'var(--cth-
 const meta: CSSProperties = { fontSize: 11.5, lineHeight: '16px', color: 'var(--cth-ink-2)', overflowWrap: 'anywhere' };
 
 function ProposalCard({ p, all, refresh, look: lk, hide, fold: f }: { p: MailProposal; all: MailProposal[]; refresh: () => void; look?: MemberLook; hide: boolean; fold: FoldControl }) {
-  // The email the member named as the one this answers, else the reply's
-  // thread record (cardReplyEmail). A Send only member's answer to mail a
-  // teammate read has only the first (owner, 2026-12-08); a card filed while
-  // the server was out of reach may have neither.
-  const shown = cardReplyEmail(p);
-  const replyHref = shown ? emailHref(shown) : null;
-  const replying = replyHref ? parseEmailHref(replyHref) : null;
-  const replyWords = (shown && shown.label) || p.to;
+  // The other person's last email, and ours when it came after theirs, so
+  // the owner sees what they last wrote (reply-card-last-email.md, A1). A
+  // card without them links as before: the email the member named, else the
+  // reply's thread record (cardReplyEmail); a card filed while the server was
+  // out of reach may have neither.
+  const rows = cardReplyRows(p);
+  const linkOf = (e: { mailbox: string; messageId: string } | null) => {
+    const href = e ? emailHref(e) : null;
+    return href ? parseEmailHref(href) : null;
+  };
+  const theirs = linkOf(rows.theirs);
+  const ours = linkOf(rows.ours);
+  const replying = linkOf(rows.replying);
+  const replyWords = (rows.replying && rows.replying.label) || p.to;
   const { t } = useTranslation();
   // The email a forward sends, whole, one click away (owner, 2026-12-18).
   const fwd = cardForwardEmail(p);
@@ -169,6 +175,18 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f }: { p: MailPro
         <div>{toWords}</div>
         {p.cc && <div>{t('askMe.mailCc', { cc: isolate(p.cc) })}</div>}
         {/* The email this reply answers, one click away (original-email-view.md, E1). */}
+        {theirs && rows.theirs && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            {t('emailTab.theirLast')}
+            <EmailChip email={theirs} words={rows.theirs.label}>{rows.theirs.label}</EmailChip>
+          </div>
+        )}
+        {ours && rows.ours && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            {t('emailTab.ourLast')}
+            <EmailChip email={ours} words={rows.ours.label}>{rows.ours.label}</EmailChip>
+          </div>
+        )}
         {replying && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             {t('emailTab.replyingTo')}
