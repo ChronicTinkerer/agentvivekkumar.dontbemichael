@@ -1,4 +1,4 @@
-- **Emails from people get a reply, and a reply to an offer waits for you.**
-- Customer Support asks content customers for a testimonial.
-- Refresh your calendar on the Today card.
-- Job update cards say what changes in a few lines.
+- **Team members and Michael can run on Antigravity, with every office wall in place.**
+- Every part of a message gets an answer before a reply goes out.
+- Reply cards show the customer's last email.
+- A plan limit break can be checked now, after a bigger plan or a new sign in.

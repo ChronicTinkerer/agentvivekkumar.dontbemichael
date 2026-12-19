@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format is based on
 
 Don't Be Michael keeps its own version line, starting at 0.0.1.
 
+## [0.6.7] (2026-12-19)
+
+### Added
+- **Team members and Michael can run on Antigravity.** Google's Antigravity CLI is back as an engine, written fresh. Pick it on a member's page, or for Michael in setup, and the team follows Michael's pick. Every office wall still applies: a member stays in its own folder, Antigravity's own sandbox walls its shell, a step the app cannot check is refused, and nothing changes in your own Antigravity settings. Mail works on Antigravity as it does on Claude; other connectors still need Claude. Antigravity reports no token counts, so the token limit is greyed for those members and Pulse shows their cost as Google plan, while the turn limit still holds. It is offered on Mac, on Linux and on Windows 11 24H2 with the August 2026 update; elsewhere it is greyed with the reason. Sign in once in the member's own window the first time it starts. Thanks to the owner who asked for it (issue 782).
+- **Every part of a message gets an answer.** When one email or chat asks several things, Michael hands each part to whoever's job it is, and one member writes the one reply. A quick check reads each reply beside the message it answers, and a reply that skips a part goes back to its writer before it is sent or shown to you. Email and WhatsApp cards list what the sender asked, and cards from the same email point to each other.
+- **The street field says when it is looking up an address.** A line under the field says it is looking, then clears for the list, or says nothing matched or the lookup is not available, so you know to type the rest.
+
+### Changed
+- **Reply cards show the other person's last email.** A follow up card now links what the customer last wrote, and also our last email when ours came after.
+
+### Fixed
+- **A plan limit break can be checked now.** After you move to a bigger Claude plan or sign in with another account, Check now on the break card, or the new sign in, lets Michael try again straight away instead of waiting for the old reset. The reset time names the weekday when it is not today (issue 847).
+
 ## [0.6.6] (2026-12-18)
 
 ### Added

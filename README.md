@@ -43,8 +43,8 @@ runs on your computer.
 > brings you only the calls that need you.
 
 > [!TIP]
-> **New in 0.6.6: emails from people get a reply.** Praise gets a thank you, a complaint gets
-> its next step, and an offer comes to you with the reply beside it.
+> **New in 0.6.7: run your team on Antigravity.** Team members and Michael can now use
+> Google's Antigravity CLI, with every office wall still in place.
 
 ## Contents
 

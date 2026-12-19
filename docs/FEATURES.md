@@ -1,6 +1,6 @@
 # Don't Be Michael: features and changes
 
-Everything the app does today, and every release that got it here (0.0.1 to 0.6.6). Part 1 is
+Everything the app does today, and every release that got it here (0.0.1 to 0.6.7). Part 1 is
 written to be lifted onto the GitHub page and the website as it is; Part 2 is the full list, release
 by release.
 
@@ -441,6 +441,12 @@ moving, and brings you only the decisions that need you.
   or takes an Anthropic API key instead. Skip it, and Ask me keeps a card until Michael can start.
   Settings, Agents shows how the team signs in to Claude and changes it: a new key, your Claude
   account in place of a key, or a key in place of the account.
+- Team members and Michael can run on Google's Antigravity CLI instead of Claude Code. Every office
+  wall still applies: each member stays in its own folder, Antigravity keeps its shell walled in, a
+  step the app cannot check is refused, and your own Antigravity settings are never changed. Mail
+  works there too; other connectors need Claude. Its token limit is greyed (Antigravity reports no
+  token counts), Pulse shows Google plan, and the turn limit holds. Offered on Mac, Linux and
+  Windows 11 24H2 or later, where Antigravity can wall its shell; greyed with the reason elsewhere.
 - If your settings file was damaged, setup says that is why it starts again and where a copy of
   the file was kept.
 - When Michael or a card sends you somewhere in Settings, the words are a button that opens Settings right there, on
@@ -461,6 +467,17 @@ moving, and brings you only the decisions that need you.
   as a picture, and a part you select pastes as clean as the whole, in light or dark mode.
 
 ## Part 2: Every change, release by release
+
+### 0.6.7 (2026-12-19)
+- Antigravity is back as an engine for team members and Michael, written fresh (issue 782): a bridge
+  turns its hooks and tool names into Claude's so every wall applies, refuses unknown tools and every
+  step when the app is silent, and keeps its hooks, mail server and settings in the member's own
+  folder. Offered only where its sandbox runs; token limit greyed, Pulse shows Google plan.
+- A reply covers every part of a mixed message: Michael splits the parts, one member writes the
+  reply, and a quick check sends back a reply that skips a part. Cards list the sender's asks.
+- Reply cards link the other person's last email, and ours when it came after.
+- The street field says when it is looking up an address, and when nothing matched.
+- A plan limit break can be checked now, after a bigger plan or a new sign in (issue 847).
 
 ### 0.6.6 (2026-12-18)
 - An email from a person that nobody answered gets one reply: Customer Support for a customer,
