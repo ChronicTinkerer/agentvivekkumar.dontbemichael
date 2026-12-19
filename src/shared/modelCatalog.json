@@ -29,6 +29,9 @@
       { "id": "pro", "label": "Pro", "minAppVersion": null, "maxAppVersion": null },
       { "id": "flash", "label": "Flash", "minAppVersion": null, "maxAppVersion": null },
       { "id": "flash-lite", "label": "Flash Lite", "minAppVersion": null, "maxAppVersion": null }
+    ],
+    "antigravity": [
+      { "label": "CLI default", "minAppVersion": null, "maxAppVersion": null }
     ]
   }
 }

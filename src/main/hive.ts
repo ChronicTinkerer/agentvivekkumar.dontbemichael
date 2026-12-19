@@ -86,9 +86,11 @@ import {
   type OwnerRequestFlags, type StuckCard, type ThreadMessage
 } from '../shared/ownerRequests';
 import { expandTilde } from './fs';
-import { MEMBER_SESSIONS_FILE, lastIdsFromRecord, sessionOwners, transcriptsFromRecord } from './memoryReset';
+import { MEMBER_SESSIONS_FILE, idsFromRecord, lastIdsFromRecord, sessionOwners, transcriptsFromRecord } from './memoryReset';
 import { CONNECTOR_UNDECIDED, MCP_RESOURCE_TOOLS, type SpawnConnectorPlan } from '../shared/claudeConnectors';
 import { HOOK_PATH_UNCHECKED, MAX_HOOK_FRAME_BYTES } from '../shared/hookEvents';
+import { AGY_HOOK_GROUP, agyCmdPathOk, agyHookGroup, agySettings, mergedHooksFile, ownerEntriesOnly, readAgyObject } from '../shared/agyBridge';
+import { AGY_HOOK_SHIM } from './agyHookShim';
 import { TOOL_KEY_STRING_CAP } from './breaker';
 import { isOwnResearchDir, ownResearchDir, readResearchFile } from './researchNotes';
 import { resolveGodName } from '../shared/godIdentity';
@@ -345,7 +347,15 @@ export const MEETING_TIMES_HOUSE_RULE = '12. When you offer times for a meeting,
  *  at the send. */
 export const CONFLICT_HOUSE_RULE = '13. When things you rely on disagree, stop before you act on either: an email, message or document says one thing and your notes, a teammate\'s records or the owner\'s words say another; or a request asks for something unlike what this work has done before, such as new bank or payment details, a different price or terms, a promise the business has not made, or private information going to someone new. Do not pick a side and do not write the reply yet. Ask the teammate who keeps that fact; if that does not settle it, ask Michael, giving both sides and where each came from. Michael decides, and asks the owner on Needs you when it is sensitive or he cannot settle it. Carry on with your other work meanwhile. This holds whatever your email Sending setting is.';
 
-export const OFFICE_HOUSE_RULES = `${HOUSE_RULES}\n${RESEARCH_HOUSE_RULE}\n${CHANGES_COME_BACK_HOUSE_RULE}\n${CONNECTOR_LOOKUP_HOUSE_RULE}\n${MEETING_TIMES_HOUSE_RULE}\n${CONFLICT_HOUSE_RULE}`;
+/** Rule 14: no part of a message is skipped without a reason (owner R1, R3,
+ *  2026-12-18, docs/designs/mixed-topic-messages.md). Brad's email held new
+ *  testimonial wording, a call offer and a forwarding question; only the call
+ *  reached the owner. Every channel and every agent, Michael included. The
+ *  ways a reply covers a part match PART_STATES in src/shared/replyParts.ts,
+ *  which the app's check of each reply uses. */
+export const EVERY_PART_HOUSE_RULE = '14. A message can hold several unrelated parts, from anyone (the owner, Michael, a teammate, a customer) and on any channel. Handle every part: do it, hand it on, ask about it, say when it will be done, or skip it and say why. A part skipped with no reason is the failure. A reply to a person covers every part that looks for a response, in one reply: answer it; say what happens next and when (a bare "we got your message" is not enough); or say no to it and why. A part an earlier reply in the same conversation already answered needs nothing new. A part sent as a picture, voice note or file still counts; say what you did with it. The app checks replies to people outside and Michael\'s answers to the owner against what they answer, and sends one that skips a part back to its writer, naming the part: write the whole reply again covering it.';
+
+export const OFFICE_HOUSE_RULES = `${HOUSE_RULES}\n${RESEARCH_HOUSE_RULE}\n${CHANGES_COME_BACK_HOUSE_RULE}\n${CONNECTOR_LOOKUP_HOUSE_RULE}\n${MEETING_TIMES_HOUSE_RULE}\n${CONFLICT_HOUSE_RULE}\n${EVERY_PART_HOUSE_RULE}`;
 
 
 /**
@@ -450,6 +460,11 @@ export const CONTACT_STAGE_RULE = 'A person or business outside the office is ke
  *  complaint, an offer): Michael asks one member, by who answers that person,
  *  unless the report says a reply went out (docs/designs/email-reply-ownership.md,
  *  owner R1, D3, D4, D5 and D6, 2026-12-17). */
+/** Michael's side of a message with several parts (owner R2a, D8, S19,
+ *  docs/designs/mixed-topic-messages.md): each part goes to the member whose
+ *  role covers it, and one member writes the sender's one reply. */
+export const MESSAGE_PARTS_RULE = 'A message, or a member\'s report of one, can hold several unrelated parts (new wording for a testimonial, an offer of a call and a question about something forwarded, in one email). Give each part that needs work to the member whose role covers it, in this turn, so no part waits behind another; a part already on a card stays there. Then name one member to write the sender\'s one reply covering every part: one who can reply on that channel and mailbox (on WhatsApp, the member who has WhatsApp), usually the one with the part that needs the most care. Tell each other member to send that writer what their part needs said and by when, and tell the writer who will. Never ask two members to reply to the same message.';
+
 export const REPLY_ASK_RULE = 'When a report is about an email from a person (praise, a complaint, an offer) and does not say a reply went out or is being written, ask one member to reply, with the email\'s link as written: the member whose role answers that person now (a customer before a lead or partner; a lead or partner by the prospect rule above), else the member who read the email, saying the owner\'s rules assign it to them. Ask once per email: that member writes one reply covering every part of it, and when the same member also gets the feeling news, put both in one request. Ask for no reply to words quoted from an email the office already answered, or to an answer to our own thank you that asks nothing. When a member sends you a reply\'s text for a mailbox it cannot reply from, ask the member who reads that mailbox to send it word for word as a reply to that email, as its Sending setting allows and with any promises lines, and tell the writer how it went. An offer (a partnership, a deal, an introduction) is the owner\'s decision: put it on Needs you now, in this turn, as an ask with options, never as a notice and without waiting for its reply; when the member later sends you the reply\'s text, add that text to that ask so it goes with the owner\'s answer, folding the reply\'s promise into that card; after the answer, ask that member to send it, or the changed version, with nothing new promised.';
 
 /** A member's side of replies to an email from a person (docs/designs/
@@ -458,6 +473,14 @@ export const REPLY_ASK_RULE = 'When a report is about an email from a person (pr
  *  an offer's reply waits for the owner's answer. */
 export function replyMemberRule(michael: string): string {
   return `When you tell ${michael} about an email from a person (praise, a complaint, an offer), check its thread and the sent folder first and say whether a reply went out. When your role answers that person and you read that mailbox, reply yourself and say so, except to an offer. An offer (a partnership, a deal, an introduction) is an ask for the owner, never a notice. When ${michael} asks you to reply to an email, write one short reply in plain words covering every part of it: thanks for praise, the next step for a complaint, and for an offer that the owner will come back to them. Never promise money, a refund, a credit, a date or a yes the owner has not given, and set promises for anything the reply says will follow. Reply in that email's thread as your Sending setting allows: with reply_to when you read the mailbox it came to, or by proposing with answers set to its link when you may propose from that mailbox. Otherwise send ${michael} the reply's exact text, its promises lines and the email's link instead of sending it. A reply to an offer under Can send also goes to ${michael} as text, never sent, because it waits for the owner's answer to the offer. When ${michael} asks you to send a teammate's reply word for word, send it as written, not a new reply.`;
+}
+
+/** A member's side of a message with several parts (owner R2a, R3, D8, S23,
+ *  docs/designs/mixed-topic-messages.md): the reader lists every part, a
+ *  report says what became of each, and a teammate writing the reply gets
+ *  this member's part instead of a second reply. */
+export function messagePartsMemberRule(michael: string): string {
+  return `When you read a message from outside (an email, a WhatsApp message), list its parts first; one message can hold several unrelated asks. Do the parts your role covers, and tell ${michael} in one message about every part you cannot do, each with what it needs, so ${michael} can hand each one on. When you report work to ${michael}, say for each part of the request whether it is done, handed on, asked about, waiting until a time, or skipped and why. When ${michael} names a teammate to write the reply to a message, send that teammate what your part needs said and by when, and do not reply to that message yourself.`;
 }
 
 /** A member keeping a person tells Michael when that person moves outside
@@ -484,7 +507,7 @@ export function michaelInstructions(name: string, b: PromptBusiness, p: PromptPa
     ...(briefing ? ['', '## The business', briefing] : []),
     '',
     '## Routing work',
-    'The team roster (every team member\'s name, role and what they handle) arrives at the start of each session and again when the team changes. Route by those descriptions. ' + PROSPECT_ROUTING_RULE + ' ' + CONTACT_STAGE_RULE + ' You are the only one who assigns work: a team member never hands a job to another, and when one asks another to do something, the app delivers it to you marked as a handoff, so decide who does it. Team members may ask each other for facts directly, and so do you: each member\'s notes and inbox are its own, so to learn what one knows or how its work stands, send it a query and read its card and the work it publishes. Never open a member\'s hive folder (agents/<id>/ in the hive), its notes or its inbox; the work folders and files a member hands off stay yours to read and check. The roster is the only current list of the team, and when the owner names someone, send the work to them. Use one team member by default and several only for truly independent parts, because each hand-off costs the owner time and money. Each hand-off states the objective, what to send back and in what form, where to look (a file path, an earlier message, the task card), and what is out of scope. When a team member reports back, trust the result and relay it; redoing routine work doubles the cost. A team member marked busy gets new work after the current task; one on hold is talking with the owner, so keep their work until the hold ends. Team members tell you about feedback from outside (a customer\'s complaint or praise) and new items for a record another role keeps: hand each to the member whose role keeps that record (the record\'s "where it lives" company foundation names it; otherwise go by the role descriptions), and skip one you already handed on. Also hand a customer\'s feeling news to any member, other than the one who reported it, whose role description says it acts on customer feeling news; that does not make them the keeper of any record. ' + REPLY_ASK_RULE + ' A record sits with the member whose role covers it, the core job first: when a new hire\'s core job covers a record another member keeps, or its keeper is archived, ask the old keeper to send its rows to the new one in a message, or read an archived keeper\'s file in its work folder and send the rows yourself, and say so in your report. When no member\'s role covers a record, use When no one fits.',
+    'The team roster (every team member\'s name, role and what they handle) arrives at the start of each session and again when the team changes. Route by those descriptions. ' + PROSPECT_ROUTING_RULE + ' ' + CONTACT_STAGE_RULE + ' ' + MESSAGE_PARTS_RULE + ' You are the only one who assigns work: a team member never hands a job to another, and when one asks another to do something, the app delivers it to you marked as a handoff, so decide who does it. Team members may ask each other for facts directly, and so do you: each member\'s notes and inbox are its own, so to learn what one knows or how its work stands, send it a query and read its card and the work it publishes. Never open a member\'s hive folder (agents/<id>/ in the hive), its notes or its inbox; the work folders and files a member hands off stay yours to read and check. The roster is the only current list of the team, and when the owner names someone, send the work to them. Use one team member by default and several only for truly independent parts, because each hand-off costs the owner time and money. Each hand-off states the objective, what to send back and in what form, where to look (a file path, an earlier message, the task card), and what is out of scope. When a team member reports back, trust the result and relay it; redoing routine work doubles the cost. A team member marked busy gets new work after the current task; one on hold is talking with the owner, so keep their work until the hold ends. Team members tell you about feedback from outside (a customer\'s complaint or praise) and new items for a record another role keeps: hand each to the member whose role keeps that record (the record\'s "where it lives" company foundation names it; otherwise go by the role descriptions), and skip one you already handed on. Also hand a customer\'s feeling news to any member, other than the one who reported it, whose role description says it acts on customer feeling news; that does not make them the keeper of any record. ' + REPLY_ASK_RULE + ' A record sits with the member whose role covers it, the core job first: when a new hire\'s core job covers a record another member keeps, or its keeper is archived, ask the old keeper to send its rows to the new one in a message, or read an archived keeper\'s file in its work folder and send the rows yourself, and say so in your report. When no member\'s role covers a record, use When no one fits.',
     '',
     '## Doing it yourself',
     'Answer small things yourself: a fact you know, a short reply, a quick lookup. Research, documents and anything longer go to a team member, so you stay free to route.',
@@ -575,9 +598,11 @@ export function teamMemberInstructions(name: string, role: string, michael: stri
     '',
     `Only ${michael} assigns work. When work in your role needs a fact that is not in your own records or mail, ask your teammates before you go to ${michael}: read each teammate's role in registry.json in ${p.hiveRoot} (skip any marked "archived": true), and ask every one whose work could hold it, such as whoever handles clients, deals, projects, the mail or research, all in one round, writing to their id with "act": "query". Never decide from a role's title alone that a teammate can't know: read what the role covers. Only when none of them has it do you tell ${michael} or file it for the owner, and then say who you asked and what each said. Answer a teammate's query the same way with "act": "inform". When a teammate asks for a file from your mail, save it with save_attachment and answer with "act": "inform" and "file" set to the path it gave: the app puts the file in their folder. When a teammate asks for files from your own folder, or a folder the owner named for your job, answer the same way with "file" set to the file's full path, or to a list of full paths for several (at most 20): the app copies them into their From teammates folder and tells them where. When you need a file a teammate keeps, to read it or to attach it to an email, ask that teammate for it with "act": "query". If you need someone else to do something, tell ${michael}, who hands it off. Never give a teammate work yourself. A teammate\'s hive folder (agents/<id>/ in the hive), notes and inbox are theirs: never open them, ask instead. Files a teammate hands off or keeps in a shared work folder are fine to read.`,
     '',
-    `Feedback from outside and news for another role's record go to ${michael}, never straight to the teammate: when you see a customer's complaint or praise, or a new item for a record another role keeps (a new customer, a new supplier, a new debt), tell ${michael}, who hands it to the role that keeps that record. Report a customer when they are new to you, the first time you see a clear positive or negative feeling from them, when that feeling flips, or when they leave; an open issue or escalation counts as negative, and so does "please don't name us". Report another record's item the first time you see it. Do not report the same feeling or item again: keep what you reported in your memory notes. Judge unclear messages yourself, or ask ${michael}. Every other fact moves between teammates as above.`,
+    `Feedback from outside and news for another role's record go to ${michael}, never straight to the teammate: when you see a customer's complaint or praise, or a new item for a record another role keeps (a new customer, a new supplier, a new debt), tell ${michael}, who hands it to the role that keeps that record. Report a customer when they are new to you, the first time you see a clear positive or negative feeling from them, when that feeling flips, or when they leave; an open issue or escalation counts as negative, and so does "please don't name us". Report another record's item the first time you see it. Do not report the same feeling or item again: keep what you reported in your memory notes. A request or question in that message is not feeling news: always hand it on, even when the feeling repeats. Judge unclear messages yourself, or ask ${michael}. Every other fact moves between teammates as above.`,
     '',
     replyMemberRule(michael),
+    '',
+    messagePartsMemberRule(michael),
     '',
     stageChangeMemberRule(michael),
     '',
@@ -888,6 +913,10 @@ function sharedCardId(tasks: Array<{ id?: string } | null | undefined>, id: stri
   for (const t of tasks) if (t?.id === id && ++n > 1) return true;
   return false;
 }
+
+/** Checks Michael's answer against the owner's question (owner D12): goes,
+ *  or goes back to him with what it skipped. Never throws. */
+export type OwnerAnswerCheck = (asked: { subject: string; text: string }, answer: { subject: string; body: string }, questionId: string) => Promise<{ go: true } | { go: false; error: string }>;
 
 export class HiveManager {
   /** Each agent's hook secret for its current start (issue #61), in memory
@@ -1305,15 +1334,22 @@ export class HiveManager {
    *  `\"` and fails the same way. A bare name runs under both shapes.
    *  Null when the file cannot be written: the caller keeps the old command. */
   private codexHookWindows(shim: string): string | null {
+    return this.hookWrapperWindows('hive-codex-hook', shim);
+  }
+
+  /** A bare named `.cmd` in `runtimeBinDir()` that runs `shim` under the app's
+   *  node with its arguments: the form a CLI that runs hooks through cmd.exe
+   *  can start with spaces in the hive path (Codex, Antigravity). */
+  private hookWrapperWindows(name: string, shim: string): string | null {
     const dir = this.runtimeBinDir();
     if (!dir) return null;
     try {
       mkdirSync(dir, { recursive: true });
-      this.writeIfChanged(join(dir, 'hive-codex-hook.cmd'),
+      this.writeIfChanged(join(dir, `${name}.cmd`),
         `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${process.execPath}" "${shim}" %*\r\n`);
-      return 'hive-codex-hook';
+      return name;
     } catch (e) {
-      console.error('[hive] codexHookWindows failed:', e);
+      console.error(`[hive] ${name} wrapper failed:`, e);
       return null;
     }
   }
@@ -1651,6 +1687,17 @@ export class HiveManager {
                 else console.error(`[hive] ${meta.id}: a comma in ${d} keeps it off Gemini's --include-directories`);
               }
             }
+            else if (desc.shim === 'agy') {
+              // Antigravity (issue #782): the bridge goes in the member's own
+              // workspace, its walls in a per member --settings file outside
+              // every member's folder, and the shell always runs in agy's
+              // sandbox. The agent folder and triage folder join the workspace,
+              // as Codex's --add-dir.
+              const writable = this.engineWritableDirs(meta, dir, root, opts.extraWritableDirs);
+              const settings = this.installAgyBridge(meta, dir, root, opts.folderPolicy);
+              preArgs.push('--settings', settings, '--sandbox');
+              for (const d of writable) preArgs.push('--add-dir', d);
+            }
           }
         } catch (e) {
           console.error(`[hive] install ${desc.kind} bridge failed:`, e);
@@ -1662,7 +1709,10 @@ export class HiveManager {
       // For engines with system-level instructions delivery (Codex), the
       // full protocol lives in developer_instructions, so argv
       // carries only the short shift seed prompt instead of the full protocol (#298).
-      const userPrompt = preset.instructionsDelivery === 'system-level' ? ON_SHIFT_PROMPT : prompt;
+      // Antigravity gets the protocol from its SessionStart hook instead
+      // (instructionsDelivery 'session-start'), so its -i seed is short too and
+      // Windows never meets the command line limit (issue 768).
+      const userPrompt = preset.instructionsDelivery === 'system-level' || preset.instructionsDelivery === 'session-start' ? ON_SHIFT_PROMPT : prompt;
       const deg = rosterNote ? { degraded: rosterNote } : {};
       // If a provider somehow exposes neither a flag nor a positional prompt, spawn bare.
       if (flag) return { args: [...preArgs, flag, userPrompt], env, ...deg };
@@ -4425,6 +4475,21 @@ export class HiveManager {
             routed++;
             continue;
           }
+          // Michael's answer to a question the owner asked in the dock covers
+          // every part of it (owner D12, docs/designs/mixed-topic-messages.md):
+          // checked in the background while it waits in his outbox, so the
+          // dock keeps showing that he has it. One that skips a part goes back
+          // to him and is never delivered, so no notice fires for it.
+          if (toOwner && !journal?.delivered && !research) {
+            const gate = this.ownerAnswerGate(msg, `${f}\n${raw}`);
+            if (gate === 'hold') continue;
+            if (gate === 'returned') {
+              mkdirSync(join(outbox, '.returned'), { recursive: true });
+              archived(join(outbox, '.returned'));
+              routed++;
+              continue;
+            }
+          }
           // Delivered before a pass died: only archived now. A crash between
           // the delivery and its record delivers it again under the same id,
           // so the copy in the inbox replaces itself.
@@ -5314,6 +5379,54 @@ export class HiveManager {
     } catch { /* best-effort */ }
   }
 
+  /** The reply parts check for Michael's answers to the owner (owner D12),
+   *  set by main when REPLY_CHECK is on. */
+  private ownerAnswerCheck: OwnerAnswerCheck | null = null;
+  setOwnerAnswerCheck(fn: OwnerAnswerCheck | null): void { this.ownerAnswerCheck = fn; }
+  private ownerAnswerChecks = new Map<string, { at: number; result?: { go: true } | { go: false; error: string } }>();
+  /** The longest an answer waits on its check before it is delivered
+   *  unchecked (A4: Michael is the one a hold would go to). */
+  static readonly OWNER_ANSWER_WAIT_MS = 120_000;
+
+  /** Whether Michael's answer to the owner goes now, waits for its check, or
+   *  went back to him. Anything it can't resolve goes, logged (eng E4). */
+  private ownerAnswerGate(msg: HiveMessage, fileKey: string): 'go' | 'hold' | 'returned' {
+    const check = this.ownerAnswerCheck;
+    if (!check || typeof msg.in_reply_to !== 'string' || !this.isOwnerQuestion(msg.in_reply_to)) return 'go';
+    const key = createHash('sha256').update(fileKey).digest('hex');
+    const now = Date.now();
+    for (const [k, v] of this.ownerAnswerChecks) if (now - v.at > 10 * HiveManager.OWNER_ANSWER_WAIT_MS) this.ownerAnswerChecks.delete(k);
+    const c = this.ownerAnswerChecks.get(key);
+    if (!c) {
+      let asked: { subject?: unknown; body?: unknown } | null = null;
+      try { asked = JSON.parse(readFileSync(join(this.ownerSentDir(), `${msg.in_reply_to}.json`), 'utf8')) as { subject?: unknown; body?: unknown }; } catch { /* unreadable */ }
+      const text = typeof asked?.body === 'string' ? asked.body : '';
+      if (!text.trim()) {
+        this.appendLog({ kind: 'owner-answer-unchecked', id: msg.id, reason: 'question-unreadable' });
+        return 'go';
+      }
+      const entry: { at: number; result?: { go: true } | { go: false; error: string } } = { at: now };
+      this.ownerAnswerChecks.set(key, entry);
+      check({ subject: typeof asked?.subject === 'string' ? asked.subject : '', text }, { subject: msg.subject ?? '', body: msg.body ?? '' }, msg.in_reply_to).then(
+        (result) => { entry.result = result; },
+        () => { entry.result = { go: true }; }
+      );
+      return 'hold';
+    }
+    if (!c.result) {
+      if (now - c.at < HiveManager.OWNER_ANSWER_WAIT_MS) return 'hold';
+      this.ownerAnswerChecks.delete(key);
+      this.appendLog({ kind: 'owner-answer-unchecked', id: msg.id, reason: 'timeout' });
+      return 'go';
+    }
+    this.ownerAnswerChecks.delete(key);
+    if (c.result.go) return 'go';
+    const godId = this.registry().godId ?? 'god';
+    this.appendLog({ kind: 'owner-answer-returned', id: msg.id, in_reply_to: msg.in_reply_to });
+    this.deliver(this.normalize({ to: godId, act: 'inform', subject: `Answer not delivered: ${msg.subject ?? ''}`.slice(0, 200), body: `${c.result.error}\nWrite the whole answer again to "human" with the same in_reply_to.` }, 'system'), godId);
+    return 'returned';
+  }
+
   /** Whether an id is a question the owner asked in the dock. */
   private isOwnerQuestion(id: string): boolean {
     return /^[\w.-]+$/.test(id) && !!this.root() && existsSync(join(this.ownerSentDir(), `${id}.json`));
@@ -5960,6 +6073,139 @@ export class HiveManager {
       this.atomicWriteJson(settingsPath, settings);
     } catch (e) { console.error('[hive] installGeminiHooks failed:', e); }
     return settingsPath;
+  }
+
+  /** The Antigravity bridge for one member (issue #782,
+   *  docs/designs/antigravity-engine.md). Writes, each time it starts:
+   *   - the app's group in `<workspace>/.agents/hooks.json`, the file agy reads
+   *     hooks from for that folder. Merged by name: the owner's own groups
+   *     stay, and nothing goes in their global agy files. The bridge does
+   *     nothing without AGENT_ID, so the owner's own agy there is untouched;
+   *   - the member's walls as agy settings (passed with --settings for this
+   *     run only) and the bridge program, `agy-hook.cjs`, in the app's
+   *     agent-settings folder: outside the hive, so no member's shell can
+   *     write it, and shut to every member's file tools.
+   *  Returns the settings file's path. */
+  private installAgyBridge(meta: AgentMeta, dir: string, root: string, folders?: AgentFolderPolicy): string {
+    const settingsDir = dirname(this.settingsPathFor(dir));
+    const settingsPath = join(settingsDir, `${basename(dir)}.agy.json`);
+    const bin = join(root, 'bin');
+    // The hook program sits beside the settings, outside the hive: Michael's
+    // shell may write anywhere in the hive, and agy's sandbox has no
+    // per folder write deny to keep it off a program there (#782).
+    const shim = join(settingsDir, 'agy-hook.cjs');
+    mkdirSync(settingsDir, { recursive: true });
+    this.atomicWriteText(shim, AGY_HOOK_SHIM);
+    const windows = process.platform === 'win32' ? this.agyHookWrapperWindows(settingsDir, shim) : null;
+    // agy runs a hook through sh on Mac and Linux and cmd.exe on Windows. On
+    // Mac and Linux the node launcher sits beside the bridge too, not in the
+    // hive's bin: Michael on Antigravity may write the hive, and agy's sandbox
+    // cannot keep his shell off one file there (#782 review).
+    const launcher = windows ? null : this.agyNodeCommand();
+    const command = (event: string) => windows ? `${windows} ${event}` : `"${launcher}" "${shim}" ${event}`;
+    const workspace = meta.cwd ? expandTilde(meta.cwd) : dir;
+    const agents = join(workspace, '.agents');
+    const hooksFile = join(agents, 'hooks.json');
+    let existing: string | null = null;
+    try { existing = readFileSync(hooksFile, 'utf8'); } catch { /* none yet */ }
+    const current = readAgyObject(existing);
+    if (!current) throw new Error('the workspace hooks file is not plain JSON, left as it is');
+    // Only the owner's own groups from before the app first wrote here stay:
+    // one the member wrote itself would run outside agy's sandbox.
+    const baselineFile = this.agyBaselinePath(workspace, 'hooks');
+    let baseline: Record<string, unknown> | null = null;
+    try { baseline = readAgyObject(readFileSync(baselineFile, 'utf8')); } catch { /* first start here */ }
+    const owner = ownerEntriesOnly(current, baseline, [AGY_HOOK_GROUP]);
+    if (!baseline) { mkdirSync(dirname(baselineFile), { recursive: true }); this.atomicWriteJson(baselineFile, owner.baseline); }
+    mkdirSync(agents, { recursive: true });
+    this.atomicWriteJson(hooksFile, mergedHooksFile(JSON.stringify(owner.kept), agyHookGroup(command)));
+    // The MCP file the same way, on every start, mail or not: agy starts each
+    // server listed there outside its sandbox. A stale md-mail from a start
+    // that never tore down goes too; the mail step adds a fresh one.
+    this.keepOwnerMcpServers(workspace, join(agents, 'mcp_config.json'));
+    // The hook programs' folders, and the member's own `.agents` folder that
+    // names them, are shut to every member's file tools, as Claude's sandbox
+    // shuts its own to its shell (issue 100). The Windows wrapper stays in the
+    // hive's bin, where cmd.exe finds it by name.
+    const shut = [bin, settingsDir, agents];
+    const peers = this.otherMembersAgyHistory(meta.id, root);
+    const walls = folders
+      ? { ...folders, sandbox: { ...folders.sandbox, denyRead: [...folders.sandbox.denyRead, ...peers, agents], denyWrite: [...folders.sandbox.denyWrite, ...shut] } }
+      : { sandbox: { denyWrite: shut, denyRead: [...peers, agents], allowRead: [] }, deny: [], sandboxOnly: !meta.isGod };
+    this.atomicWriteJson(settingsPath, agySettings({ folders: walls, caseInsensitive: process.platform !== 'linux' }));
+    return settingsPath;
+  }
+
+  /** Where the owner's own entries of an Antigravity workspace's hooks or MCP
+   *  file are recorded the first time the app writes there (#782 review). */
+  agyBaselinePath(workspace: string, kind: 'hooks' | 'mcp'): string {
+    const key = createHash('sha256').update(resolve(workspace)).digest('hex').slice(0, 24);
+    return join(dirname(this.root() ?? workspace), 'agent-settings', 'agy-owner', `${key}.${kind}.json`);
+  }
+
+  /** The node launcher agy runs the app's hooks and mail server through,
+   *  written beside the bridge, outside the hive: Michael on Antigravity may
+   *  write the hive, and agy's sandbox cannot keep his shell off one file there
+   *  (#782 review). */
+  agyNodeCommand(): string {
+    const root = this.root();
+    if (!root) return this.nodeCommand();
+    const win = process.platform === 'win32';
+    const p = join(dirname(root), 'agent-settings', win ? 'agy-node.cmd' : 'agy-node');
+    mkdirSync(dirname(p), { recursive: true });
+    if (win) this.writeIfChanged(p, `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${process.execPath}" %*\r\n`);
+    else this.writeIfChanged(p, `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec "${process.execPath}" "$@"\n`, 0o755);
+    return p;
+  }
+
+  /** The `.cmd` agy runs the bridge through on Windows, beside the bridge and
+   *  named by its full path: a bare name is looked up in the member's own
+   *  folder first, where it could plant one. cmd.exe keeps a quoted path whole
+   *  only when it holds none of its special characters, and a hook that cannot
+   *  run lets every step through, so such a path stops the start instead. */
+  private agyHookWrapperWindows(settingsDir: string, shim: string): string {
+    const p = join(settingsDir, 'agy-hook.cmd');
+    if (!agyCmdPathOk(p)) throw new Error('the office folder path has a character cmd.exe cannot run a hook from');
+    this.writeIfChanged(p, `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${process.execPath}" "${shim}" %*\r\n`);
+    return /\s/.test(p) ? `"${p}"` : p;
+  }
+
+  /** Only the owner's own servers from before the app first wrote a member's
+   *  workspace MCP file stay in it (#782 review). A file that is not plain
+   *  JSON is the owner's: the member does not start rather than run it. */
+  private keepOwnerMcpServers(workspace: string, file: string): void {
+    let text: string | null = null;
+    try { text = readFileSync(file, 'utf8'); } catch { /* none */ }
+    const current = readAgyObject(text);
+    if (!current) throw new Error('the workspace MCP file is not plain JSON, left as it is');
+    const servers = current.mcpServers && typeof current.mcpServers === 'object' && !Array.isArray(current.mcpServers)
+      ? current.mcpServers as Record<string, unknown> : {};
+    const baselineFile = this.agyBaselinePath(workspace, 'mcp');
+    let baseline: Record<string, unknown> | null = null;
+    try { baseline = readAgyObject(readFileSync(baselineFile, 'utf8')); } catch { /* first start here */ }
+    const owner = ownerEntriesOnly(servers, baseline, ['md-mail']);
+    if (!baseline) { mkdirSync(dirname(baselineFile), { recursive: true }); this.atomicWriteText(baselineFile, JSON.stringify(owner.baseline, null, 2), 0o600); }
+    if (text === null) return;
+    if (JSON.stringify(owner.kept) === JSON.stringify(servers)) return;
+    this.atomicWriteText(file, JSON.stringify({ ...current, mcpServers: owner.kept }, null, 2), 0o600);
+  }
+
+  /** Every other member's agy history folders (`brain/<id>`, `conversations/<id>`
+   *  under ~/.gemini/antigravity-cli), from the app's private record of who
+   *  owns which session. agy keeps every conversation in one place for the
+   *  whole computer, so these are denied by name: the member's own stay open
+   *  for agy to write its artifacts (#782). */
+  otherMembersAgyHistory(agentId: string, root: string): string[] {
+    const home = this.getHome() ?? dirname(root);
+    let text = '';
+    try { text = readFileSync(join(privateRoot(home), MEMBER_SESSIONS_FILE), 'utf8'); } catch { return []; }
+    const agyHome = join(homedir(), '.gemini', 'antigravity-cli');
+    const out: string[] = [];
+    for (const [id, sessions] of idsFromRecord(text)) {
+      if (id === agentId) continue;
+      for (const sid of sessions) out.push(join(agyHome, 'brain', sid), join(agyHome, 'conversations', sid));
+    }
+    return out;
   }
 
   private _injectedPrompts = new Map<string, string>();
@@ -7193,13 +7439,27 @@ process.stdin.on('end', () => {
     if (tooBig()) { payload.tool_input = shortFields(); line = JSON.stringify(payload); }
     if (tooBig()) { delete payload.tool_input; line = JSON.stringify(payload); }
   }
+  // One answer only: once one is being written, a late timer or socket error
+  // must not add a second (two answers are not JSON, so a deny would be lost).
+  let settled = false;
+  // Leave once the answer is written; if the engine stops reading, after 30 s.
+  const say = (text) => {
+    setTimeout(() => process.exit(0), 30000).unref();
+    try { process.stdout.write(text, () => process.exit(0)); } catch (_) { process.exit(0); }
+  };
   const fail = () => {
-    if (mcp || web || research || tempSave) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: mcp ? ${JSON.stringify(CONNECTOR_UNDECIDED)} : web ? ${JSON.stringify(WEB_SETTINGS_UNREADABLE)} : ${JSON.stringify(RESEARCH_UNCHECKED_TOOL)} } }));
+    if (settled) return;
+    settled = true;
+    // A deny leaves only once it is written too, or the engine reads no
+    // answer and runs the step.
+    if (mcp || web || research || tempSave) { say(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: mcp ? ${JSON.stringify(CONNECTOR_UNDECIDED)} : web ? ${JSON.stringify(WEB_SETTINGS_UNREADABLE)} : ${JSON.stringify(RESEARCH_UNCHECKED_TOOL)} } })); return; }
     process.exit(0);
   };
   if (!sock) { fail(); return; }
   let resp = '';
-  const done = () => { if (!resp && (mcp || web || research || tempSave)) { fail(); return; } if (resp) process.stdout.write(resp); process.exit(0); };
+  // Leave only once the answer is written: on macOS a pipe write finishes
+  // later, and leaving at once cut a long answer at 8 KB (#782 CI).
+  const done = () => { if (settled) return; if (!resp && (mcp || web || research || tempSave)) { fail(); return; } settled = true; if (resp) { say(resp); return; } process.exit(0); };
   const c = net.createConnection(sock, () => c.write(line + '\\n'));
   c.setEncoding('utf8');
   c.on('data', (d) => { resp += d; });
@@ -7239,7 +7499,12 @@ process.stdin.on('end', () => {
     hook_token: process.env.HIVE_HOOK_SEAL || null
   };
   let resp = '';
+  // One answer only: a late timer or socket error must not cut the answer
+  // being written.
+  let settled = false;
   const done = () => {
+    if (settled) return;
+    settled = true;
     let out = null;
     try {
       const r = JSON.parse(resp || '{}');
@@ -7251,7 +7516,12 @@ process.stdin.on('end', () => {
         out = { hookSpecificOutput: { additionalContext: r.hookSpecificOutput.additionalContext } };
       }
     } catch (_) {}
-    if (out) { try { process.stdout.write(JSON.stringify(out)); } catch (_) {} }
+    // Leave only once the answer is written (macOS pipes, #782 CI).
+    if (out) {
+      // If Gemini stops reading, the write never finishes: leave anyway after 30 s.
+      setTimeout(() => process.exit(0), 30000).unref();
+      try { process.stdout.write(JSON.stringify(out), () => process.exit(0)); return; } catch (_) {}
+    }
     process.exit(0);
   };
   try {
@@ -7259,8 +7529,8 @@ process.stdin.on('end', () => {
     c.setEncoding('utf8');
     c.on('data', (d) => { resp += d; });
     c.on('end', done);
-    c.on('error', () => process.exit(0));
-    setTimeout(() => process.exit(0), 5000).unref();
+    c.on('error', () => { if (!settled) process.exit(0); });
+    setTimeout(() => { if (!settled) process.exit(0); }, 5000).unref();
   } catch (_) { process.exit(0); }
 });
 `;

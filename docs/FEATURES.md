@@ -1,6 +1,6 @@
 # Don't Be Michael: features and changes
 
-Everything the app does today, and every release that got it here (0.0.1 to 0.6.6). Part 1 is
+Everything the app does today, and every release that got it here (0.0.1 to 0.6.7). Part 1 is
 written to be lifted onto the GitHub page and the website as it is; Part 2 is the full list, release
 by release.
 
@@ -183,6 +183,18 @@ moving, and brings you only the decisions that need you.
 - When an email tells someone the office will do or send something later, Michael keeps a card
   for each promise once it is sent, until the follow up goes out. An email waiting on Ask me lists
   what it promises.
+- A reply covers every part of the message it answers. When an email or a WhatsApp message mixes
+  several asks, Michael hands each part to whoever's job it is and names one member to write the
+  one reply; the others send that member their part. A separate quick check reads each reply with
+  the message it answers before it goes out or onto Needs you, and one that skips a part goes back
+  to its writer. The card lists the sender's asks under the message, each Answered, Said when,
+  Declined or Not checked, greyed once you edit the text. Cards from the same email list each
+  other, and the email lists its cards. Michael's answers to you get the same check.
+- A reply card links the other person's last email, so you see what they last wrote before you say
+  yes, and our own last email too when it came after theirs. The app finds it when the card is
+  filed, in the inbox or the archive, even when an earlier reply broke the thread. A reply a member
+  sends without a card that names the email it answers now joins that email's conversation, and
+  the reply check reads from their last email.
 - WhatsApp Business through your own Bird account, and you keep the WhatsApp Business app on your
   phone. The team member you choose reads new chats when a customer writes and suggests replies on
   Needs you, each with Send from the office or Copy to WhatsApp to send it from your phone; the card
@@ -395,7 +407,8 @@ moving, and brings you only the decisions that need you.
 - Setup by kind of business: restaurant and food, retail, professional services, home services,
   SaaS and consulting, or anything else. Each comes with a suggested team.
 - Setup and the company profile save typing: address suggestions from OpenStreetMap as you type
-  the street, business hours set day by day, languages served and currency picked from a list,
+  the street, with a line under it while it looks up, or when nothing matches or the lookup is
+  not available, so you know when to type the rest; business hours set day by day, languages served and currency picked from a list,
   and one field per social link with the site named. Team setup shows the members side by side
   and asks for one office folder.
 - Runs on your computer with the Claude plan you already have. Plain words, no developer settings.
@@ -422,11 +435,18 @@ moving, and brings you only the decisions that need you.
 - When your Claude plan reaches its usage limit, the office takes a break. Ask me, the top bar and
   the floor say when work starts again. Nothing is typed into a Claude terminal meanwhile, and
   scheduled jobs still go out on time and wait in the inbox. At the reset the team carries on by
-  itself.
+  itself. Moved to a bigger plan or signed in to another account? Check now on the break card asks
+  the plan at once, and a new sign in checks by itself; a reset on another day shows the day.
 - Setup ends on Get Michael ready: it installs Claude Code and signs you in where you can see it,
   or takes an Anthropic API key instead. Skip it, and Ask me keeps a card until Michael can start.
   Settings, Agents shows how the team signs in to Claude and changes it: a new key, your Claude
   account in place of a key, or a key in place of the account.
+- Team members and Michael can run on Google's Antigravity CLI instead of Claude Code. Every office
+  wall still applies: each member stays in its own folder, Antigravity keeps its shell walled in, a
+  step the app cannot check is refused, and your own Antigravity settings are never changed. Mail
+  works there too; other connectors need Claude. Its token limit is greyed (Antigravity reports no
+  token counts), Pulse shows Google plan, and the turn limit holds. Offered on Mac, Linux and
+  Windows 11 24H2 or later, where Antigravity can wall its shell; greyed with the reason elsewhere.
 - If your settings file was damaged, setup says that is why it starts again and where a copy of
   the file was kept.
 - When Michael or a card sends you somewhere in Settings, the words are a button that opens Settings right there, on
@@ -441,12 +461,31 @@ moving, and brings you only the decisions that need you.
   in a loop or still stuck on a prompt after a restart, a message that could not be delivered
   because of a bug. Each report is fixed fields only, with no names, messages or files, and
   anything you can fix yourself is never sent. Setting DO_NOT_TRACK stops it.
+- Which businesses run the office: the app is 100% free, so to see interest and impact it tells us
+  your business name, city, state, country and kind of business, once a week while the office runs,
+  kept in our PostHog account and never shared or sold. Every office is counted; the info icon by
+  Business name in setup and Settings says so. Email hello@dontbemichael.com to be removed.
 - Copy on every file that opens in a tab: an email draft or a blog post pastes with its headings,
   bold, lists and links into Gmail, Outlook, Google Docs or WordPress, and as clean words with no
   Markdown marks into a plain box such as LinkedIn. A spreadsheet pastes as real cells, a picture
   as a picture, and a part you select pastes as clean as the whole, in light or dark mode.
 
 ## Part 2: Every change, release by release
+
+### 0.6.7 (2026-12-19)
+- Antigravity is back as an engine for team members and Michael, written fresh (issue 782): a bridge
+  turns its hooks and tool names into Claude's so every wall applies, refuses unknown tools and every
+  step when the app is silent, and keeps its hooks, mail server and settings in the member's own
+  folder. Offered only where its sandbox runs; token limit greyed, Pulse shows Google plan.
+- A reply covers every part of a mixed message: Michael splits the parts, one member writes the
+  reply, and a quick check sends back a reply that skips a part. Cards list the sender's asks.
+- Reply cards link the other person's last email, and ours when it came after.
+- The street field says when it is looking up an address, and when nothing matched.
+- A plan limit break can be checked now, after a bigger plan or a new sign in (issue 847).
+- Each office tells us weekly which business runs it: name, city, state, country and kind, to our
+  PostHog with no IP kept; no switch; never shared or sold; removal by email. Disclosed on the info
+  icon beside Business name, in TELEMETRY.md and README.
+- Hook bridges leave only once their answer is written, so answers over 8 KB reach the engine whole.
 
 ### 0.6.6 (2026-12-18)
 - An email from a person that nobody answered gets one reply: Customer Support for a customer,

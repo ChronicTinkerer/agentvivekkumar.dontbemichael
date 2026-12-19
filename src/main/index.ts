@@ -13,7 +13,8 @@ import {
 import { promises as fsPromises } from 'node:fs';
 import { randomBytes, createHash } from 'node:crypto';
 import { join, resolve, sep, basename, dirname, isAbsolute } from 'node:path';
-import { homedir, tmpdir, totalmem, constants as osConstants } from 'node:os';
+import { homedir, release as osRelease, tmpdir, totalmem, constants as osConstants } from 'node:os';
+import { agySandboxSupport, mergedMcpFile, ownerEntriesOnly, readAgyObject } from '../shared/agyBridge';
 import { PtyManager, type ProcessLaunch, type PtyExitInfo, type SpawnOptions } from './pty';
 import { resolveCommand as resolveCliCommand, userShellPath, userShellDoNotTrack } from './shellEnv';
 import { buildPtyEnv } from './ptyEnv';
@@ -29,7 +30,7 @@ import { KnowledgeEdits } from './knowledgeEdits';
 import { FOUNDATION_JOBS, FOUNDATION_QUESTIONS, holdsSystem, isFoundationId, jobOf, jobsAsking, knowledgeNoticeDue, michaelFoundations, namedFolders, readFoldersFor, sectionFor, settledAnswers, type FoundationId, type FoundationJob } from '../shared/foundations';
 import type { DepartmentSource } from '../shared/officeRoles';
 import {
-  apiKeyShapeOk, checkAnthropicKey, claudeInstallScript, claudeMissingScript, ENGINE_INSTALL_PTY, ENGINE_SIGNIN_PTY,
+  antigravityNoSandboxScript, apiKeyShapeOk, checkAnthropicKey, claudeInstallScript, claudeMissingScript, ENGINE_INSTALL_PTY, ENGINE_SIGNIN_PTY,
   claudeAuthStatusCommand, findClaudeFast, isEngineSetupPty, makeClaudeAuthReader, makeNoticeCoalescer, readEngineSetupStatus,
   shouldStartInstall, type EngineSetupStatus, type KeyCheckFetch
 } from './engineSetup';
@@ -73,7 +74,7 @@ import { linkWorktreeDeps } from './worktreeDeps';
 import { HiveManager, type AgentMeta, type HiveMessage, type HiveTask } from './hive';
 import { HookServer, type PlanSignal } from './hooks';
 import { OfficeBreak, type OfficeBreakState } from './officeBreak';
-import { countsTowardErrorStorm, heldByBreak, stopNeedsOwner, type OfficeStopReason } from '../shared/officeBreak';
+import { breakTimeLabel, countsTowardErrorStorm, heldByBreak, type OfficeStopReason } from '../shared/officeBreak';
 import { loadBundledPacks, packsResourceDir } from './packs';
 import { businessFolderRoot, ensureFolder, safeFolderName } from './agentFolders';
 import { CircuitBreaker, breakerMessages, type BreakerInput } from './breaker';
@@ -124,10 +125,15 @@ import { createFailureReporter, FLUSH_MS } from './failureReport';
 import { quietConsoleStreams } from './consoleStreams';
 import { agoBucket, breakerArm, crashContextFor, EXIT_OTHERS_WINDOW_MS, exitOthers, hiddenFailContext, hiddenFailReason, loopAgentContext, loopAgentDetail, textSizeBucket } from '../shared/failureReport';
 import { createFailureSender, SEND_EVERY_MS } from './failureSender';
+import { createOfficeCountSender } from './officeCount';
 
 /** The failure reports key (docs/designs/auto-report-failures.md): injected by
  *  release CI from FAILURE_REPORT_KEY, '' in every other build. */
 declare const __REPORT_KEY__: string;
+/** Which businesses run the office (docs/designs/which-businesses-run-the-office.md):
+ *  the PostHog project key, injected by release CI from OFFICE_COUNT_KEY, '' in
+ *  every other build. */
+declare const __OFFICE_COUNT_KEY__: string;
 declare const __GOOGLE_CLIENT_ID__: string;
 /** Gmail through Sign in with Google (docs/designs/gmail-signin.md, GS-6). */
 declare const __GMAIL_SIGNIN__: boolean;
@@ -168,7 +174,8 @@ import { ControlRegistry } from './control';
 import { WorkerWakeWatchdog, type WorkerWakeFacts } from './workerWake';
 import { inboxNudgeText } from '../shared/hiveNudge';
 import { resolveGodName } from '../shared/godIdentity';
-import { SHOW_DELIVERY_SWITCH, SHOW_GOOGLE, SHOW_LOCAL_GIT, SHOW_MAILBOXES, SHOW_WHATSAPP } from '../shared/buildFeatures';
+import { REPLY_CHECK, SHOW_DELIVERY_SWITCH, SHOW_GOOGLE, SHOW_LOCAL_GIT, SHOW_MAILBOXES, SHOW_WHATSAPP } from '../shared/buildFeatures';
+import { ReplyChecker } from './replyCheck';
 import { GMAIL_SCOPE, GOOGLE_SERVICES, gmailScopes, hasGoogleTools, scopesFor, secretRefForGoogle, type GoogleAccount, type GoogleLevel, type GoogleService } from '../shared/google';
 import { TodayCalendar } from './todayCalendar';
 import { todayGetArgs } from '../shared/todayEvents';
@@ -1224,6 +1231,24 @@ if (AUTO_FAILURE_REPORTS && __REPORT_KEY__) {
   setTimeout(() => { void failureSender.tick(); }, 60_000 + Math.floor(Math.random() * 4 * 60_000)).unref();
   setInterval(() => { void failureSender.tick(); }, SEND_EVERY_MS).unref();
 }
+// Which businesses run the office (docs/designs/which-businesses-run-the-office.md):
+// the open office's name, place and kind, once a week, to the developer's
+// PostHog project. Every office is counted and nothing stops it (owner D1, D2);
+// builds without the key (development, CI, source) never send.
+const officeCount = createOfficeCountSender({
+  key: __OFFICE_COUNT_KEY__,
+  readConfig: () => readConfig(),
+  officeId: () => currentOfficeId(),
+  statePath: () => officeDataPath('office-count.json'),
+  readFile: (path) => { try { return readFileSync(path, 'utf8'); } catch { return null; } },
+  writeFile: (path, data) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, data); },
+  fetch: (url, init) => fetch(url, init),
+  now: () => Date.now(),
+  log: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } },
+  timeout: (ms) => AbortSignal.timeout(ms)
+});
+officeCount.start();
+onConfigWritten((next) => officeCount.configWritten(next));
 // The office log kinds Pulse counts, and the board each tick reads. Every
 // event also goes to the failure reporter first, which classifies it and
 // never throws (docs/designs/auto-report-failures.md, eng E-R2).
@@ -1767,6 +1792,29 @@ const standingFit = standingFitCheck({
   log: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }
 });
 
+/** Replies that cover every part (docs/designs/mixed-topic-messages.md): the
+ *  app's check of each reply to an email, a WhatsApp message or the owner,
+ *  in the standing check's folder, with its command and engine. */
+const replyChecker = REPLY_CHECK ? new ReplyChecker({
+  cwd: () => {
+    const dir = officeDataPath(STANDING_CHECK_DIR);
+    mkdirSync(dir, { recursive: true });
+    try { ensureClaudePermissionsAccepted(dir); } catch { /* the check fails closed */ }
+    return dir;
+  },
+  command: () => readConfig().defaultCommand ?? 'claude',
+  modelEngine: () => {
+    const cfg = readConfig();
+    return { engine: cfg.godProvider ?? 'claude', engineModel: cfg.godModel };
+  },
+  env: () => memory.env(),
+  log: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } },
+  audit: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } },
+  tellMichael: (subject, text) => { if (hive.enabled()) hive.send({ to: hiveGodId(), act: 'inform', subject, body: text }, 'mail-hold'); },
+  michaelName: () => foundationsNameOf(hiveGodId()),
+  agentName: (id) => foundationsNameOf(id)
+}) : null;
+
 /** The fit check for a file added on a foundation card: the standing check's
  *  folder, command and engine (D3, D10). */
 const fileFit = fileFitCheck({
@@ -1940,6 +1988,7 @@ const integrationBroker = new IntegrationBroker({
     client: whatsappClient,
     seen: whatsappSeen,
     suggest: (input) => mailApprovals.fileWhatsApp(input).id,
+    ...(replyChecker ? { replyCheck: replyChecker } : {}),
     memberFolder: attachmentFolder,
     documentText: attachmentText,
     tellMichael: (subject, text) => { whatsappTell(hiveGodId(), 'inform', subject, text); },
@@ -1947,7 +1996,7 @@ const integrationBroker = new IntegrationBroker({
     log: (line) => console.log(line)
   }, agentId, op, body) : undefined,
   google: SHOW_GOOGLE ? (agentId, op, body) => handleGoogleRequest(googleRequestDeps(), agentId, op, body) : undefined,
-  mail: SHOW_MAILBOXES ? (agentId, op, body) => handleMailRequest(mailService, { outgoing: outgoingFiles, memberFolder: attachmentFolder, documentText: attachmentText, getConfig: () => readConfig(), audit: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }, organized: (moved) => hive.recordOrganized(moved), proposals: mailApprovals, fitCheck: standingFit, present: memberPresent, log: (line) => console.log(line), tellMichael: (subject, text) => { if (hive.enabled()) hive.send({ to: hiveGodId(), act: 'inform', subject, body: text }, 'mail'); }, holds: mailHolds, isMichael: (id) => id === hiveGodId() || id === 'god', michaelName: () => foundationsNameOf(hiveGodId()), agentName: (id) => foundationsNameOf(id) }, agentId, op, body) : undefined
+  mail: SHOW_MAILBOXES ? (agentId, op, body) => handleMailRequest(mailService, { outgoing: outgoingFiles, memberFolder: attachmentFolder, documentText: attachmentText, getConfig: () => readConfig(), audit: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }, organized: (moved) => hive.recordOrganized(moved), proposals: mailApprovals, fitCheck: standingFit, ...(replyChecker ? { replyCheck: replyChecker } : {}), present: memberPresent, log: (line) => console.log(line), tellMichael: (subject, text) => { if (hive.enabled()) hive.send({ to: hiveGodId(), act: 'inform', subject, body: text }, 'mail'); }, holds: mailHolds, isMichael: (id) => id === hiveGodId() || id === 'god', michaelName: () => foundationsNameOf(hiveGodId()), agentName: (id) => foundationsNameOf(id) }, agentId, op, body) : undefined
 });
 
 /** Absolute path to the bundled md-git MCP server (same place as md-mail's). */
@@ -1977,10 +2026,50 @@ function mdIntegrationsScriptPath(): string {
   return app.isPackaged ? join(process.resourcesPath, 'md-integrations-mcp.cjs') : join(app.getAppPath(), 'resources', 'md-integrations-mcp.cjs');
 }
 
+/** Antigravity members' workspaces that hold the app's md-mail server, by
+ *  agent id, so teardown takes the token back out. */
+const agyMailWorkspaces = new Map<string, string>();
+
+/** Put (or with `server` null, take out) the app's md-mail server in an
+ *  Antigravity workspace's `.agents/mcp_config.json`, keeping the owner's own
+ *  servers. Owner read and write only: it holds a broker token. */
+function writeAgyMailServer(workspace: string, server: Record<string, unknown> | null): void {
+  const file = join(workspace, '.agents', 'mcp_config.json');
+  let existing: string | null = null;
+  try { existing = readFileSync(file, 'utf8'); } catch { /* none yet */ }
+  if (!server && existing === null) return;
+  // A file that is not plain JSON is the owner's, left as it is: no mail for
+  // this member rather than a lost config (#782 review).
+  const current = readAgyObject(existing);
+  if (!current) throw new Error('the workspace MCP file is not plain JSON, left as it is');
+  // Only the owner's own servers from before the app first wrote here stay: a
+  // member can write its folder, and agy starts a server outside its sandbox.
+  const servers = current.mcpServers && typeof current.mcpServers === 'object' && !Array.isArray(current.mcpServers)
+    ? current.mcpServers as Record<string, unknown> : {};
+  const baselineFile = hive.agyBaselinePath(workspace, 'mcp');
+  let baseline: Record<string, unknown> | null = null;
+  try { baseline = readAgyObject(readFileSync(baselineFile, 'utf8')); } catch { /* first time here */ }
+  const owner = ownerEntriesOnly(servers, baseline, ['md-mail']);
+  if (!baseline) { mkdirSync(dirname(baselineFile), { recursive: true }); writeFileSync(baselineFile, JSON.stringify(owner.baseline, null, 2), { mode: 0o600 }); }
+  mkdirSync(dirname(file), { recursive: true });
+  const next = mergedMcpFile(JSON.stringify({ ...current, mcpServers: owner.kept }), server ? { 'md-mail': server } : {}, server ? [] : ['md-mail']);
+  // It holds a broker token: a new file, owner only, renamed over the old, so
+  // an existing file's wider mode never carries the token.
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
+  try { chmodSync(tmp, 0o600); } catch { /* Windows */ }
+  renameSync(tmp, file);
+}
+
 /** Delete this agent's md-mail MCP file from the private dir and the legacy
  *  hive path (#63). Best-effort; missing files are fine. */
 function removeMdMailMcp(agentId: string | undefined): void {
   if (!agentId || !/^[\w.-]+$/.test(agentId)) return;
+  const agyWorkspace = agyMailWorkspaces.get(agentId);
+  if (agyWorkspace) {
+    agyMailWorkspaces.delete(agentId);
+    try { writeAgyMailServer(agyWorkspace, null); } catch { /* best-effort */ }
+  }
   const home = readConfig().harnessHome ? expandTilde(readConfig().harnessHome!) : null;
   const root = hive.root();
   if (home) {
@@ -2208,12 +2297,17 @@ ptyManager.setExitHandler((id, exitCode, info) => {
     };
     // A sign in started on an API key office: the team moves to the account
     // only once it is signed in, so a sign in left half done keeps the key.
-    const path = id === ENGINE_SIGNIN_PTY && accountSignInFromKey ? claudePathFast() : null;
+    // A sign in during a plan limit break may be another account or a bigger
+    // plan (issue 847): once signed in, the team restarts on it and checks.
+    const limitWaiting = (): boolean => { const b = officeBreak.view(); return !!b && b.reason === 'limit' && !b.checking; };
+    const path = id === ENGINE_SIGNIN_PTY && (accountSignInFromKey || limitWaiting()) ? claudePathFast() : null;
     if (!path) { changed(); return; }
     void claudeAuth.read(path).catch(() => null).then((s) => {
       if (s?.signedIn && readConfig().claudeAuth === 'apiKey') {
         accountSignInFromKey = false;
         writeConfig({ claudeAuth: 'account' });
+        claudeAuthChanged();
+      } else if (s?.signedIn && limitWaiting()) {
         claudeAuthChanged();
       }
       changed();
@@ -2949,7 +3043,7 @@ const officeBreak = new OfficeBreak({
 let officeBreakTimer: ReturnType<typeof setTimeout> | null = null;
 
 function breakClock(at: number): string {
-  return new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return breakTimeLabel(at, Date.now(), []);
 }
 
 /** Members whose terminal ended by itself, until they start or report again
@@ -3013,7 +3107,9 @@ function stopWords(reason: OfficeStopReason, until: number | null): StopWords {
       ? `The office is on a break. Your Claude plan reached its limit. Work starts again around ${breakClock(until)}.`
       : 'The office is on a break. Your Claude plan reached its limit. Work starts again when it resets.',
     subject: CARRY_ON_NOTES.limit.subject,
-    check: 'The Claude plan\'s usage limit should have reset, so the office\'s break may be over. Carry on with what was waiting.',
+    // The reset time passed, or the owner pressed Check now (a bigger plan,
+    // another sign in): either way this turn shows whether the plan answers.
+    check: 'The Claude plan may answer again, so the office\'s break may be over. Carry on with what was waiting.',
     carryOn: CARRY_ON_NOTES.limit.body,
     over: 'The break is over. The team is back at work.'
   };
@@ -3092,7 +3188,9 @@ function sendOfficeCheck(): void {
   publishOfficeBreak();
 }
 
-/** The owner acted on a stop: Try again, a finished sign in, a saved key. */
+/** The owner acted on a stop: Try again, Check now on the plan limit break
+ *  (issue 847: a bigger plan lifts the limit before its reset time), a
+ *  finished sign in, a saved key. */
 function ownerRetryOffice(): boolean {
   if (!officeBreak.ownerRetry()) return false;
   sendOfficeCheck();
@@ -3122,7 +3220,8 @@ function endOfficeBreak(ended: OfficeBreakState): void {
 }
 
 ipcMain.handle('office:breakView', () => officeBreak.view());
-// Try again on the stop card: check now instead of at the next recheck.
+// Try again on the stop card, Check now on the break card: check now instead
+// of at the next recheck or the reset time.
 ipcMain.handle('office:retry', () => ({ ok: ownerRetryOffice() }));
 /** Where the owner adds Anthropic credit (checked 2026-10-12: the old
  *  console.anthropic.com address redirects here). Fixed in main: the page
@@ -3990,6 +4089,19 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   const claudeProvider = isClaudeProvider(provider);
   opts.provider = provider;
   if (opts.hive) opts.hive = { ...opts.hive, provider };
+  // Antigravity runs only where its shell sandbox does (owner, 2026-12-18, D4):
+  // without it agy runs every command unsandboxed and says nothing.
+  if (provider === 'antigravity') {
+    const sandbox = agySandboxSupport(process.platform, osRelease());
+    if (!sandbox.ok) {
+      const res = ptyManager.spawn(
+        { id: opts.id, cwd: opts.cwd, command: opts.command.trim() || 'agy', cols: opts.cols, rows: opts.rows, shellScript: antigravityNoSandboxScript(sandbox.reason ?? '', process.platform) },
+        owner
+      );
+      syncKeepAwake();
+      return res;
+    }
+  }
   // ── Missing engine CLI → run its installer visibly (pre-spawn) ───────────────
   // Every engine but Claude, which is handled first in the block below. If the
   // agent's engine binary (codex/…) isn't installed, spawning it
@@ -4291,7 +4403,12 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
       // --settings and its instructions with --append-system-prompt.
       if (isResearch) opts.args = [...opts.args, '--setting-sources', ''];
       // Only the settings file itself counts: another engine takes none.
-      settingsApplied = !claudeProvider || inj.args.includes('--settings');
+      // Antigravity holds its walls only through its --settings file and its
+      // sandbox, and the bridge only through the hook socket: a member missing
+      // any of them would run with nothing in its way (#782 review).
+      settingsApplied = provider === 'antigravity'
+        ? inj.args.includes('--settings') && inj.args.includes('--sandbox') && Boolean(inj.env?.HIVE_SOCK)
+        : !claudeProvider || inj.args.includes('--settings');
       researchWalled = isResearch && settingsApplied;
       // A degraded spawn (a team list it couldn't read, a hooks file of the
       // owner's it left alone) is told the
@@ -4325,7 +4442,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   // hold every other member to that. Another engine whose set up failed has
   // no hooks or folder list either (ship review, 2026-11-09). It tries again
   // on its next start.
-  if (opts.hive && (claudeProvider ? !settingsApplied : setupFailed)) {
+  if (opts.hive && (claudeProvider || provider === 'antigravity' ? !settingsApplied : setupFailed)) {
     console.error(`[spawn] ${opts.hive.id}: hive settings not in place; not started`);
     return { ok: false, error: `${opts.hive.name?.trim() || 'This team member'} could not be set up safely, so they did not start. Try again.` };
   }
@@ -4575,6 +4692,26 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
         try { unlinkSync(legacyMdMailMcpPath(root, agentId)); } catch { /* none left */ }
         opts.args = [...(opts.args ?? []), '--mcp-config', file];
       } catch (e) { console.error('[mail] md-mail config:', e); }
+    }
+  }
+  // Antigravity members get the mail tools too (owner, 2026-12-18, D2). agy
+  // reads MCP servers only from its global file and the workspace's
+  // `.agents/mcp_config.json`, so the app's server goes in the member's own
+  // workspace, merged by name, with a fresh broker token each start, and comes
+  // out again at teardown. The hook bridge names its calls mcp__md-mail__*, so
+  // the mail gate checks them as it checks a Claude member's. Connectors stay
+  // Claude only (the Access tab says so).
+  if (provider === 'antigravity' && opts.hive?.id && opts.hive.role !== 'worker' && integrationBroker.running()) {
+    const agentId = opts.hive.id;
+    const cfg = readConfig();
+    const workspace = opts.cwd ? expandTilde(opts.cwd) : null;
+    if (workspace && SHOW_MAILBOXES && hasMailTools(cfg.agentCapabilities?.[agentId])) {
+      try {
+        const token = integrationBroker.grant(opts.id, [], agentId);
+        const env = { MD_BROKER_URL: integrationBroker.url(), MD_BROKER_TOKEN: token };
+        writeAgyMailServer(workspace, { command: hive.agyNodeCommand(), args: [mdMailScriptPath()], env });
+        agyMailWorkspaces.set(agentId, workspace);
+      } catch (e) { console.error('[mail] antigravity md-mail config:', e); }
     }
   }
   const res = ptyManager.spawn(opts, owner);
@@ -4980,6 +5117,8 @@ function switchOffice(newHome: string, mode: 'move' | 'fresh', oldHome: string |
 
   // Repoint config and relaunch so every service re-bootstraps against newHome.
   // (Identical recovery path to resetAll — relaunch is the clean re-bind.)
+  // The relaunched app counts the new office; nothing more is sent from here.
+  try { officeCount.stop(); } catch (e) { console.error('[changeHome] officeCount.stop:', e); }
   allowQuit = true;
   // The old office's running time and buffered points land before the switch.
   try { pulseTelemetry.runningPause(officeStopped()); pulseTelemetry.flush(); } catch (e) { console.error('[changeHome] pulse flush:', e); }
@@ -5069,7 +5208,8 @@ ipcMain.handle('backup:reopen', () => { allowQuit = true; restartApp(app); retur
 // ─── Address suggestions (shared/photon.ts) ──────────────────────────────────
 // What the owner typed in the street field goes to Photon (OpenStreetMap, free,
 // no key); the answers fill the address. Asked only from the street field, at
-// most every 300 ms, with a short wait; a recent answer is reused. Any failure
+// most every 300 ms, with a short wait; a recent answer is reused. Too soon
+// after the last ask is busy, not a failure: the field asks again. Any failure
 // is no suggestions: the fields are typed by hand as before. The request names
 // only the app, never the owner.
 const addressCache = new Map<string, AddressSuggestion[]>();
@@ -5080,7 +5220,7 @@ ipcMain.handle('address:suggest', async (_evt, typed: unknown, lang: unknown) =>
   const hit = addressCache.get(url);
   if (hit) return { ok: true, suggestions: hit };
   const now = Date.now();
-  if (now - addressLastAt < 300) return { ok: false };
+  if (now - addressLastAt < 300) return { ok: false, busy: true };
   addressLastAt = now;
   try {
     const res = await net.fetch(url, { headers: { 'User-Agent': `DontBeMichael/${app.getVersion()} (open source desktop app)` }, signal: AbortSignal.timeout(4000) });
@@ -6746,6 +6886,10 @@ const claudeAuth = makeClaudeAuthReader((path, done) => {
   const cmd = claudeAuthStatusCommand(process.platform, path, process.env.ComSpec);
   execFile(cmd.file, cmd.args, { timeout: 15_000, env, windowsVerbatimArguments: cmd.verbatim }, (err, stdout) => done(err, String(stdout ?? '')));
 });
+// Whether Antigravity can keep a member in its sandbox here (D4): the member
+// page greys the engine with the reason when it cannot.
+ipcMain.handle('engine:agySandbox', (): { ok: boolean; reason?: string } => agySandboxSupport(process.platform, osRelease()));
+
 ipcMain.handle('engineSetup:status', async (_e, provider?: unknown): Promise<EngineSetupStatus> => {
   const cfg = readConfig();
   const p = typeof provider === 'string' && provider ? provider : (cfg.godProvider ?? 'claude');
@@ -6822,7 +6966,9 @@ ipcMain.handle('engineSetup:useApiKey', async (_e, raw: unknown): Promise<{ ok: 
  *  working, checks again. */
 function claudeAuthChanged(): void {
   try { liveWebContents()?.send('office:restartClaude', runningClaudePtys()); } catch { /* window gone */ }
-  if (stopNeedsOwner(officeBreak.view())) ownerRetryOffice();
+  // A plan limit checks too: another sign in may be on a plan that is not at
+  // its limit (issue 847). Nothing waiting, nothing happens.
+  ownerRetryOffice();
 }
 
 /** The terminals of agents on Claude that are running now. */
@@ -6969,6 +7115,7 @@ function teardownAndQuit(): void {
   // Each teardown step is best-effort: a throw here (e.g. a dying child or a
   // half-torn-down socket) must never abort the quit or pop a crash dialog.
   try { clearMissionTimers(); } catch (e) { console.error('[quit] clearMissionTimers:', e); }
+  try { officeCount.stop(); } catch (e) { console.error('[quit] officeCount.stop:', e); }
   try { stopAlwaysOnBeats(); } catch (e) { console.error('[quit] stopAlwaysOnBeats:', e); }
   try { integrationBroker.stop(); } catch (e) { console.error('[quit] broker.stop:', e); }
   try { mailService.closeAll(); } catch (e) { console.error('[quit] mail.closeAll:', e); }
@@ -7078,6 +7225,7 @@ ipcMain.handle('app:closingTimeSaid', (_evt, ids: unknown) => {
 function stopForReset(tag: string, opts: { keepPersist?: boolean } = {}): void {
   const step = (name: string, fn: () => void): void => { try { fn(); } catch (e) { console.error(`[${tag}] ${name}:`, e); } };
   step('clearMissionTimers', () => clearMissionTimers());
+  step('officeCount.stop', () => officeCount.stop());
   step('stopAlwaysOnBeats', () => stopAlwaysOnBeats());
   step('broker.stop', () => integrationBroker.stop());
   step('mail.closeAll', () => mailService.closeAll());
@@ -7204,12 +7352,13 @@ ipcMain.handle('app:resetMemory', async () => {
     sessions,
     projectDirsOf: projectDirs,
     gitTop: gitTopOf,
-    research: { id: RESEARCH_ID, desk: researchDesk() }
+    research: { id: RESEARCH_ID, desk: researchDesk() },
+    agyHome: join(homedir(), '.gemini', 'antigravity-cli')
   });
   // Marked before the erase, so a reset cut short (the app killed, power lost)
   // still shows in the log.
   hive.appendLog({ kind: 'memory-reset-start', members: memberIds, targets: targets.length });
-  const result = eraseMemoryTargets(targets, [hiveRoot, claudeProjectsRoot()]);
+  const result = eraseMemoryTargets(targets, [hiveRoot, claudeProjectsRoot(), join(homedir(), '.gemini', 'antigravity-cli')]);
   if (result.failed.length) console.error('[memory reset] could not remove:', result.failed);
   if (result.refused.length) console.error('[memory reset] refused (outside its folders):', result.refused);
   hive.forgetSessions({
@@ -7917,6 +8066,17 @@ function bootstrapHiveServices(): void {
   // Michael restarts a stuck member when the owner picks "Try <name> again".
   hive.onRestartRequest((agentId) => hookServer.restartRequested(agentId));
   hive.onMailHold((_actor, release, why) => {
+    // A reply held by the reply parts check (replyCheck.ts): its next send
+    // skips the check once, and its writer is told.
+    const reply = release && typeof release === 'object' && typeof (release as { reply?: unknown }).reply === 'string' ? (release as { reply: string }).reply : null;
+    if (reply !== null) {
+      const done = replyChecker?.release(reply.trim().slice(0, 100));
+      if (!done?.found) return 'Not released: no held reply has that id. Copy it from the held notice.';
+      if (done.writer && hive.enabled()) {
+        try { hive.send({ to: done.writer, act: 'inform', subject: 'Reply released', body: `${foundationsNameOf(hiveGodId())} released your held reply. Send it again as it was; it goes out without the parts check this once.${why.trim() ? ` Their note: ${why.trim().slice(0, 500)}` : ''}` }, 'mail-hold'); } catch { /* the release stands */ }
+      }
+      return `Released. ${done.writer ? foundationsNameOf(done.writer) : 'The writer'} was told and can send it now.`;
+    }
     const r = readRelease(release);
     if (!r) return 'Not released: give "release": {"mailbox": "...", "id": "..."} as the held notice shows.';
     const done = mailHolds.release(r.mailbox, r.id, why.trim());
@@ -7927,6 +8087,17 @@ function bootstrapHiveServices(): void {
   hive.onOntology((actor, payload) => ontology.handle(actor, payload));
   try { ontology.seed(); } catch (e) { console.error('[ontology] seed', e); }
   hive.setTrustLayer(trustLayer);
+  // Michael's answers to the owner cover every part of the question (D12).
+  if (replyChecker) {
+    hive.setOwnerAnswerCheck(async (asked, answer, questionId) => {
+      const out = await replyChecker.check({
+        channel: 'owner', path: 'owner', writer: hiveGodId(), key: `owner\u0000${questionId}`,
+        reply: { subject: answer.subject, text: answer.body },
+        collected: { messages: [{ from: 'the owner', subject: asked.subject, text: asked.text }] }
+      });
+      return out.go ? { go: true } : { go: false, error: out.error };
+    });
+  }
   hive.setResearchEnabled(() => !!readConfig().research?.on);
   hive.setResearchName(() => readConfig().research?.name);
   // The update that took the internet from the team (issue #230): an office

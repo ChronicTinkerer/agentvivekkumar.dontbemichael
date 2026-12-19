@@ -74,6 +74,12 @@ jobs:
           # fine grained key that can write issues in the private reports repo
           # only. Mac and Windows both get it; forks build without it.
           FAILURE_REPORT_KEY: ${{ secrets.FAILURE_REPORT_KEY }}
+          # Which businesses run the office (docs/designs/which-businesses-run-the-office.md):
+          # the PostHog project key (phc_, write only). A tag build fails without it,
+          # so no release ships with the count silently off; the Mac leg is the
+          # gate. A manual dry run builds without it.
+          OFFICE_COUNT_KEY: ${{ secrets.OFFICE_COUNT_KEY }}
+          REQUIRE_OFFICE_COUNT_KEY: ${{ github.ref_type == 'tag' && '1' || '' }}
           # Google sign in (docs/designs/google-workspace.md): the app's own
           # desktop client, built in at compile time. Not secret in the
           # cryptographic sense (Google says a desktop client cannot keep one),

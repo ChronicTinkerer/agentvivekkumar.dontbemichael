@@ -9,6 +9,8 @@ import { FoldBody, FoldHeader, foldCardClass, foldCardStyle, type FoldControl } 
 import { GrowingTextarea } from './GrowingTextarea';
 import { PixelButton } from './PixelButton';
 import { InfoTip } from './InfoTip';
+import { ReplyAsks } from './ReplyAsks';
+import { readStoredParts } from '@shared/replyParts';
 import { OpenFailed } from './WhatsAppSetupSteps';
 
 const isolate = (s: string): string => `⁨${s}⁩`;
@@ -93,6 +95,8 @@ export function WhatsAppSuggestionCard({ p, refresh, look: lk, hide, fold: f }: 
           </span>
           <GrowingTextarea className="cth-input" value={text} onChange={(e) => setText(e.target.value)} disabled={busy} maxHeight={320} dir="auto" style={field} />
         </label>
+        {/* The customer's asks, as the app's check found them (D18, D19). */}
+        <ReplyAsks parts={readStoredParts(p.parts)} unchecked={p.partsUnchecked === true} edited={text !== (p.approved?.body ?? p.body)} heading={label} />
         {!canSend && <div style={meta}>{t('askMe.waWindowClosed')}</div>}
         {asking && (
           <GrowingTextarea

@@ -121,6 +121,20 @@ export function claudeMissingScript(platform: string = process.platform, godName
   return [`echo ''`, ...lines.map((l) => `echo '  ${l}'`), `echo ''`].join(String.fromCharCode(10));
 }
 
+/** What a member on Antigravity shows when this computer has no agy sandbox
+ *  (owner, 2026-12-18, D4): it does not start, and the reason says why. The
+ *  reason is one of agySandboxSupport's fixed sentences. */
+export function antigravityNoSandboxScript(reason: string, platform: string = process.platform): string {
+  const safe = reason.replace(/[^A-Za-z0-9 .,_]/g, '').trim();
+  const lines = [
+    'This team member is set to Antigravity, so it cannot start here.',
+    safe,
+    'Choose another engine for it on its page, under Engine.'
+  ];
+  if (platform === 'win32') return ['echo.', ...lines.map((l) => `echo   ${l}`), 'echo.'].join(' & ');
+  return [`echo ''`, ...lines.map((l) => `echo '  ${l}'`), `echo ''`].join(String.fromCharCode(10));
+}
+
 /** Where Claude stands, from what main can see (the engineSetup:status IPC).
  *  The facts come in as functions so this decision runs without Electron. */
 export async function readEngineSetupStatus(i: {

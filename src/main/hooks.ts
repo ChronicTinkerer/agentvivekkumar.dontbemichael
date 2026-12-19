@@ -22,6 +22,7 @@ import type { HarnessConfig } from './config';
 import type { ControlRegistry } from './control';
 import type { CircuitBreaker } from './breaker';
 import { claudeProjectsRoot, inClaudeProjects, projectDir } from './transcript';
+import { privateRoot } from '../shared/agentPrivatePaths';
 import { HOOK_PATH_UNCHECKED, HOOK_SENDER_UNCHECKED, MAX_HOOK_FRAME_BYTES, TERMINAL_PROMPT_TYPES, batchToolUseIds, isTerminalPrompt, validateHookEvent } from '../shared/hookEvents';
 export { TERMINAL_PROMPT_TYPES, isTerminalPrompt };
 import { resolveGodName } from '../shared/godIdentity';
@@ -101,7 +102,7 @@ export const ASK_TOOL_REFUSAL =
 
 import { GUARDED_TOOLS, harnessWriteDecision } from './harnessGuard';
 import { TurnCap } from './turnCap';
-import { FOLDER_READ_TOOLS, FOLDER_WRITE_TOOLS, windowsShellWallDecision, agentTmpDecision, agentTmpName, folderDecision, folderToolTarget, AGENT_TMP_DIR, isSharedTempSave, researchFolderDecision, sharedTempWriteDecision, tempFolders, researchWallDecision, memberWallDecision } from '../shared/folderAccess';
+import { FOLDER_READ_TOOLS, FOLDER_WRITE_TOOLS, windowsShellWallDecision, shellTextWallDecision, AGY_SHELL_WALL, AGY_AGENTS_WALL, namesAgentsFolder, agentTmpDecision, agentTmpName, folderDecision, folderToolTarget, AGENT_TMP_DIR, isSharedTempSave, researchFolderDecision, sharedTempWriteDecision, tempFolders, researchWallDecision, memberWallDecision } from '../shared/folderAccess';
 import { REFUSAL_WEB_TOOL, REFUSAL_WEB_TOOL_OFF, RESEARCH_DESK_DIR, RESEARCH_ID, RESEARCH_NAME, RESEARCH_SANDBOX_ONLY, RESEARCH_UNCHECKED_TOOL, researchText } from '../shared/research';
 import { folderLayoutFor } from './officeFile';
 import { expandTilde } from './fs';
@@ -1019,9 +1020,24 @@ export class HookServer {
 
     // Windows has no shell sandbox (#187): a member's shell command that names
     // another member's folder is refused by its text (owner, eng review D2).
-    if (event === 'PreToolUse' && agentId && toolName === 'Bash' && process.platform === 'win32') {
+    // Antigravity's sandbox walls writes but not reads, so its members are
+    // held the same way on every platform (#782).
+    // An Antigravity member (Michael included) keeps off its own `.agents`
+    // folder: agy runs the hooks and servers listed there outside its
+    // sandbox, so a file or shell step there would step around every wall.
+    if (event === 'PreToolUse' && agentId && this.onAntigravity(agentId)) {
+      const d = this.agentsFolderWall(agentId, toolName, p.tool_input, p.cwd);
+      if (d.deny) {
+        this.emitRefused(agentId, event, p, 'folder');
+        return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: d.reason } };
+      }
+    }
+
+    if (event === 'PreToolUse' && agentId && toolName === 'Bash' && (process.platform === 'win32' || this.onAntigravity(agentId))) {
       let d: { deny: boolean; reason?: string };
-      try { d = this.windowsShellWall(agentId, p.tool_input); } catch { d = { deny: false }; }
+      // On Antigravity nothing else holds the shell's reads, so a wall that
+      // could not judge refuses; on Windows it stays as it was.
+      try { d = this.windowsShellWall(agentId, p.tool_input); } catch { d = this.onAntigravity(agentId) ? { deny: true, reason: HOOK_PATH_UNCHECKED } : { deny: false }; }
       if (d.deny) {
         this.emitRefused(agentId, event, p, 'folder');
         return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: d.reason } };
@@ -1275,6 +1291,16 @@ export class HookServer {
     if (event === 'UserPromptSubmit' && agentId && this.pendingProtocolReInjection.has(agentId)) {
       this.pendingProtocolReInjection.delete(agentId);
       reInjectedProtocol = this.hive.injectedPromptFor?.(agentId) ?? null;
+    }
+
+    // An engine whose whole protocol rides its SessionStart answer
+    // (Antigravity, issue #782): every start and resume gets it, since its
+    // first prompt carries only the shift seed.
+    if (event === 'SessionStart' && agentId && !reInjectedProtocol) {
+      const provider = this.hive.registry?.()?.agents[agentId]?.provider ?? 'claude';
+      if (providerPreset(provider).instructionsDelivery === 'session-start') {
+        reInjectedProtocol = this.hive.injectedPromptFor?.(agentId) ?? null;
+      }
     }
 
     if (steer || roster || goal || knowledgeNote || profile || foundations || tools || memoryIndex || handoff || ownerRequests || ownerQuestions || stuckCards || reInjectedProtocol) {
@@ -1576,8 +1602,32 @@ export class HookServer {
    *  not know is announced as the app. */
   /** One file tool call judged against the office's folder rules. Offices
    *  without a business folder (older installs) have no rules to apply. */
-  /** The Windows shell wall: every other member's work folder and hive folder
-   *  (Michael is not held: he may read members' work folders). */
+  /** Whether this member runs on Antigravity (#782); false when unknown. */
+  private onAntigravity(agentId: string): boolean {
+    try { return this.hive.registry?.()?.agents[agentId]?.provider === 'antigravity'; } catch { return false; }
+  }
+
+  /** An Antigravity member's step on its own `.agents` folder: a file tool
+   *  whose path is inside one, or a shell command that names one (#782 review). */
+  private agentsFolderWall(agentId: string, tool: string, input: unknown, cwd: string | undefined): { deny: boolean; reason?: string } {
+    if (tool === 'Bash') {
+      const command = input && typeof input === 'object' ? (input as Record<string, unknown>).command : undefined;
+      return namesAgentsFolder(command) ? { deny: true, reason: AGY_AGENTS_WALL } : { deny: false };
+    }
+    // Reads too: with members sharing a folder, its MCP file holds another
+    // member's mail token while that member runs.
+    if (!FOLDER_WRITE_TOOLS.has(tool) && !FOLDER_READ_TOOLS.has(tool)) return { deny: false };
+    const file = folderToolTarget(tool, input, cwd);
+    if (!file) return { deny: false };
+    const parts = file.replace(/\\/g, '/').toLowerCase().split('/');
+    return parts.includes('.agents') ? { deny: true, reason: AGY_AGENTS_WALL } : { deny: false };
+  }
+
+  /** The shell text wall (Windows, and Antigravity everywhere): every other member's work folder and hive folder
+   *  (Michael is not held: he may read members' work folders). On Antigravity,
+   *  where nothing else holds the shell's reads, also the folders its file
+   *  tools are denied: the app's private folder, Claude's transcripts,
+   *  Michael's hive folder and other members' agy history (#782 review). */
   private windowsShellWall(agentId: string, input: unknown): { deny: boolean; reason?: string } {
     const reg = this.hive.registry();
     const me = reg.agents[agentId];
@@ -1593,6 +1643,14 @@ export class HookServer {
     for (const m of cfg.businessTeam ?? []) if (m.folder) peers.push(m.folder);
     const own = [me.cwd ?? '', hiveRoot ? join(hiveRoot, 'agents', agentId) : ''];
     const command = input && typeof input === 'object' ? (input as Record<string, unknown>).command : undefined;
+    if (me.provider === 'antigravity') {
+      const home = cfg.harnessHome ? expandTilde(cfg.harnessHome) : undefined;
+      const exact: string[] = [claudeProjectsRoot()];
+      if (home) exact.push(privateRoot(home));
+      for (const [id, a] of Object.entries(reg.agents ?? {})) if (a.isGod && id !== agentId && hiveRoot) peers.push(join(hiveRoot, 'agents', id));
+      if (hiveRoot) exact.push(...this.hive.otherMembersAgyHistory(agentId, hiveRoot));
+      return shellTextWallDecision(command, peers, own, AGY_SHELL_WALL, exact);
+    }
     return windowsShellWallDecision(process.platform, command, peers, own);
   }
 

@@ -14,23 +14,31 @@ import { hiddenFailLog, hiddenFailReason } from '../shared/failureReport';
 const MODEL = 'claude-haiku-4-5';
 const TIMEOUT_MS = 60_000;
 
-export function standingFitCheck(deps: { cwd: () => string; command: () => string; modelEngine?: () => HiddenModelEngine; env?: () => Record<string, string> | undefined; log?: (e: Record<string, unknown>) => void }): StandingFitCheck {
+/** What every quick check passes to the hidden model: the owner's engine,
+ *  no tools, only the owner's own user settings (no project settings, hooks
+ *  or files from the folder it runs in, which is the app's own), no thinking,
+ *  and a minute at most. Shared by the standing fit check and the reply parts
+ *  check (eng review C1). */
+export interface QuickCheckDeps { cwd: () => string; command: () => string; modelEngine?: () => HiddenModelEngine; env?: () => Record<string, string> | undefined; log?: (e: Record<string, unknown>) => void }
+
+export function quickCheckOptions(deps: QuickCheckDeps) {
+  return {
+    ...deps.modelEngine?.(),
+    model: MODEL,
+    cwd: deps.cwd(),
+    command: deps.command(),
+    noTools: true,
+    settingSources: 'user' as const,
+    thinking: false,
+    env: deps.env?.(),
+    timeoutMs: TIMEOUT_MS
+  };
+}
+
+export function standingFitCheck(deps: QuickCheckDeps): StandingFitCheck {
   return async (kind, email) => {
     try {
-      const result = await runHiddenModel(standingFitPrompt(kind, email, randomBytes(6).toString('hex')), {
-        ...deps.modelEngine?.(),
-        model: MODEL,
-        cwd: deps.cwd(),
-        command: deps.command(),
-        noTools: true,
-        // Only the owner's own user settings: no project settings, hooks or
-        // files from the folder it runs in (that folder is the app's own, too).
-        settingSources: 'user',
-        // A quick judgment, like the hire and focus checks.
-        thinking: false,
-        env: deps.env?.(),
-        timeoutMs: TIMEOUT_MS
-      });
+      const result = await runHiddenModel(standingFitPrompt(kind, email, randomBytes(6).toString('hex')), quickCheckOptions(deps));
       const verdict = result.ok && result.text ? parseStandingFit(result.text) : null;
       if (!verdict) deps.log?.({ kind: 'standing-check-unread', reason: result.ok ? 'unreadable' : hiddenFailReason(result), ...hiddenFailLog(result) });
       return verdict;

@@ -53,6 +53,19 @@ test('standing approval uses the neutral runner; unavailable remains an owner de
   assert.equal(await check('order status', email), null);
 });
 
+test('reply parts check uses the neutral runner with Michael\'s engine, and a failure goes through as not checked on a card', async () => {
+  // Value: protects=the reply check runs on Michael's engine with Claude restrictions; fails_when=it guesses the engine or a failure blocks a card; why_new=mixed-topic-messages.md; seam=runner stub
+  const { ReplyChecker } = loadTs('src/main/replyCheck.ts');
+  const checker = new ReplyChecker({ cwd: () => os.tmpdir(), command: () => 'codex', modelEngine: () => engine, audit: () => {}, tellMichael: () => {}, michaelName: () => 'Michael', agentName: (id) => id, now: () => 0 });
+  const req = { channel: 'email', path: 'card', writer: 'pam', key: 'k', reply: { text: 'Thanks, Brad.' }, collected: { messages: [{ from: 'Brad', text: 'New wording, and can we talk?' }] } };
+  const calls = stub({ ok: true, text: '{"parts":[{"part":"New wording","wants_reply":true,"state":"answered"}]}' });
+  assert.equal((await checker.check(req)).go, true);
+  assertEngine(calls);
+  assert.equal(calls[0].opts.settingSources, 'user', 'Claude restrictions are preserved');
+  stub({ ok: false, error: 'engine unavailable' });
+  assert.deepEqual(await checker.check(req), { go: true, unchecked: true });
+});
+
 test('hire overlap check uses the neutral runner and retains the rules fallback', async () => {
   const calls = stub({ ok: true, text: '{"distinct":true,"overlapsWith":[],"why":"Different work."}' });
   assert.equal((await checkDistinct(job, team, deps)).source, 'ai');

@@ -169,7 +169,7 @@ test('an API key instead of a Claude account: checked with Anthropic, kept write
   const signIn = main.slice(main.indexOf("ipcMain.handle('engineSetup:signIn'"));
   assert.match(signIn.slice(0, signIn.indexOf('\n});')), /accountSignInFromKey = readConfig\(\)\.claudeAuth === 'apiKey';/);
   assert.doesNotMatch(signIn.slice(0, signIn.indexOf('\n});')), /writeConfig/, 'clicking Sign in never moves the team off its key');
-  assert.match(main, /const path = id === ENGINE_SIGNIN_PTY && accountSignInFromKey \? claudePathFast\(\) : null;/);
+  assert.match(main, /const path = id === ENGINE_SIGNIN_PTY && \(accountSignInFromKey \|\| limitWaiting\(\)\) \? claudePathFast\(\) : null;/);
   assert.match(main, /if \(s\?\.signedIn && readConfig\(\)\.claudeAuth === 'apiKey'\) \{\s*accountSignInFromKey = false;\s*writeConfig\(\{ claudeAuth: 'account' \}\);\s*claudeAuthChanged\(\);/);
   const ready = read('src/renderer/src/components/GetMichaelReady.tsx');
   assert.match(ready, /type="password" autoComplete="off"/);

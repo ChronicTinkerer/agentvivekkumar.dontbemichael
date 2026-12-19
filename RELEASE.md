@@ -1,12 +1,13 @@
-# Don't Be Michael v0.6.6
+# Don't Be Michael v0.6.7
 
 **An AI office for your small business.** Pick your kind of business, pick your team, and Michael, your office manager, runs the floor while you run the business.
 
-## What's new in 0.6.6
+## What's new in 0.6.7
 
-- **Emails from people get a reply,** praise and complaints included, and a reply to an offer waits for you.
-- **Customer Support asks content customers for a testimonial,** never while they are unhappy.
-- **Refresh your calendar on the Today card,** and job update cards that say what changes in a few lines.
+- **Team members and Michael can run on Antigravity,** Google's CLI, with every office wall in place.
+- **Every part of a message gets an answer,** and a reply that skips a part goes back before it is sent.
+- **Reply cards show the customer's last email,** and the street field says when it is looking up an address.
+- **The app tells us which businesses run it,** once a week: name, city, state, country and kind of business. It is free, so this is how we see its impact. We never share or sell it, and you can ask us to remove yours.
 
 Every feature, release by release: [docs/FEATURES.md](https://github.com/agentvivekkumar/dontbemichael/blob/main/docs/FEATURES.md)
 
@@ -14,17 +15,17 @@ Every feature, release by release: [docs/FEATURES.md](https://github.com/agentvi
 
 | Platform | Download |
 |---|---|
-| Mac (Apple Silicon and Intel) | [`Dont-Be-Michael-0.6.6-mac-universal.dmg`](https://github.com/agentvivekkumar/dontbemichael/releases/latest/download/Dont-Be-Michael-0.6.6-mac-universal.dmg) |
+| Mac (Apple Silicon and Intel) | [`Dont-Be-Michael-0.6.7-mac-universal.dmg`](https://github.com/agentvivekkumar/dontbemichael/releases/latest/download/Dont-Be-Michael-0.6.7-mac-universal.dmg) |
 
 <!-- windows -->
-**Windows 11 (x64):** [`Dont-Be-Michael-0.6.6-win-x64-setup.exe`](https://github.com/agentvivekkumar/dontbemichael/releases/download/v0.6.6/Dont-Be-Michael-0.6.6-win-x64-setup.exe). ARM PCs aren't supported. It is signed by Vivek Kumar. While Windows is still getting to know a new signature, it may say **Windows protected your PC**: click **More info**, check the publisher reads Vivek Kumar, then click **Run anyway**.
+**Windows 11 (x64):** [`Dont-Be-Michael-0.6.7-win-x64-setup.exe`](https://github.com/agentvivekkumar/dontbemichael/releases/download/v0.6.7/Dont-Be-Michael-0.6.7-win-x64-setup.exe). ARM PCs aren't supported. It is signed by Vivek Kumar. While Windows is still getting to know a new signature, it may say **Windows protected your PC**: click **More info**, check the publisher reads Vivek Kumar, then click **Run anyway**.
 <!-- /windows -->
 
 <!-- linux -->
-**Linux (x64):** for Ubuntu and Debian, [`Dont-Be-Michael-0.6.6-linux-x86_64.deb`](https://github.com/agentvivekkumar/dontbemichael/releases/download/v0.6.6/Dont-Be-Michael-0.6.6-linux-x86_64.deb). For other distributions, [`Dont-Be-Michael-0.6.6-linux-x86_64.AppImage`](https://github.com/agentvivekkumar/dontbemichael/releases/download/v0.6.6/Dont-Be-Michael-0.6.6-linux-x86_64.AppImage). It needs Ubuntu 24.04, Debian 13 or a system as new.
+**Linux (x64):** for Ubuntu and Debian, [`Dont-Be-Michael-0.6.7-linux-x86_64.deb`](https://github.com/agentvivekkumar/dontbemichael/releases/download/v0.6.7/Dont-Be-Michael-0.6.7-linux-x86_64.deb). For other distributions, [`Dont-Be-Michael-0.6.7-linux-x86_64.AppImage`](https://github.com/agentvivekkumar/dontbemichael/releases/download/v0.6.7/Dont-Be-Michael-0.6.7-linux-x86_64.AppImage). It needs Ubuntu 24.04, Debian 13 or a system as new.
 <!-- /linux -->
 
-[Source code (zip)](https://github.com/agentvivekkumar/dontbemichael/archive/refs/tags/v0.6.6.zip) · [Source code (tar.gz)](https://github.com/agentvivekkumar/dontbemichael/archive/refs/tags/v0.6.6.tar.gz)
+[Source code (zip)](https://github.com/agentvivekkumar/dontbemichael/archive/refs/tags/v0.6.7.zip) · [Source code (tar.gz)](https://github.com/agentvivekkumar/dontbemichael/archive/refs/tags/v0.6.7.tar.gz)
 
 ## Installing on your Mac
 
@@ -42,8 +43,8 @@ When a new version comes out, the app tells you and links to the download. Insta
 <!-- linux -->
 ## Installing on Linux
 
-- **Ubuntu or Debian:** open the `.deb` with your software installer, or run `sudo apt install ./Dont-Be-Michael-0.6.6-linux-x86_64.deb` in the folder you downloaded it to.
-- **Other distributions:** make the AppImage executable with `chmod +x Dont-Be-Michael-0.6.6-linux-x86_64.AppImage`, then run it. Some systems need FUSE (`libfuse2`) first. On Ubuntu 23.10 and later the AppImage does not start; use the `.deb` there.
+- **Ubuntu or Debian:** open the `.deb` with your software installer, or run `sudo apt install ./Dont-Be-Michael-0.6.7-linux-x86_64.deb` in the folder you downloaded it to.
+- **Other distributions:** make the AppImage executable with `chmod +x Dont-Be-Michael-0.6.7-linux-x86_64.AppImage`, then run it. Some systems need FUSE (`libfuse2`) first. On Ubuntu 23.10 and later the AppImage does not start; use the `.deb` there.
 
 When a new version comes out, the app offers it. Installing a `.deb` update asks for your password.
 <!-- /linux -->

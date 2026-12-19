@@ -40,13 +40,15 @@ export const KIND_CLASS: Readonly<Record<FailureKind, FailureClass>> = Object.fr
 /** The engines a report can name. Kept here rather than imported from
  *  agentProvider.ts so this file stays standalone; a test fails when the two
  *  lists differ. */
-export const ENGINES = ['claude', 'codex', 'gemini'] as const;
+export const ENGINES = ['claude', 'codex', 'gemini', 'antigravity'] as const;
 
 /** The background check callers. Each logs the check's error verbatim as
  *  `reason`, so the class comes from that text (eng E-R1). */
 export const HIDDEN_CALL_KINDS = [
   'hire-check-fallback', 'work-style-fallback', 'work-style-revise-failed', 'focus-check-skipped',
-  'standing-check-unread', 'foundation-file-check-unread', 'run-compare-failed'
+  'standing-check-unread', 'foundation-file-check-unread', 'run-compare-failed',
+  // The reply parts check (docs/designs/mixed-topic-messages.md).
+  'reply-check-unread'
 ] as const;
 
 /** Every literal error a background check can end with, and its code side
@@ -227,10 +229,13 @@ export const LOG_KIND_CLASS: Readonly<Record<string, FailureClass>> = {
   // A business's own moves: its settings moved, a switch, its first open.
   'office-first-open': 'none', 'office-settings-moved': 'none', 'office-switch': 'none',
   // The case study screen shows its own outcome to the owner (docs/designs/case-study.md).
+  // Which businesses run the office: a failed weekly send just waits for the
+  // next check (which-businesses-run-the-office.md); nothing to report.
+  'office-count': 'none',
   'case-study-draft': 'none', 'case-study-logo': 'none', 'case-study-pdf': 'none', 'case-study-send': 'none', 'case-study-sent': 'none',
   'agent-hold': 'none', 'app-start': 'none', 'archive': 'none', 'card-reopen': 'none', 'clear': 'none',
   'clear-cancelled': 'none', 'clear-handoff-asked': 'none', 'closed-by-owner': 'none', 'compact': 'none',
-  'distinct-check': 'none', 'drain': 'none', 'file-handed-over': 'none', 'files-handed-over': 'none', 'foundations': 'none', 'mail-hold': 'none', 'mail-held': 'none', 'restart-request': 'none', 'ontology': 'none', 'member-deleted': 'none', 'job-change-ask-invalid': 'none',
+  'distinct-check': 'none', 'drain': 'none', 'file-handed-over': 'none', 'files-handed-over': 'none', 'foundations': 'none', 'mail-hold': 'none', 'mail-held': 'none', 'owner-answer-returned': 'none', 'owner-answer-unchecked': 'none', 'restart-request': 'none', 'ontology': 'none', 'member-deleted': 'none', 'job-change-ask-invalid': 'none',
   // A member gone quiet goes to Michael, who wakes them (memberQuiet.ts); a
   // turn cut off by sleep or an error is the office's, not a bug of the app.
   'member-quiet': 'none',

@@ -51,15 +51,18 @@ import {
   type MailServer
 } from '../shared/mailboxes';
 import { hasMailScope } from '../shared/google';
+import { REPLY_CHECK } from '../shared/buildFeatures';
 import { addressOf, heldNotice, heldReason } from '../shared/mailHolds';
+import { REPLY_CHECK_MAX, stripQuoted, type AnsweredMessage, type ReplyPart } from '../shared/replyParts';
+import type { ReplyChecker } from './replyCheck';
 import type { MailHoldStore } from './mailHolds';
 import { FLAGGED_NOTE, UNTRUSTED_NOTE, flagInstructionLike, markUntrustedMessage } from '../shared/untrustedText';
 import { attachmentKind } from '../shared/attachmentKind';
 import { ATTACHMENT_MAX_BYTES, AttachmentSaveError, saveAttachmentFile } from './attachmentSave';
 
 export { ATTACHMENT_MAX_BYTES };
-import { emailLinkFor, readEmailLink, type OriginalEmail } from '../shared/emailLink';
-import { OWN_SENDS_ONLY, GROUP_BODY_MAX, blankProblem, readPeople, approvedFiles, approvedThread, readPromises, proposalSendProblem, standingProblem, standingTooLong, threadFrom, STANDING_KIND_MAX, type GroupPerson, type MailProposal, type SendRecord, type StandingApproval, type StandingCheckEmail, type ThreadHeaders } from '../shared/mailProposals';
+import { emailLabel, emailLinkFor, readEmailLink, type OriginalEmail } from '../shared/emailLink';
+import { OWN_SENDS_ONLY, GROUP_BODY_MAX, blankProblem, readPeople, approvedFiles, approvedThread, readPromises, proposalSendProblem, standingProblem, standingTooLong, threadFrom, STANDING_KIND_MAX, type CardEmail, type GroupPerson, type MailProposal, type SendRecord, type StandingApproval, type StandingCheckEmail, type ThreadHeaders } from '../shared/mailProposals';
 import { unfoundedMoneyReason } from '../shared/standingFacts';
 import { resolve as resolvePath } from 'node:path';
 import { OUTGOING_HELD_MAX, OutgoingFileError, contentTypeOf, parseAttachPaths, type OutgoingFile, type OutgoingFiles } from './outgoingFiles';
@@ -109,6 +112,13 @@ const SEND_MEMORY_MS = 10 * 60_000;
 const PENDING_MEMORY_MS = 24 * 60 * 60_000;
 /** The most mail one send may forward or attach from, in all. */
 const REFERENCE_MAX_BYTES = 25 * 1024 * 1024;
+/** The last email finder's bounds (docs/designs/reply-card-last-email.md, M1):
+ *  emails read by Message-ID, search hits looked at per folder, recipients
+ *  searched for, and the whole lookup's time. */
+const LAST_EMAIL_MAX_READS = 6;
+const LAST_EMAIL_MAX_HITS = 5;
+const LAST_EMAIL_MAX_PEOPLE = 5;
+const LAST_EMAIL_BUDGET_MS = 10_000;
 /** The owner's email tab keeps this many characters of recent emails in memory. */
 const ORIGINALS_KEPT_CHARS = 30 * 1024 * 1024;
 /** Pictures carried inside an email (`cid:`) shown on the tab: each, and in all. */
@@ -502,6 +512,29 @@ function addrText(a: any): string {
  *  filed, kept by the app (never taken from an agent): an inbox id names
  *  nothing once the email is archived, so the send finds it by this instead. */
 export interface MailRef { mailbox: string; id: string; messageId?: string }
+
+/** What the last email finder found: the other person's newest email, and
+ *  the office's own newest when it came after theirs (MailService.lastFromThem). */
+export interface LastEmails { theirs?: CardEmail; ours?: CardEmail }
+/** Why the finder found nothing it could trust, as one fixed word for the log (M6). */
+export type LastEmailMiss = 'not-found' | 'timeout' | 'too-many' | 'unreadable';
+
+/** The addresses in a To or Cc line, lowercased: "Rob <rob@x.example>, b@y.example". */
+export function addressesIn(line: string): string[] {
+  return [...new Set((line.match(/[^\s<>,;"'()]+@[^\s<>,;"'()]+/g) ?? []).map((a) => a.toLowerCase()))];
+}
+
+/** A subject without its reply and forward prefixes, for matching a
+ *  conversation whose thread headers broke: "Re: Fwd: Tours" is "Tours". */
+export function plainSubject(subject: string): string {
+  let s = subject.trim();
+  for (let i = 0; i < 10; i++) {
+    const next = s.replace(/^(re|fwd?|aw|sv|wg)\s*(\[\d+\])?\s*:\s*/i, '');
+    if (next === s) break;
+    s = next.trim();
+  }
+  return s;
+}
 
 export interface ComposeInput {
   to: string;
@@ -1086,7 +1119,7 @@ export class MailService {
    *  the inbox: the inbox itself, the archive (Gmail's All Mail) and Sent.
    *  Null when none holds it. A header search matches part of the header, so
    *  each hit's own Message-ID is checked before it is used. */
-  private async byMessageId(id: string, messageId: string): Promise<Buffer | null> {
+  private async byMessageId(id: string, messageId: string, limitMs?: () => number): Promise<Buffer | null> {
     for (const key of ['inbox', 'archive', 'sent'] as const) {
       let found: Buffer | null;
       try {
@@ -1098,7 +1131,7 @@ export class MailService {
             if (own === messageId) return this.source(c, String(uid), key, REFERENCE_MAX_BYTES);
           }
           return null;
-        }, 'Fetching the referenced message');
+        }, 'Fetching the referenced message', false, limitMs ? limitMs() : CALL_TIMEOUT_MS);
       } catch (e) {
         // A mailbox with no archive folder yet: look in the next one.
         if (e instanceof MailError && e.kind === 'not-found') continue;
@@ -1107,6 +1140,197 @@ export class MailService {
       if (found) return found;
     }
     return null;
+  }
+
+  /** The incoming messages a reply answers, for the reply parts check
+   *  (docs/designs/mixed-topic-messages.md, S14, S22, eng E2): the one it
+   *  names, the earlier ones in its thread back to the office's own last
+   *  reply, and later ones in the inbox that reference it; newest five, quoted
+   *  history stripped. The office's last reply is kept too, so a part it
+   *  already answered is not asked again. The app reads these whatever the
+   *  writer's own access (S21); nothing here is given to the writer. Any read
+   *  that fails makes the whole set unreadable, never a partial judgment. */
+  async replyMessages(id: string, start: { ref?: MailRef; messageId?: string }, opts: { earlierId?: string } = {}): Promise<{ messages: AnsweredMessage[]; earlier?: string; key: string } | { unreadable: string }> {
+    this.record(id);
+    const ours = this.businessAddresses();
+    const parse = async (buf: Buffer) => {
+      const p = await simpleParser(buf);
+      const text = p.text ?? (typeof p.html === 'string' ? p.html.replace(/<[^>]+>/g, ' ') : '');
+      const fromAddress = (p.from?.value?.[0]?.address ?? '').toLowerCase();
+      return {
+        from: addrText(p.from), fromAddress, subject: p.subject ?? '', text: stripQuoted(text ?? ''), messageId: p.messageId ?? '',
+        references: Array.isArray(p.references) ? p.references : p.references ? [p.references] : [],
+        date: p.date?.getTime() ?? 0,
+        media: (p.attachments ?? []).filter((a) => a.contentDisposition !== 'inline' || !/^image\//.test(a.contentType ?? '')).map((a) => (a.contentType ?? 'file').split('/')[0])
+      };
+    };
+    type Parsed = Awaited<ReturnType<typeof parse>>;
+    try {
+      let parent: Parsed | null = null;
+      if (start.ref) {
+        const { key, uid } = parseMessageId(start.ref.id);
+        parent = await this.inFolder(id, MailService.folderOf(key), async (c) => parse(await this.source(c, uid, key, REFERENCE_MAX_BYTES)), 'Reading the message a reply answers');
+      } else if (start.messageId) {
+        const buf = await this.byMessageId(id, start.messageId);
+        parent = buf ? await parse(buf) : null;
+      }
+      if (!parent) return { unreadable: 'not-found' };
+      const asMessage = (m: Parsed): AnsweredMessage => ({ from: m.from, subject: m.subject, text: m.text, ...(m.media.length ? { media: m.media } : {}) });
+      // A reply to the office's own email (a follow up): nothing incoming.
+      if (ours.has(parent.fromAddress)) return { messages: [], earlier: parent.text, key: parent.messageId };
+      const older: Parsed[] = [];
+      let earlier: string | undefined;
+      for (const ref of [...parent.references].reverse()) {
+        if (older.length >= REPLY_CHECK_MAX.messages) return { unreadable: 'too-many' };
+        const buf = await this.byMessageId(id, ref);
+        if (!buf) break;
+        const m = await parse(buf);
+        if (ours.has(m.fromAddress)) { earlier = m.text; break; }
+        older.unshift(m);
+      }
+      // Later messages in the inbox that answer this one (the sender wrote again).
+      const later = await this.inFolder(id, MailService.folderOf('inbox'), async (c) => {
+        if (!parent!.messageId) return [] as Parsed[];
+        const hits = [...((await c.search({ header: { references: parent!.messageId } }, { uid: true })) || [])].sort((a, b) => a - b);
+        if (hits.length > REPLY_CHECK_MAX.messages) throw new MailError('bad-request', 'too-many');
+        const out: Parsed[] = [];
+        for (const uid of hits) {
+          const m = await parse(await this.source(c, String(uid), 'inbox', REFERENCE_MAX_BYTES));
+          if (!ours.has(m.fromAddress) && m.messageId !== parent!.messageId && m.date >= parent!.date) out.push(m);
+        }
+        return out;
+      }, 'Reading the thread a reply answers');
+      // The office's own email after theirs (found by lastFromThem) is the
+      // reply the parts were already answered in (F2, eng E5).
+      if (opts.earlierId) {
+        const buf = await this.byMessageId(id, opts.earlierId);
+        if (!buf) return { unreadable: 'not-found' };
+        earlier = (await parse(buf)).text;
+      }
+      const all = [...older, parent, ...later];
+      const seen = new Set<string>();
+      const unique = all.filter((m) => !m.messageId || (seen.has(m.messageId) ? false : (seen.add(m.messageId), true)));
+      if (unique.length > REPLY_CHECK_MAX.messages) return { unreadable: 'too-many' };
+      return { messages: unique.map(asMessage), ...(earlier ? { earlier } : {}), key: parent.messageId || start.messageId || start.ref?.id || '' };
+    } catch (e) {
+      if (e instanceof MailError && e.message === 'too-many') return { unreadable: 'too-many' };
+      return { unreadable: classifyMailError(e).kind };
+    }
+  }
+
+  /** Every address the business's connected mailboxes send from, lowercased:
+   *  a teammate's reply from another of them is the office's too (eng E3). */
+  private businessAddresses(): Set<string> {
+    return new Set((this.deps.getConfig().mailboxes ?? []).map((m) => (m.address ?? '').toLowerCase()).filter(Boolean));
+  }
+
+  /** The other person's newest email in the conversation a reply joins, and
+   *  the office's own newest one when it came after theirs, for the owner's
+   *  card and the reply parts check (docs/designs/reply-card-last-email.md,
+   *  A1, F2, M1). From the email the reply starts at, back through its
+   *  References to the newest email not from the business; then anything
+   *  newer from them that answers it; when the chain holds none of theirs
+   *  (it broke at a send that kept no References), their newest email with
+   *  the same subject, from the reply's own recipients. Inbox and archive
+   *  both, since handled mail is archived (eng E1). Bounded by reads and one
+   *  deadline; any failure gives a reason word, never a partial answer.
+   *  Nothing found is `{}`, not a failure. Nothing here reaches the writer. */
+  async lastFromThem(id: string, start: { ref?: MailRef; messageId?: string }, reply: { people: string[]; subject: string }, budgetMs = LAST_EMAIL_BUDGET_MS): Promise<LastEmails | { unread: LastEmailMiss }> {
+    const deadline = Date.now() + budgetMs;
+    const left = (): number => {
+      const ms = deadline - Date.now();
+      if (ms <= 0) throw new MailError('timeout', 'Finding the last email took too long.');
+      return ms;
+    };
+    const ours = this.businessAddresses();
+    type Seen = { messageId: string; from: string; fromAddress: string; date: number; references: string[]; subject: string };
+    const head = async (buf: Buffer): Promise<Seen> => {
+      const p = await simpleParser(buf, { skipHtmlToText: true, skipTextToHtml: true, skipImageLinks: true });
+      return {
+        messageId: p.messageId ?? '', from: addrText(p.from), fromAddress: (p.from?.value?.[0]?.address ?? '').toLowerCase(),
+        date: p.date?.getTime() ?? 0, subject: p.subject ?? '',
+        references: Array.isArray(p.references) ? p.references : p.references ? [p.references] : []
+      };
+    };
+    const card = (m: Seen): CardEmail => ({ mailbox: id, messageId: m.messageId, label: emailLabel(m.from, m.date ? new Date(m.date).toISOString() : ''), at: m.date });
+    let reads = 0;
+    const read = async (messageId: string): Promise<Seen | null> => {
+      if (++reads > LAST_EMAIL_MAX_READS) throw new MailError('bad-request', 'too-many');
+      const buf = await this.byMessageId(id, messageId, left);
+      return buf ? head(buf) : null;
+    };
+    /** The newest email from them in the inbox and the archive that a query
+     *  finds, read by headers only. A folder the mailbox lacks is skipped. */
+    const newestIn = async (query: Record<string, unknown>, keep: (m: Seen) => boolean): Promise<Seen | null> => {
+      let best: Seen | null = null;
+      for (const key of ['inbox', 'archive'] as const) {
+        try {
+          const hit = await this.inFolder(id, MailService.folderOf(key), async (c) => {
+            const uids = [...((await c.search({ ...query, draft: false }, { uid: true })) || [])].sort((a, b) => b - a).slice(0, LAST_EMAIL_MAX_HITS);
+            let top: Seen | null = null;
+            for (const uid of uids) {
+              const m = await c.fetchOne(String(uid), { uid: true, headers: ['message-id', 'from', 'date', 'subject', 'references'] }, { uid: true }).catch(() => null) as { headers?: Buffer | string } | false | null;
+              if (!m || !m.headers) continue;
+              const seen = await head(Buffer.isBuffer(m.headers) ? m.headers : Buffer.from(String(m.headers)));
+              if (seen.messageId && keep(seen) && (!top || seen.date > top.date)) top = seen;
+            }
+            return top;
+          }, 'Finding the last email', false, left());
+          if (hit && (!best || hit.date > best.date)) best = hit;
+        } catch (e) {
+          if (e instanceof MailError && e.kind === 'not-found' && key === 'archive') continue;
+          throw e;
+        }
+      }
+      return best;
+    };
+    try {
+      let first: Seen | null = null;
+      if (start.ref) {
+        const { key, uid } = parseMessageId(start.ref.id);
+        reads++;
+        first = await this.inFolder(id, MailService.folderOf(key), async (c) => head(await this.source(c, uid, key, REFERENCE_MAX_BYTES)), 'Finding the last email', false, left());
+      } else if (start.messageId) {
+        first = await read(start.messageId);
+      }
+      if (!first) return { unread: 'not-found' };
+      // Back through the thread, newest first, to their newest email. The
+      // first email of ours met on the way is our newest.
+      let theirs: Seen | null = null;
+      let ourNewest: Seen | null = null;
+      const chain = [first.messageId, ...[...first.references].reverse()].filter(Boolean);
+      let exhausted = false;
+      for (let i = 0; i < chain.length && !theirs; i++) {
+        const m = i === 0 ? first : await read(chain[i]).catch((e) => { if (e instanceof MailError && e.message === 'too-many') { exhausted = true; return null; } throw e; });
+        if (!m) break;
+        if (ours.has(m.fromAddress)) { ourNewest ??= m; continue; }
+        theirs = m;
+      }
+      const known = new Set(chain);
+      if (theirs) {
+        // They may have written again since, answering any email of the chain.
+        const from = theirs.fromAddress;
+        const newer = await newestIn({ header: { references: first.messageId } }, (m) => !ours.has(m.fromAddress) && m.fromAddress === from && m.date > theirs!.date);
+        if (newer) theirs = newer;
+      } else {
+        // The chain holds none of theirs: their newest email with this
+        // subject, from the people the reply goes to.
+        const people = [...new Set(reply.people.map((a) => a.toLowerCase()).filter((a) => a && !ours.has(a)))].slice(0, LAST_EMAIL_MAX_PEOPLE);
+        const subject = plainSubject(reply.subject || first.subject);
+        if (people.length && subject) {
+          const fromQuery = people.length === 1 ? { from: people[0] } : { or: people.map((a) => ({ from: a })) };
+          theirs = await newestIn({ ...fromQuery, subject }, (m) => people.includes(m.fromAddress) && plainSubject(m.subject).toLowerCase() === subject.toLowerCase() && !known.has(m.messageId));
+        }
+      }
+      // A chain longer than the reads allow, with nothing found by subject
+      // either, is a miss to log, not "they never wrote".
+      if (!theirs) return exhausted ? { unread: 'too-many' } : {};
+      return { theirs: card(theirs), ...(ourNewest && ourNewest.date > theirs.date ? { ours: card(ourNewest) } : {}) };
+    } catch (e) {
+      if (e instanceof MailError && e.message === 'too-many') return { unread: 'too-many' };
+      const kind = classifyMailError(e).kind;
+      return { unread: kind === 'timeout' ? 'timeout' : kind === 'not-found' ? 'not-found' : 'unreadable' };
+    }
   }
 
   /** Throws unless the fetched message is there and isn't a draft. */
@@ -1756,6 +1980,8 @@ const SENDING_HOW: Record<SendingMode, string> = {
 const sendingProposals = new Set<string>();
 /** Standing sends being checked or sent right now, by their content. */
 const sendingStanding = new Set<string>();
+/** Replies being checked or sent right now, by their content (S15). */
+const checkingReplies = new Set<string>();
 /** Approved proposals that went out but could not be marked sent (a failed
  *  write): a later send repeats the result instead of sending again. */
 const sentUnrecorded = new Map<string, string>();
@@ -1823,7 +2049,7 @@ async function keptRefs(svc: MailService, mailbox: string, input: ComposeInput):
   return { forward: input.forward && await keep(input.forward), attachFrom: input.attachFrom && attachFrom };
 }
 
-type MailRequestDeps = Pick<MailDeps, 'getConfig' | 'log'> & { outgoing?: Pick<OutgoingFiles, 'read' | 'keep' | 'settled' | 'drop' | 'load'>; memberFolder?: (agentId: string) => string | undefined; documentText?: (path: string) => Promise<string | null>; audit?: (event: Record<string, unknown>) => void; organized?: (moved: OrganizedMove) => void; proposals?: ProposalStore; fitCheck?: StandingFitCheck; present?: (agentId: string) => boolean; tellMichael?: (subject: string, body: string) => void;
+type MailRequestDeps = Pick<MailDeps, 'getConfig' | 'log'> & { outgoing?: Pick<OutgoingFiles, 'read' | 'keep' | 'settled' | 'drop' | 'load'>; memberFolder?: (agentId: string) => string | undefined; documentText?: (path: string) => Promise<string | null>; audit?: (event: Record<string, unknown>) => void; organized?: (moved: OrganizedMove) => void; proposals?: ProposalStore; fitCheck?: StandingFitCheck; replyCheck?: Pick<ReplyChecker, 'check'>; present?: (agentId: string) => boolean; tellMichael?: (subject: string, body: string) => void;
   /** Flagged emails that hold replies (mailHolds.ts); Michael is never held. */
   holds?: Pick<MailHoldStore, 'flagged' | 'check' | 'told'>; isMichael?: (agentId: string) => boolean; michaelName?: () => string; agentName?: (agentId: string) => string };
 
@@ -2013,6 +2239,15 @@ async function runMailRequest(
   if (foreign && (op === 'draft' || op === 'send' || op === 'propose')) {
     return { status: 403, body: { error: `You can't forward, attach or reply to mail from "${foreign.mailbox}" while writing from "${mailbox}".` } };
   }
+  // A reply sent without a card that names the email it answers joins that
+  // email's conversation, by the rule an approved card follows (F1, owner D3
+  // 2026-12-18; eng E2): a direct send, one under a standing approval, or one
+  // under a grant. A reply_to or a thread of its own still wins, and an email
+  // in another mailbox threads nothing.
+  if (op === 'send' && !proposalId && !input.replyTo && !input.thread && answersLink) {
+    const joined = approvedThread({ mailbox: mailbox!, answers: answersLink });
+    if (joined) input.thread = joined;
+  }
   // A send about an email that tried to steer an AI waits for Michael (owner
   // 2026-12-16, shared/mailHolds.ts). Drafts and proposals go to the owner, and
   // an approved proposal was seen by the owner, so only a send of its own.
@@ -2049,6 +2284,60 @@ async function runMailRequest(
       deps.proposals?.recordSend({ agentId, mailbox: mailbox!, messageId: String(out.messageId), references: email.thread ? [...email.thread.references] : [], to: email.to.slice(0, COMPOSE_MAX.recipients), subject: email.subject.slice(0, COMPOSE_MAX.subject), sentAt: Date.now() });
     } catch (e) { console.error('[mail] send record not kept:', agentId, mailbox, String(out.messageId), e); }
   };
+  // Replies that cover every part (docs/designs/mixed-topic-messages.md): a
+  // reply is checked with the messages it answers before it leaves or reaches
+  // the owner. A send with no reply_to, thread or answers is new outreach and
+  // is not checked (S1).
+  const replyStart = (): { mailbox: string; start: { ref?: MailRef; messageId?: string } } | null => {
+    if (input.replyTo) return { mailbox: mailbox!, start: { ref: input.replyTo } };
+    if (input.thread?.inReplyTo) return { mailbox: mailbox!, start: { messageId: input.thread.inReplyTo } };
+    if (answersLink) return { mailbox: answersLink.mailbox || mailbox!, start: { messageId: answersLink.messageId } };
+    return null;
+  };
+  // The other person's last email in the conversation, found once per call
+  // and only when something uses it: the owner's card shows it, and the
+  // reply check starts from it (docs/designs/reply-card-last-email.md, A1,
+  // F2, M2). A lookup that fails is logged and leaves both as before (M6).
+  let lastFound: Promise<LastEmails | null> | undefined;
+  const lastEmails = (): Promise<LastEmails | null> => lastFound ??= (async () => {
+    const at = replyStart();
+    if (!at) return null;
+    const people = addressesIn(`${input.to},${input.cc ?? ''}`);
+    const got = await Promise.resolve().then(() => svc.lastFromThem(at.mailbox, at.start, { people, subject: input.subject })).catch((): { unread: LastEmailMiss } => ({ unread: 'unreadable' }));
+    if ('unread' in got) {
+      try { deps.audit?.({ kind: 'reply-last-unread', agentId, mailbox: at.mailbox, reason: got.unread }); } catch { /* the reply goes on */ }
+      return null;
+    }
+    return got;
+  })();
+  /** What a filed card keeps of the finder: nothing when it found none. */
+  const lastOnCard = async (): Promise<{ theirLast?: CardEmail; ourLast?: CardEmail }> => {
+    const l = await lastEmails();
+    return l?.theirs ? { theirLast: l.theirs, ...(l.ours ? { ourLast: l.ours } : {}) } : {};
+  };
+  /** The check's outcome, or null when there is nothing to check. */
+  const checkParts = async (path: 'send' | 'card', email: { to: string; subject: string; body: string }) => {
+    if (!REPLY_CHECK || !deps.replyCheck) return null;
+    const first = replyStart();
+    if (!first) return null;
+    // From their last email, with ours after it as the earlier reply (F2);
+    // where it starts today when the finder found nothing.
+    const last = await lastEmails();
+    const at = last?.theirs ? { mailbox: last.theirs.mailbox, start: { messageId: last.theirs.messageId } } : first;
+    const opts = last?.theirs && last.ours ? { earlierId: last.ours.messageId } : {};
+    const got = await svc.replyMessages(at.mailbox, at.start, opts).catch(() => ({ unreadable: 'unknown' as const }));
+    if ('messages' in got && !got.messages.length) return null;
+    const key = 'key' in got && got.key ? got.key : at.start.messageId ?? at.start.ref?.id ?? '';
+    return deps.replyCheck.check({
+      channel: 'email', path, writer: agentId, key: `${at.mailbox}\u0000${key}`,
+      reply: { to: email.to, subject: email.subject, text: email.body },
+      collected: 'messages' in got ? { messages: got.messages, ...(got.earlier ? { earlier: got.earlier } : {}) } : { unreadable: got.unreadable },
+      canRead: agentMailboxes(cfg, agentId).includes(at.mailbox)
+    });
+  };
+  /** What a filed card keeps of the check. */
+  const partsOf = (out: Awaited<ReturnType<typeof checkParts>>): { parts?: ReplyPart[]; partsUnchecked?: boolean } =>
+    !out || !out.go ? {} : out.unchecked ? { partsUnchecked: true } : out.parts?.length ? { parts: out.parts } : {};
   const grantFlag = underGrant ? { grant: true } : {};
   // Files from the member's own folder (agent-attach-files.md). An approved
   // send carries the copies kept with its card, never the call's. None under a
@@ -2174,8 +2463,14 @@ async function runMailRequest(
         // Money the approval and the message it answers never name is counted,
         // not judged: the model is not asked and the owner decides (#490).
         const money = !tooLong && !unreadable ? unfoundedMoneyReason({ kind: rule!.kind, answers }, checked) : null;
+        // The parts check runs beside the fit check, so the wait stays one
+        // check long (eng review A8). A reply that skips a part goes back to
+        // its writer, not to the owner: it is the writer's to fix (S11).
+        const partsCheck = checkParts('card', input);
         const verdict = money ? { fits: false as const, reason: money }
           : !tooLong && !unreadable && deps.fitCheck ? await deps.fitCheck(rule!.kind, checked).catch(() => null) : null;
+        const partsOut = await partsCheck;
+        if (partsOut && !partsOut.go) return { status: 409, body: { error: partsOut.error } };
         // The check can take a minute: the approval, the access and the grant are
         // checked again before anything leaves, so a revoke in that time holds.
         const now = deps.getConfig();
@@ -2183,6 +2478,9 @@ async function runMailRequest(
           // Switched to Can send while the check ran: the standing approval no
           // longer applies and nothing goes on Ask me (owner, 2026-10-09), so
           // the email goes out as any other send, whatever the check said.
+          // The parts verdict still applies (S11): one the check could not
+          // read is sent again, and then follows the Can send rules.
+          if (partsOut?.go && partsOut.unchecked) return { status: 409, body: { error: 'Not sent. The check that a reply covers every part of the message it answers could not run just now. Send the same reply again on your next turn.' } };
           const out = await svc.send(agentId, mailbox!, input, () => {
             const a = mailAccess(deps.getConfig(), agentId, mailbox, 'send', undefined, { present: deps.present });
             return a.ok ? null : a.reason;
@@ -2198,19 +2496,22 @@ async function runMailRequest(
         const stillProblem = standingProblem(still, agentId, mailbox!, input);
         const stillAccess = mailAccess(now, agentId, mailbox, 'send', standingId, { present: deps.present });
         if (stillProblem || !stillAccess.ok) return { status: 409, body: { error: stillProblem ?? (stillAccess.ok ? '' : stillAccess.reason) } };
-        if (!verdict?.fits) {
-          const why = unreadable ? 'It answers an email the check could not read in full, so the owner decides.'
+        if (!verdict?.fits || partsOut?.unchecked) {
+          const why = !verdict?.fits ? undefined : 'The check that it covers every part of the email it answers could not run, so the owner decides.';
+          const fitWhy = unreadable ? 'It answers an email the check could not read in full, so the owner decides.'
             : tooLong ? 'It is longer than the check can read, so the owner decides.'
               : verdict && !verdict.fits ? verdict.reason : 'The check could not confirm it fits.';
+          const reason = why ?? fitWhy;
           // Its thread is kept as for any proposal; if the email it answers
           // can't be read now, the send reads it then, as before.
           let thread = input.thread;
           if (!thread && input.replyTo) {
             try { thread = (await svc.threadOf(mailbox!, input.replyTo)) ?? undefined; } catch { /* read at the send */ }
           }
-          const p = deps.proposals.file({ agentId, mailbox: mailbox!, to: input.to, cc: input.cc, subject: input.subject, body: input.body, replyTo: input.replyTo, forward: input.forward, attachFrom: input.attachFrom, ...(thread ? { thread } : {}), ...(answersLink ? { answers: answersLink } : {}), ...(promises.length ? { promises } : {}) });
+          const onCard = await lastOnCard();
+          const p = deps.proposals.file({ agentId, mailbox: mailbox!, to: input.to, cc: input.cc, subject: input.subject, body: input.body, replyTo: input.replyTo, forward: input.forward, attachFrom: input.attachFrom, ...(thread ? { thread } : {}), ...(answersLink ? { answers: answersLink } : {}), ...onCard, ...(promises.length ? { promises } : {}), ...partsOf(partsOut) });
           try { deps.audit?.({ kind: 'mail-standing-refused', agentId, mailbox, standing: rule!.id, proposal: p.id }); } catch { /* the filing stands */ }
-          return { status: 200, body: { sent: false, proposal: p.id, state: 'waiting for the owner on Needs you', why: `Not sent under your standing approval: ${why}`, next: 'It is on Needs you now. You will get a message when the owner decides; then send it with this proposal id.' } };
+          return { status: 200, body: { sent: false, proposal: p.id, state: 'waiting for the owner on Needs you', why: `Not sent under your standing approval: ${reason}`, next: 'It is on Needs you now. You will get a message when the owner decides; then send it with this proposal id.' } };
         }
         const out = await svc.send(agentId, mailbox!, input, () => {
           const problemNow = standingProblem(deps.proposals!.getStanding(standingId), agentId, mailbox!, input);
@@ -2340,10 +2641,19 @@ async function runMailRequest(
       read = got.files;
     }
     const readBytes = read.reduce((n, f) => n + f.size, 0);
-    if (op === 'draft') return { status: 200, body: await svc.draft(mailbox!, read.length ? { ...input, files: attachments(read) } : input) };
+    if (op === 'draft') {
+      // A saved draft is a reply the owner sends: checked like a card (S6).
+      const partsOut = await checkParts('card', input);
+      if (partsOut && !partsOut.go) return { status: 409, body: { error: partsOut.error.replace(/^Not sent/, 'Not saved') } };
+      return { status: 200, body: await svc.draft(mailbox!, read.length ? { ...input, files: attachments(read) } : input) };
+    }
     if (op === 'propose') {
       if (!deps.proposals) return { status: 503, body: { error: 'Approvals are not available right now. Tell Michael.' } };
       if (!input.body.trim()) return { status: 400, body: { error: 'propose needs a "body".' } };
+      // Checked before anything is kept: a reply that skips a part is not
+      // filed, and the member hears which part (S11).
+      const partsOut = people ? null : await checkParts('card', input);
+      if (partsOut && !partsOut.go) return { status: 409, body: { error: partsOut.error.replace(/^Not sent/, 'Not proposed') } };
       const offer = str(body.offer_standing, STANDING_KIND_MAX)?.replace(/\s+/g, ' ').trim();
       // A reply's thread is read now and kept on the card: an id that names
       // nothing fails here, while the agent can still search again, instead of
@@ -2357,6 +2667,7 @@ async function runMailRequest(
       }
       // What it forwards or attaches is kept by Message-ID too, for the same reason.
       const kept = await keptRefs(svc, mailbox!, input);
+      const onCard = await lastOnCard();
       // Its files are copied where no agent reaches; those copies are what go
       // out once approved. Only so much may wait per member.
       let files: ReturnType<NonNullable<MailRequestDeps['outgoing']>['keep']> | undefined;
@@ -2372,17 +2683,28 @@ async function runMailRequest(
       }
       let p: MailProposal;
       try {
-        p = deps.proposals.file({ agentId, mailbox: mailbox!, to: input.to, cc: input.cc, subject: input.subject, body: input.body, replyTo: input.replyTo, forward: kept.forward, attachFrom: kept.attachFrom, ...(people ? { people } : {}), ...(files ? { files } : {}), ...(thread ? { thread } : {}), ...(answersLink ? { answers: answersLink } : {}), ...(offer ? { offerStanding: offer } : {}), ...(promises.length ? { promises } : {}), ...(body.offers_times === true ? { offersTimes: true } : {}) });
+        p = deps.proposals.file({ agentId, mailbox: mailbox!, to: input.to, cc: input.cc, subject: input.subject, body: input.body, replyTo: input.replyTo, forward: kept.forward, attachFrom: kept.attachFrom, ...(people ? { people } : {}), ...(files ? { files } : {}), ...(thread ? { thread } : {}), ...(answersLink ? { answers: answersLink } : {}), ...onCard, ...(offer ? { offerStanding: offer } : {}), ...(promises.length ? { promises } : {}), ...(body.offers_times === true ? { offersTimes: true } : {}), ...partsOf(partsOut) });
       } catch (e) {
         if (files) deps.outgoing!.drop(files.key);
         throw e;
       } finally { if (files) deps.outgoing!.settled(files.key); }
       return { status: 200, body: { proposal: p.id, state: 'waiting for the owner on Needs you', ...(p.replaces ? { replaced: p.replaces, note: `This replaces your earlier proposal ${p.replaces} for the same email; that id no longer works.` } : {}), next: 'Nothing is sent yet. You will get a message when the owner decides: approved (then call send with this proposal id), changes asked, or not sent. Do not send it another way.' } };
     }
-    const out = await svc.send(agentId, mailbox!, read.length ? { ...input, files: attachments(read) } : input, () => {
-      const a = mailAccess(deps.getConfig(), agentId, mailbox, 'send', undefined, { present: deps.present });
-      return a.ok ? null : a.reason;
-    });
+    // A reply goes out only once the check finds every part covered, or after
+    // Michael releases it (D7, S3). The same reply sent again while it is
+    // being checked waits for nothing and never goes out twice (S15).
+    const replyKey = replyStart() ? JSON.stringify([agentId, mailbox, input.to, input.cc ?? '', input.subject, input.body, input.replyTo ?? null, input.thread?.inReplyTo ?? null, answersLink?.messageId ?? null]) : null;
+    if (replyKey && checkingReplies.has(replyKey)) return { status: 409, body: { error: 'This email is being checked right now. Do not send it again.' } };
+    if (replyKey) checkingReplies.add(replyKey);
+    let out: Awaited<ReturnType<MailService['send']>>;
+    try {
+      const partsOut = await checkParts('send', input);
+      if (partsOut && !partsOut.go) return { status: 409, body: { error: partsOut.error, ...(partsOut.held ? { held: true } : {}) } };
+      out = await svc.send(agentId, mailbox!, read.length ? { ...input, files: attachments(read) } : input, () => {
+        const a = mailAccess(deps.getConfig(), agentId, mailbox, 'send', undefined, { present: deps.present });
+        return a.ok ? null : a.reason;
+      });
+    } finally { if (replyKey) checkingReplies.delete(replyKey); }
     // Files from a folder, by count and size only: the office log is committed
     // to git and agents read it (D14).
     if (read.length && !out.repeated) {
