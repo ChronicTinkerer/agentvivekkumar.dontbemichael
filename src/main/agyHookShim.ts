@@ -44,8 +44,13 @@ let answered = false;
 const say = (obj) => {
   if (answered) return;
   answered = true;
-  try { if (obj) process.stdout.write(JSON.stringify(obj)); } catch (_) {}
-  process.exit(0);
+  // Exit only once the answer is written: on a pipe the write finishes later,
+  // and exiting at once cut a long answer (a member's whole protocol at
+  // session start) at 8 KB, which agy reads as no answer.
+  let text = '';
+  try { if (obj) text = JSON.stringify(obj); } catch (_) { text = ''; }
+  if (!text) process.exit(0);
+  try { process.stdout.write(text, () => process.exit(0)); } catch (_) { process.exit(0); }
 };
 
 let data = '';
