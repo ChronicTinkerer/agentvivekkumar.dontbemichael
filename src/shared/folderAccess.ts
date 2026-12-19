@@ -603,18 +603,20 @@ export function namesAgentsFolder(command: unknown): boolean {
 }
 
 /** A shell command judged by its text, on any platform: one naming another
- *  member's folder, by full path or as a sibling ("../Sales"), is refused with
- *  `reason`. Narrows the gap where no sandbox walls the shell's reads. */
-export function shellTextWallDecision(command: unknown, peers: string[], ownFolders: string[], reason: string): { deny: boolean; reason?: string } {
+ *  member's folder, by full path or as a sibling ("../Sales"), or one of the
+ *  `exact` folders by full path, is refused with `reason`. Narrows the gap where no sandbox walls the shell's reads. */
+export function shellTextWallDecision(command: unknown, peers: string[], ownFolders: string[], reason: string, exact: string[] = []): { deny: boolean; reason?: string } {
   if (typeof command !== 'string' || !command.trim()) return { deny: false };
   const norm = (s: string): string => s.replace(/["'`]/g, '').replace(/\\+/g, '/').replace(/\/+/g, '/').toLowerCase();
   const text = norm(command);
   const own = ownFolders.filter(Boolean).map((f) => norm(f).replace(/\/$/, ''));
-  for (const peer of peers) {
+  // `exact` folders (the app's own, not a teammate's) match by full path only:
+  // their last name ("projects", "private") is common in a member's own work.
+  for (const peer of [...peers, ...exact]) {
     if (!peer) continue;
     const p = norm(peer).replace(/\/$/, '');
     if (!p || own.some((o) => o === p || o.startsWith(`${p}/`))) continue;
-    const base = p.slice(p.lastIndexOf('/') + 1);
+    const base = exact.includes(peer) ? '' : p.slice(p.lastIndexOf('/') + 1);
     const at = (needle: string): boolean => {
       for (let i = text.indexOf(needle); i !== -1; i = text.indexOf(needle, i + 1)) {
         const next = text[i + needle.length];

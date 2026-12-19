@@ -89,7 +89,7 @@ import { expandTilde } from './fs';
 import { MEMBER_SESSIONS_FILE, idsFromRecord, lastIdsFromRecord, sessionOwners, transcriptsFromRecord } from './memoryReset';
 import { CONNECTOR_UNDECIDED, MCP_RESOURCE_TOOLS, type SpawnConnectorPlan } from '../shared/claudeConnectors';
 import { HOOK_PATH_UNCHECKED, MAX_HOOK_FRAME_BYTES } from '../shared/hookEvents';
-import { AGY_HOOK_GROUP, agyHookGroup, agySettings, mergedHooksFile, ownerEntriesOnly, readAgyObject } from '../shared/agyBridge';
+import { AGY_HOOK_GROUP, agyCmdPathOk, agyHookGroup, agySettings, mergedHooksFile, ownerEntriesOnly, readAgyObject } from '../shared/agyBridge';
 import { AGY_HOOK_SHIM } from './agyHookShim';
 import { TOOL_KEY_STRING_CAP } from './breaker';
 import { isOwnResearchDir, ownResearchDir, readResearchFile } from './researchNotes';
@@ -6096,7 +6096,7 @@ export class HiveManager {
     const shim = join(settingsDir, 'agy-hook.cjs');
     mkdirSync(settingsDir, { recursive: true });
     this.atomicWriteText(shim, AGY_HOOK_SHIM);
-    const windows = process.platform === 'win32' ? this.hookWrapperWindows('hive-agy-hook', shim) : null;
+    const windows = process.platform === 'win32' ? this.agyHookWrapperWindows(settingsDir, shim) : null;
     // agy runs a hook through sh on Mac and Linux and cmd.exe on Windows. On
     // Mac and Linux the node launcher sits beside the bridge too, not in the
     // hive's bin: Michael on Antigravity may write the hive, and agy's sandbox
@@ -6119,6 +6119,10 @@ export class HiveManager {
     if (!baseline) { mkdirSync(dirname(baselineFile), { recursive: true }); this.atomicWriteJson(baselineFile, owner.baseline); }
     mkdirSync(agents, { recursive: true });
     this.atomicWriteJson(hooksFile, mergedHooksFile(JSON.stringify(owner.kept), agyHookGroup(command)));
+    // The MCP file the same way, on every start, mail or not: agy starts each
+    // server listed there outside its sandbox. A stale md-mail from a start
+    // that never tore down goes too; the mail step adds a fresh one.
+    this.keepOwnerMcpServers(workspace, join(agents, 'mcp_config.json'));
     // The hook programs' folders, and the member's own `.agents` folder that
     // names them, are shut to every member's file tools, as Claude's sandbox
     // shuts its own to its shell (issue 100). The Windows wrapper stays in the
@@ -6126,8 +6130,8 @@ export class HiveManager {
     const shut = [bin, settingsDir, agents];
     const peers = this.otherMembersAgyHistory(meta.id, root);
     const walls = folders
-      ? { ...folders, sandbox: { ...folders.sandbox, denyRead: [...folders.sandbox.denyRead, ...peers], denyWrite: [...folders.sandbox.denyWrite, ...shut] } }
-      : { sandbox: { denyWrite: shut, denyRead: peers, allowRead: [] }, deny: [], sandboxOnly: !meta.isGod };
+      ? { ...folders, sandbox: { ...folders.sandbox, denyRead: [...folders.sandbox.denyRead, ...peers, agents], denyWrite: [...folders.sandbox.denyWrite, ...shut] } }
+      : { sandbox: { denyWrite: shut, denyRead: [...peers, agents], allowRead: [] }, deny: [], sandboxOnly: !meta.isGod };
     this.atomicWriteJson(settingsPath, agySettings({ folders: walls, caseInsensitive: process.platform !== 'linux' }));
     return settingsPath;
   }
@@ -6139,18 +6143,51 @@ export class HiveManager {
     return join(dirname(this.root() ?? workspace), 'agent-settings', 'agy-owner', `${key}.${kind}.json`);
   }
 
-  /** The node launcher agy runs the app's hooks and mail server through on Mac
-   *  and Linux, written beside the bridge, outside the hive: Michael on
-   *  Antigravity may write the hive, and agy's sandbox cannot keep his shell
-   *  off one file there (#782 review). Windows keeps the hive's launcher. */
+  /** The node launcher agy runs the app's hooks and mail server through,
+   *  written beside the bridge, outside the hive: Michael on Antigravity may
+   *  write the hive, and agy's sandbox cannot keep his shell off one file there
+   *  (#782 review). */
   agyNodeCommand(): string {
-    if (process.platform === 'win32') return this.nodeCommand();
     const root = this.root();
     if (!root) return this.nodeCommand();
-    const p = join(dirname(root), 'agent-settings', 'agy-node');
+    const win = process.platform === 'win32';
+    const p = join(dirname(root), 'agent-settings', win ? 'agy-node.cmd' : 'agy-node');
     mkdirSync(dirname(p), { recursive: true });
-    this.writeIfChanged(p, `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec "${process.execPath}" "$@"\n`, 0o755);
+    if (win) this.writeIfChanged(p, `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${process.execPath}" %*\r\n`);
+    else this.writeIfChanged(p, `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec "${process.execPath}" "$@"\n`, 0o755);
     return p;
+  }
+
+  /** The `.cmd` agy runs the bridge through on Windows, beside the bridge and
+   *  named by its full path: a bare name is looked up in the member's own
+   *  folder first, where it could plant one. cmd.exe keeps a quoted path whole
+   *  only when it holds none of its special characters, and a hook that cannot
+   *  run lets every step through, so such a path stops the start instead. */
+  private agyHookWrapperWindows(settingsDir: string, shim: string): string {
+    const p = join(settingsDir, 'agy-hook.cmd');
+    if (!agyCmdPathOk(p)) throw new Error('the office folder path has a character cmd.exe cannot run a hook from');
+    this.writeIfChanged(p, `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${process.execPath}" "${shim}" %*\r\n`);
+    return /\s/.test(p) ? `"${p}"` : p;
+  }
+
+  /** Only the owner's own servers from before the app first wrote a member's
+   *  workspace MCP file stay in it (#782 review). A file that is not plain
+   *  JSON is the owner's: the member does not start rather than run it. */
+  private keepOwnerMcpServers(workspace: string, file: string): void {
+    let text: string | null = null;
+    try { text = readFileSync(file, 'utf8'); } catch { /* none */ }
+    const current = readAgyObject(text);
+    if (!current) throw new Error('the workspace MCP file is not plain JSON, left as it is');
+    const servers = current.mcpServers && typeof current.mcpServers === 'object' && !Array.isArray(current.mcpServers)
+      ? current.mcpServers as Record<string, unknown> : {};
+    const baselineFile = this.agyBaselinePath(workspace, 'mcp');
+    let baseline: Record<string, unknown> | null = null;
+    try { baseline = readAgyObject(readFileSync(baselineFile, 'utf8')); } catch { /* first start here */ }
+    const owner = ownerEntriesOnly(servers, baseline, ['md-mail']);
+    if (!baseline) { mkdirSync(dirname(baselineFile), { recursive: true }); this.atomicWriteText(baselineFile, JSON.stringify(owner.baseline, null, 2), 0o600); }
+    if (text === null) return;
+    if (JSON.stringify(owner.kept) === JSON.stringify(servers)) return;
+    this.atomicWriteText(file, JSON.stringify({ ...current, mcpServers: owner.kept }, null, 2), 0o600);
   }
 
   /** Every other member's agy history folders (`brain/<id>`, `conversations/<id>`

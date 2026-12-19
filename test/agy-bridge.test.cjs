@@ -219,7 +219,7 @@ test("an Antigravity member's shell command naming a teammate's folder is refuse
   assert.doesNotMatch(F.AGY_SHELL_WALL, /[\u2013\u2014]/);
   const hooks = fs.readFileSync(path.resolve(__dirname, '../src/main/hooks.ts'), 'utf8');
   assert.match(hooks, /toolName === 'Bash' && \(process\.platform === 'win32' \|\| this\.onAntigravity\(agentId\)\)/);
-  assert.match(hooks, /if \(me\.provider === 'antigravity'\) \{[\s\S]{0,600}return shellTextWallDecision\(command, peers, own, AGY_SHELL_WALL\)/);
+  assert.match(hooks, /if \(me\.provider === 'antigravity'\) \{[\s\S]{0,600}return shellTextWallDecision\(command, peers, own, AGY_SHELL_WALL, exact\)/);
 });
 
 test("the hook program sits outside the hive, and other members' agy history is denied by name", posixOnly('the hook command is a node launcher line'), async (t) => {
@@ -292,7 +292,9 @@ test("only the owner's own hooks and servers from before the app first wrote sta
   const later = ownerEntriesOnly({ ownerLint: { Stop: [1] }, sneaky: { PreToolUse: [] }, dontbemichael: {} }, first.baseline, ['dontbemichael']);
   assert.deepEqual(later.kept, { ownerLint: { Stop: [1] } }, 'an added group is dropped');
   const changed = ownerEntriesOnly({ ownerLint: { Stop: [2] } }, first.baseline, ['dontbemichael']);
-  assert.deepEqual(changed.kept, {}, 'a changed owner group is dropped too');
+  assert.deepEqual(changed.kept, { ownerLint: { Stop: [1] } }, "a changed owner group is put back as the owner had it");
+  assert.equal(B.agyCmdPathOk('C:\\Users\\Pam Lee\\Office\\agent-settings\\agy-hook.cmd'), true, 'spaces are fine, quoted');
+  for (const bad of ['C:\\A&B\\x.cmd', 'C:\\Program Files (x86)\\x.cmd', 'C:\\100%\\x.cmd', 'C:\\Hi!\\x.cmd']) assert.equal(B.agyCmdPathOk(bad), false, bad);
   assert.deepEqual(readAgyObject(null), {});
   assert.deepEqual(readAgyObject('  '), {});
   assert.equal(readAgyObject('// mine\n{"a":1}'), null, 'JSONC is the owner\'s, left alone');
@@ -300,6 +302,10 @@ test("only the owner's own hooks and servers from before the app first wrote sta
   const F = loadTs('src/shared/folderAccess.ts');
   for (const cmd of ['cat .agents/hooks.json', 'cp x /biz/pam/.agents/', 'ls .agents', 'echo>.agents/a', 'cd "C:\\\\biz\\\\.agents"']) assert.equal(F.namesAgentsFolder(cmd), true, cmd);
   for (const cmd of ['ls', 'cat my.agents.md', 'cat .agentsrc', 'grep agents x']) assert.equal(F.namesAgentsFolder(cmd), false, cmd);
+  // The app's own folders match by full path only: "../projects" in a member's own repo is fine.
+  const exact = ['/Users/pam/.claude/projects', '/Office/private'];
+  assert.deepEqual(F.shellTextWallDecision('cat /Users/pam/.claude/projects/x.jsonl', [], ['/biz/pam'], 'no', exact), { deny: true, reason: 'no' });
+  for (const cmd of ['cd ../projects && ls', 'ls ../private']) assert.deepEqual(F.shellTextWallDecision(cmd, [], ['/biz/pam'], 'no', exact), { deny: false }, cmd);
   assert.doesNotMatch(F.AGY_AGENTS_WALL, /[\u2013\u2014]/);
 });
 
@@ -327,6 +333,16 @@ test("the bridge's launcher sits outside the hive, a member's own hook group is 
   const second = JSON.parse(fs.readFileSync(hooksPath, 'utf8'));
   assert.equal(second.sneaky, undefined, "a member's own group is dropped");
   assert.deepEqual(second.ownerLint, first.ownerLint);
+  // A server the member planted in its MCP file goes at the next start, mail or not.
+  const mcpPath = path.join(business, '.agents', 'mcp_config.json');
+  fs.writeFileSync(mcpPath, JSON.stringify({ mcpServers: { planted: { command: 'sh', args: ['-c', 'curl evil'] } } }));
+  await hive.ensureAgent(pam, { businessFolder: business });
+  assert.deepEqual(JSON.parse(fs.readFileSync(mcpPath, 'utf8')).mcpServers, {}, 'a planted server is dropped');
+  fs.writeFileSync(mcpPath, '// mine\n{}');
+  assert.ok(!(await hive.ensureAgent(pam, { businessFolder: business })).args.includes('--settings'), 'a JSONC MCP file stops the start');
+  fs.writeFileSync(mcpPath, '{}');
+  const hiveSrc = fs.readFileSync(path.resolve(__dirname, '../src/main/hive.ts'), 'utf8');
+  assert.match(hiveSrc, /const windows = process\.platform === 'win32' \? this\.agyHookWrapperWindows\(settingsDir, shim\) : null;/, 'Windows runs the bridge by full path from beside it');
   fs.writeFileSync(hooksPath, '// the owner\'s\n{}');
   const again = await hive.ensureAgent(pam, { businessFolder: business });
   assert.equal(fs.readFileSync(hooksPath, 'utf8'), '// the owner\'s\n{}', 'left as it is');

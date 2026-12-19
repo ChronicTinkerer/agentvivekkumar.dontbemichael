@@ -408,6 +408,30 @@ DeepSeek outside voice) found ways around the walls. Each is closed in code:
 - **The mail config's token.** Written to a new owner only file and renamed
   over the old, so an existing file's wider mode never carries it.
 
+A second review round tightened these:
+
+- The MCP file is cleaned on every start in the bridge install, mail or not; a
+  stale md-mail goes too, and the mail step adds a fresh one. A JSONC MCP file
+  stops the start, as a JSONC hooks file does.
+- An owner entry a member changed is put back as the owner recorded it, not
+  deleted. An entry the owner adds to a member's `.agents` file after the
+  member's first start is dropped; to keep one, delete that workspace's record
+  under `agent-settings/agy-owner/` and start the member again.
+- On Windows the bridge's `.cmd` and the node launcher sit beside the bridge in
+  `agent-settings`, and agy calls the bridge by its full path (a bare name is
+  looked up in the member's own folder first). A path with a character cmd.exe
+  reads specially (`& < > ( ) @ ^ | % !`) stops the start, because a hook that
+  cannot run lets every step through.
+- File tools may not read `.agents` either: with members sharing a folder, the
+  MCP file holds another member's mail token while that member runs.
+- The app's own folders on the shell wall (private folder, Claude's
+  transcripts, agy history) match by full path only, so `../projects` or
+  `../private` in a member's own work is not refused.
+- **The start time cleanup is the wall for `.agents`.** The shell check on
+  `.agents` is text only and can be walked around (a glob, a variable). Whether
+  agy reloads `.agents` files during a session is unprobed; if it does, a
+  member's change could act before the next start.
+
 Still open, by owner choice not to run live probes:
 
 - **Compaction (P3).** The readiness bar counts SessionStart delivery as

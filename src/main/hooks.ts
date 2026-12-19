@@ -1614,7 +1614,9 @@ export class HookServer {
       const command = input && typeof input === 'object' ? (input as Record<string, unknown>).command : undefined;
       return namesAgentsFolder(command) ? { deny: true, reason: AGY_AGENTS_WALL } : { deny: false };
     }
-    if (!FOLDER_WRITE_TOOLS.has(tool)) return { deny: false };
+    // Reads too: with members sharing a folder, its MCP file holds another
+    // member's mail token while that member runs.
+    if (!FOLDER_WRITE_TOOLS.has(tool) && !FOLDER_READ_TOOLS.has(tool)) return { deny: false };
     const file = folderToolTarget(tool, input, cwd);
     if (!file) return { deny: false };
     const parts = file.replace(/\\/g, '/').toLowerCase().split('/');
@@ -1643,11 +1645,11 @@ export class HookServer {
     const command = input && typeof input === 'object' ? (input as Record<string, unknown>).command : undefined;
     if (me.provider === 'antigravity') {
       const home = cfg.harnessHome ? expandTilde(cfg.harnessHome) : undefined;
-      if (home) peers.push(privateRoot(home));
-      peers.push(claudeProjectsRoot());
+      const exact: string[] = [claudeProjectsRoot()];
+      if (home) exact.push(privateRoot(home));
       for (const [id, a] of Object.entries(reg.agents ?? {})) if (a.isGod && id !== agentId && hiveRoot) peers.push(join(hiveRoot, 'agents', id));
-      if (hiveRoot) peers.push(...this.hive.otherMembersAgyHistory(agentId, hiveRoot));
-      return shellTextWallDecision(command, peers, own, AGY_SHELL_WALL);
+      if (hiveRoot) exact.push(...this.hive.otherMembersAgyHistory(agentId, hiveRoot));
+      return shellTextWallDecision(command, peers, own, AGY_SHELL_WALL, exact);
     }
     return windowsShellWallDecision(process.platform, command, peers, own);
   }

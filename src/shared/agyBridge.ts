@@ -107,6 +107,12 @@ export function mergedHooksFile(existing: string | null, group: Record<string, u
   return out;
 }
 
+/** Whether cmd.exe keeps a quoted hook path whole: none of the characters it
+ *  reads specially inside `cmd /c` (#782 review). */
+export function agyCmdPathOk(p: string): boolean {
+  return !/[&<>()@^|%!"]/.test(p);
+}
+
 /** A workspace `.agents` file read as a JSON object: `{}` when there is none
  *  or it is blank, `null` when it holds something that is not a JSON object
  *  (JSONC with comments, say). A null file is the owner's and is left alone:
@@ -121,15 +127,17 @@ export function readAgyObject(existing: string | null): Record<string, unknown> 
 
 /** The entries of a member's workspace hooks or MCP file that the owner had
  *  before the app first wrote it. A member can write its own folder, so an
- *  entry it added or changed since (a hook or server command agy would run
- *  outside its sandbox) is dropped at the next start. `baseline` null records
+ *  entry it added since (a hook or server command agy would run outside its
+ *  sandbox) is dropped at the next start, and one it changed is put back. `baseline` null records
  *  today's entries, without the app's own, as the owner's (#782 review). */
 export function ownerEntriesOnly(current: Record<string, unknown>, baseline: Record<string, unknown> | null, appKeys: string[]): { kept: Record<string, unknown>; baseline: Record<string, unknown> } {
   const owner = baseline ?? Object.fromEntries(Object.entries(current).filter(([k]) => !appKeys.includes(k)));
+  // An owner entry still there comes back as the owner recorded it, so a
+  // member's change to it is undone without losing the owner's entry.
   const kept: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(current)) {
+  for (const k of Object.keys(current)) {
     if (appKeys.includes(k) || !Object.prototype.hasOwnProperty.call(owner, k)) continue;
-    if (JSON.stringify(v) === JSON.stringify(owner[k])) kept[k] = v;
+    kept[k] = owner[k];
   }
   return { kept, baseline: owner };
 }

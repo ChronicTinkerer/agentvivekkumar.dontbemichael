@@ -126,6 +126,7 @@ test("antigravity: a member keeps off its own .agents folder and the folders its
   assert.equal(await refused('run_command', { command: 'rm ./.agents/mcp_config.json' }), true);
   const projects = require('node:path').join(process.env.HOME, '.claude', 'projects');
   assert.equal(await refused('run_command', { command: `cat ${projects}/x/y.jsonl` }), true, "Claude members' transcripts");
+  assert.equal(await refused('read_file', { file_path: '.agents/mcp_config.json' }), true, "a read of .agents, where a teammate's mail token can sit");
   assert.equal(await refused('read_file', { file_path: 'notes.md' }), false, 'an ordinary read');
   assert.equal(await refused('run_command', { command: 'ls -la .agentsnotes' }), false, 'a name that only starts like it');
   assert.equal(await refused('read_file', {}), true, 'a file step with no path cannot be judged');
