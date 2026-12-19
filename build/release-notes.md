@@ -1,4 +1,4 @@
 - **Team members and Michael can run on Antigravity, with every office wall in place.**
 - Every part of a message gets an answer before a reply goes out.
 - Reply cards show the customer's last email.
-- A plan limit break can be checked now, after a bigger plan or a new sign in.
+- Each week the app tells us which businesses run it: name, place and kind.

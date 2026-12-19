@@ -482,6 +482,10 @@ moving, and brings you only the decisions that need you.
 - Reply cards link the other person's last email, and ours when it came after.
 - The street field says when it is looking up an address, and when nothing matched.
 - A plan limit break can be checked now, after a bigger plan or a new sign in (issue 847).
+- Each office tells us weekly which business runs it: name, city, state, country and kind, to our
+  PostHog with no IP kept; no switch; never shared or sold; removal by email. Disclosed on the info
+  icon beside Business name, in TELEMETRY.md and README.
+- Hook bridges leave only once their answer is written, so answers over 8 KB reach the engine whole.
 
 ### 0.6.6 (2026-12-18)
 - An email from a person that nobody answered gets one reply: Customer Support for a customer,

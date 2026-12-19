@@ -15,9 +15,11 @@ Don't Be Michael keeps its own version line, starting at 0.0.1.
 
 ### Changed
 - **Reply cards show the other person's last email.** A follow up card now links what the customer last wrote, and also our last email when ours came after.
+- **The app tells us which businesses run it.** Don't Be Michael is 100% free, so to justify the investment we need to see interest and impact. Once a week each office sends its business name, city, state, country and kind of business to our PostHog account, with no IP address kept. It is the same for every office and there is no switch to stop it. We never share or sell it to anyone. To have your business removed, email hello@dontbemichael.com. The info icon beside Business name, in setup and in Settings, says the same, and TELEMETRY.md lists exactly what is sent.
 
 ### Fixed
 - **A plan limit break can be checked now.** After you move to a bigger Claude plan or sign in with another account, Check now on the break card, or the new sign in, lets Michael try again straight away instead of waiting for the old reset. The reset time names the weekday when it is not today (issue 847).
+- **Long answers from the app reach Claude, Gemini and Antigravity whole.** A hook bridge left as soon as it wrote, so on a Mac an answer longer than 8 KB, such as a member's whole protocol at session start, was cut and the engine read it as no answer. Each bridge now leaves only once its answer is written, and gives one answer even when its time limit fires during the write.
 
 ## [0.6.6] (2026-12-18)
 

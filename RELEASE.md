@@ -7,6 +7,7 @@
 - **Team members and Michael can run on Antigravity,** Google's CLI, with every office wall in place.
 - **Every part of a message gets an answer,** and a reply that skips a part goes back before it is sent.
 - **Reply cards show the customer's last email,** and the street field says when it is looking up an address.
+- **The app tells us which businesses run it,** once a week: name, city, state, country and kind of business. It is free, so this is how we see its impact. We never share or sell it, and you can ask us to remove yours.
 
 Every feature, release by release: [docs/FEATURES.md](https://github.com/agentvivekkumar/dontbemichael/blob/main/docs/FEATURES.md)
 
