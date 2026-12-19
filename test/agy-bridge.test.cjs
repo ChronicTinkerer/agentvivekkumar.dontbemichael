@@ -174,8 +174,10 @@ test("a member's agy settings deny other members' folders, the app's private fol
   assert.equal(s.enableTerminalSandbox, true);
   assert.equal(s.allowNonWorkspaceAccess, false);
   const deny = s.permissions.deny;
-  assert.ok(!deny.includes('read_file(/biz)'), "the business folder holds the member's own, which the hook judges");
-  for (const r of ['read_file(/biz/kim)', 'write_file(/biz/kim)', 'read_file(/app/private)', 'write_file(/hive/bin)', 'read_url(*)', 'execute_url(*)', 'download_url(*)']) {
+  // Rules carry the path as this computer resolves it (on Windows, /biz/kim is D:\\biz\\kim).
+  const at = (p) => path.resolve(p);
+  assert.ok(!deny.includes(`read_file(${at('/biz')})`), "the business folder holds the member's own, which the hook judges");
+  for (const r of [`read_file(${at('/biz/kim')})`, `write_file(${at('/biz/kim')})`, `read_file(${at('/app/private')})`, `write_file(${at('/hive/bin')})`, 'read_url(*)', 'execute_url(*)', 'download_url(*)']) {
     assert.ok(deny.includes(r), r);
   }
 });
