@@ -7439,7 +7439,12 @@ process.stdin.on('end', () => {
     if (tooBig()) { payload.tool_input = shortFields(); line = JSON.stringify(payload); }
     if (tooBig()) { delete payload.tool_input; line = JSON.stringify(payload); }
   }
+  // One answer only: once one is being written, a late timer or socket error
+  // must not add a second (two answers are not JSON, so a deny would be lost).
+  let settled = false;
   const fail = () => {
+    if (settled) return;
+    settled = true;
     if (mcp || web || research || tempSave) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: mcp ? ${JSON.stringify(CONNECTOR_UNDECIDED)} : web ? ${JSON.stringify(WEB_SETTINGS_UNREADABLE)} : ${JSON.stringify(RESEARCH_UNCHECKED_TOOL)} } }));
     process.exit(0);
   };
@@ -7447,7 +7452,7 @@ process.stdin.on('end', () => {
   let resp = '';
   // Leave only once the answer is written: on macOS a pipe write finishes
   // later, and leaving at once cut a long answer at 8 KB (#782 CI).
-  const done = () => { if (!resp && (mcp || web || research || tempSave)) { fail(); return; } if (resp) { try { process.stdout.write(resp, () => process.exit(0)); return; } catch (_) {} } process.exit(0); };
+  const done = () => { if (settled) return; if (!resp && (mcp || web || research || tempSave)) { fail(); return; } settled = true; if (resp) { try { process.stdout.write(resp, () => process.exit(0)); return; } catch (_) {} } process.exit(0); };
   const c = net.createConnection(sock, () => c.write(line + '\\n'));
   c.setEncoding('utf8');
   c.on('data', (d) => { resp += d; });
@@ -7487,7 +7492,12 @@ process.stdin.on('end', () => {
     hook_token: process.env.HIVE_HOOK_SEAL || null
   };
   let resp = '';
+  // One answer only: a late timer or socket error must not cut the answer
+  // being written.
+  let settled = false;
   const done = () => {
+    if (settled) return;
+    settled = true;
     let out = null;
     try {
       const r = JSON.parse(resp || '{}');
@@ -7508,8 +7518,8 @@ process.stdin.on('end', () => {
     c.setEncoding('utf8');
     c.on('data', (d) => { resp += d; });
     c.on('end', done);
-    c.on('error', () => process.exit(0));
-    setTimeout(() => process.exit(0), 5000).unref();
+    c.on('error', () => { if (!settled) process.exit(0); });
+    setTimeout(() => { if (!settled) process.exit(0); }, 5000).unref();
   } catch (_) { process.exit(0); }
 });
 `;

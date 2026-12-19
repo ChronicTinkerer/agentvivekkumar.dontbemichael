@@ -58,16 +58,18 @@ export interface CountSource {
   companyProfile?: unknown;
 }
 
-/** Plain text, one line: control and format characters gone, spaces
- *  collapsed, NFC, cut to `max`. Anything that is not a string is empty. */
+/** Plain text, one line: control and format characters gone (the joiners
+ *  Persian, Indic and emoji need are kept), spaces collapsed, NFC, cut to
+ *  `max` whole characters so no half emoji is sent. Anything that is not a
+ *  string is empty. */
 export function plainText(v: unknown, max: number): string {
   if (typeof v !== 'string') return '';
   return v
     .normalize('NFC')
-    .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
+    .replace(/(?![\u200C\u200D])[\p{Cc}\p{Cf}]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, max)
+    .replace(/^([\s\S]*)$/, (t) => Array.from(t).slice(0, max).join(''))
     .trim();
 }
 

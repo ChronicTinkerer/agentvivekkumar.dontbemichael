@@ -408,3 +408,13 @@ test('a first setup is counted at once, and saves after it still check', async (
   await new Promise((r) => setImmediate(r));
   assert.equal(s.calls.length, 2, 'a switch away from it is still left to the relaunched app');
 });
+
+test('a long name is cut at a whole character, and the joiners some scripts need are kept', () => {
+  // Value: protects=every name sent is valid text in its own script; fails_when=a cut leaves half an emoji (a lone surrogate PostHog may refuse) or ZWNJ/ZWJ are stripped from Persian, Indic or emoji names; why_new=ship red team; seam=none; no_claim=PostHog's handling of the text
+  const cut = plainText('a'.repeat(119) + '\u{1F600} Cafe', 120);
+  assert.doesNotMatch(cut, /[\uD800-\uDBFF]$/, 'no half emoji at the cut');
+  assert.equal(Array.from(cut).length <= 120, true);
+  assert.equal(plainText('\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645', 120), '\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645', 'ZWNJ kept');
+  assert.equal(plainText('\u{1F468}\u200D\u{1F469}', 120), '\u{1F468}\u200D\u{1F469}', 'ZWJ kept');
+  assert.equal(plainText('a\u200Bb\u0007c\u202Ed', 120), 'a b c d', 'other control and format characters still go');
+});
