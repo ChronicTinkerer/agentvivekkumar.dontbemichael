@@ -1,8 +1,9 @@
 /**
  * Agent providers — the CLI a worker runs on: Claude Code, the OpenAI Codex CLI
- * (`codex`, the ChatGPT engine) or Google's Gemini CLI (`gemini`). Every other
- * engine was removed (owner, 2026-11-11); a member saved on one moves to Claude
- * Code when it is loaded (onRetiredEngine).
+ * (`codex`, the ChatGPT engine), Google's Gemini CLI (`gemini`) or Google's
+ * Antigravity CLI (`agy`, issue #782, docs/designs/antigravity-engine.md).
+ * Every other engine was removed (owner, 2026-11-11); a member saved on one
+ * moves to Claude Code when it is loaded (onRetiredEngine).
  * Each provider declares how to build its spawn command (model/auto-mode flags) and
  * whether it accepts the hive's Claude-specific identity injection
  * (`--append-system-prompt` + `--settings`).
@@ -14,13 +15,13 @@ import { COMMAND_GROUPS as CLAUDE_COMMAND_GROUPS } from './claudeCommands';
 import { CODEX_COMMAND_GROUPS } from './codexCommands';
 import { tokenizeCommand } from './commandLine';
 
-export type AgentProvider = 'claude' | 'codex' | 'gemini';
+export type AgentProvider = 'claude' | 'codex' | 'gemini' | 'antigravity';
 
 /** Structured descriptor for how a NON-hiveAware provider gets hive lifecycle
  *  events (live status + Stop→inbox-drain + cost): a config-file hook shim is
  *  installed (codex/gemini). Codex's is derived from the legacy `hookBridge` by
  *  `bridgeOf`. */
-export type BridgeDescriptor = { kind: 'hooks'; shim: 'codex' | 'gemini' };
+export type BridgeDescriptor = { kind: 'hooks'; shim: 'codex' | 'gemini' | 'agy' };
 
 /** How the agent's identity, house rules, folder boundaries, work style and
  *  standing goal are delivered so they survive compaction and resume (#298):
@@ -30,8 +31,13 @@ export type BridgeDescriptor = { kind: 'hooks'; shim: 'codex' | 'gemini' };
  *   - 're-injected on compact' → no native system prompt CLI channel; the full
  *                                protocol is delivered in the initial turn and
  *                                re-injected on `SessionStart` (compact/resume)
- *                                via hook bridge `additionalContext` (Gemini CLI). */
-export type InstructionsDelivery = 'system-level' | 're-injected on compact';
+ *                                via hook bridge `additionalContext` (Gemini CLI).
+ *   - 'session-start'          → no native system prompt CLI channel; the full
+ *                                protocol rides the SessionStart hook's answer on
+ *                                every start and resume, injected by the CLI as a
+ *                                system message, and argv carries only the short
+ *                                shift seed (Antigravity's `injectSteps`). */
+export type InstructionsDelivery = 'system-level' | 're-injected on compact' | 'session-start';
 
 /** Short initial turn prompt used when the agent's full protocol is delivered
  *  at the system level (Codex), keeping the session active without
@@ -132,10 +138,11 @@ export interface AgentProviderPreset {
   instructionsDelivery?: InstructionsDelivery;
 }
 
-/** The engines this build offers the owner. Only Claude Code is supported for
- *  now; the Codex and Gemini presets stay below, fully wired, so bringing one
- *  back means adding its id here and nothing else. Setup's manager step reads this. */
-export const BUILD_ENGINES: readonly AgentProvider[] = ['claude'];
+/** The engines this build offers the owner: Claude Code, and Antigravity
+ *  (issue #782, owner 2026-12-18; where its sandbox runs, D4). The Codex and
+ *  Gemini presets stay below, fully wired, so bringing one back means adding
+ *  its id here and nothing else. Setup's manager step reads this. */
+export const BUILD_ENGINES: readonly AgentProvider[] = ['claude', 'antigravity'];
 
 export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
   {
@@ -241,11 +248,46 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     installCommand: 'npm install -g @google/gemini-cli',
     docsUrl: 'https://github.com/google-gemini/gemini-cli',
     instructionsDelivery: 're-injected on compact'
+  },
+  {
+    // Google's Antigravity CLI (issue #782, docs/designs/antigravity-engine.md),
+    // a native binary that runs Gemini models (and Claude models on paid
+    // Google plans) on the owner's Google plan. Facts from Google's agy docs,
+    // CLI 1.6.x.
+    id: 'antigravity',
+    label: 'Antigravity',
+    defaultCommand: 'agy',
+    commandGroups: [],
+    // Never stop to ask: nobody answers a member's terminal. Deny rules still
+    // hold under it (docs: settings, toolPermission always-proceed), and the
+    // spawn always adds --sandbox and the member's --settings walls. `--mode
+    // auto` is not used: it still pauses on what it judges high risk, and
+    // business Google accounts do not have it.
+    autoModeFlag: '--dangerously-skip-permissions',
+    autoFlag: '--dangerously-skip-permissions',
+    autoStanceTokens: ['--dangerously-skip-permissions', '--mode'],
+    supportsModel: true,
+    modelFlag: '--model',
+    hiveAware: false,
+    bridge: { kind: 'hooks', shim: 'agy' },
+    canReceiveInbox: true,
+    // `agy -i "<prompt>"` starts interactive with a first prompt.
+    initialPromptFlag: '-i',
+    // No default model: the CLI's own default runs until the owner picks one.
+    recommendedOrchestratorModel: undefined,
+    resumeFlag: '--conversation',
+    // No npm package: Google's own installer script, per platform.
+    nativeInstallCommand: {
+      posix: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
+      win32: 'powershell -c irm https://antigravity.google/cli/install.ps1 ^| iex'
+    },
+    docsUrl: 'https://antigravity.google/docs/getting-started?tab=cli',
+    instructionsDelivery: 'session-start'
   }
 ];
 
 export function isAgentProvider(value: unknown): value is AgentProvider {
-  return value === 'claude' || value === 'codex' || value === 'gemini';
+  return value === 'claude' || value === 'codex' || value === 'gemini' || value === 'antigravity';
 }
 
 export function normalizeAgentProvider(value: unknown): AgentProvider | undefined {
@@ -280,7 +322,7 @@ function commandBinary(command: string | undefined): string {
 }
 
 /** Infer the provider from a command (or honor an explicit override). Any
- *  program but codex and gemini reads as Claude Code: a member saved on another
+ *  program but codex, gemini and agy reads as Claude Code: a member saved on another
  *  program is moved to Claude Code when it is loaded (onRetiredEngine), so only
  *  `claude`, a path to it, or no command reaches here in practice. */
 export function inferAgentProvider(command: string | undefined, explicit?: unknown): AgentProvider {
@@ -289,24 +331,27 @@ export function inferAgentProvider(command: string | undefined, explicit?: unkno
   const bin = commandBinary(command);
   if (bin === 'codex') return 'codex';
   if (bin === 'gemini') return 'gemini';
+  if (bin === 'agy') return 'antigravity';
   return 'claude';
 }
 
 /** Engines a past build ran that this one no longer does: Pi, then Grok, Kimi,
- *  Antigravity, Qwen, OpenCode, Crush, Copilot, Cursor and a custom command
- *  (owner, 2026-11-11: only Claude, Gemini and ChatGPT). Their ids are not
+ *  Qwen, OpenCode, Crush, Copilot, Cursor and a custom command (owner,
+ *  2026-11-11: only Claude, Gemini and ChatGPT). Their ids are not
  *  AgentProviders any more, so a team member or Michael saved on one is moved
- *  to Claude Code where it is loaded. */
+ *  to Claude Code where it is loaded. Antigravity was among them until it came
+ *  back as a new engine (issue #782); a member moved off it then stays on
+ *  Claude Code until the owner picks Antigravity again. */
 const RETIRED_ENGINES: ReadonlySet<string> = new Set([
-  'pi', 'grok', 'kimi', 'antigravity', 'qwen', 'opencode', 'crush', 'copilot', 'cursor', 'custom'
+  'pi', 'grok', 'kimi', 'qwen', 'opencode', 'crush', 'copilot', 'cursor', 'custom'
 ]);
 
 /** The programs the kept engines run. */
-const ENGINE_BINARIES: ReadonlySet<string> = new Set(['claude', 'codex', 'gemini']);
+const ENGINE_BINARIES: ReadonlySet<string> = new Set(['claude', 'codex', 'gemini', 'agy']);
 
 /** Was this saved member set up on a retired engine? A saved engine id
  *  decides; with none saved, the command's program does: any program but
- *  claude, codex or gemini (agy, cursor-agent, qwen, an owner's own command)
+ *  claude, codex, gemini or agy (cursor-agent, qwen, an owner's own command)
  *  is retired. No command at all is Claude Code. */
 export function onRetiredEngine(command: string | undefined, provider: unknown): boolean {
   if (typeof provider === 'string' && provider) return RETIRED_ENGINES.has(provider);

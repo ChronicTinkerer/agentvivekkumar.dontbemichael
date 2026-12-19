@@ -33,8 +33,8 @@ const office = (t, engine) => officeOn(t, engine, { goal: GOAL });
 const heard = (events, event) => events.filter((e) => e.event === event);
 
 test('the stand-ins cover the engines with a hook bridge the issue names', () => {
-  // Value: protects=the suite keeps covering Claude Code, Codex and Gemini CLI; fails_when=an engine's stand-in is dropped or renamed; why_new=issue #443; seam=none
-  assert.deepEqual(FAKE_ENGINES, ['claude', 'codex', 'gemini']);
+  // Value: protects=the suite keeps covering Claude Code, Codex, Gemini CLI and Antigravity (#782); fails_when=an engine's stand-in is dropped or renamed; why_new=issue #443; seam=none
+  assert.deepEqual(FAKE_ENGINES, ['claude', 'codex', 'gemini', 'antigravity']);
 });
 
 for (const engine of FAKE_ENGINES) {
@@ -68,7 +68,7 @@ for (const engine of FAKE_ENGINES) {
     for (const event of ['PreToolUse', 'PostToolUse', 'Stop']) {
       assert.deepEqual(heard(events, event).map((e) => e.agentId), [AGENT], `${engine}: ${event}`);
     }
-    assert.equal(heard(events, 'PreToolUse')[0].tool, cli.shellTool);
+    assert.equal(heard(events, 'PreToolUse')[0].tool, cli.reportedShellTool);
   });
 
   test(`${engine}: a paused member's tool call is refused in the engine's own answer`, posixOnly('the stand-in CLIs run hooks with sh'), async (t) => {

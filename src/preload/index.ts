@@ -1046,6 +1046,8 @@ const api = {
   /** Where Claude stands: installed, signed in. `provider` is setup's pick
    *  before it is saved; otherwise Michael's saved engine. */
   engineSetupStatus: (provider?: AgentProvider): Promise<EngineSetupStatus> => ipcRenderer.invoke('engineSetup:status', provider),
+  /** Whether Antigravity's shell sandbox runs on this computer (D4). */
+  agySandbox: (): Promise<{ ok: boolean; reason?: string }> => ipcRenderer.invoke('engine:agySandbox'),
   /** Run Claude's standalone installer in the `engine-setup-install` terminal. */
   engineSetupInstall: (): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('engineSetup:install'),
   /** Run `claude auth login` (opens the browser) in the `engine-setup-signin` terminal. */

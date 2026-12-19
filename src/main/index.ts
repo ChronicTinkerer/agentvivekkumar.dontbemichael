@@ -13,7 +13,8 @@ import {
 import { promises as fsPromises } from 'node:fs';
 import { randomBytes, createHash } from 'node:crypto';
 import { join, resolve, sep, basename, dirname, isAbsolute } from 'node:path';
-import { homedir, tmpdir, totalmem, constants as osConstants } from 'node:os';
+import { homedir, release as osRelease, tmpdir, totalmem, constants as osConstants } from 'node:os';
+import { agySandboxSupport, mergedMcpFile } from '../shared/agyBridge';
 import { PtyManager, type ProcessLaunch, type PtyExitInfo, type SpawnOptions } from './pty';
 import { resolveCommand as resolveCliCommand, userShellPath, userShellDoNotTrack } from './shellEnv';
 import { buildPtyEnv } from './ptyEnv';
@@ -29,7 +30,7 @@ import { KnowledgeEdits } from './knowledgeEdits';
 import { FOUNDATION_JOBS, FOUNDATION_QUESTIONS, holdsSystem, isFoundationId, jobOf, jobsAsking, knowledgeNoticeDue, michaelFoundations, namedFolders, readFoldersFor, sectionFor, settledAnswers, type FoundationId, type FoundationJob } from '../shared/foundations';
 import type { DepartmentSource } from '../shared/officeRoles';
 import {
-  apiKeyShapeOk, checkAnthropicKey, claudeInstallScript, claudeMissingScript, ENGINE_INSTALL_PTY, ENGINE_SIGNIN_PTY,
+  antigravityNoSandboxScript, apiKeyShapeOk, checkAnthropicKey, claudeInstallScript, claudeMissingScript, ENGINE_INSTALL_PTY, ENGINE_SIGNIN_PTY,
   claudeAuthStatusCommand, findClaudeFast, isEngineSetupPty, makeClaudeAuthReader, makeNoticeCoalescer, readEngineSetupStatus,
   shouldStartInstall, type EngineSetupStatus, type KeyCheckFetch
 } from './engineSetup';
@@ -2002,10 +2003,32 @@ function mdIntegrationsScriptPath(): string {
   return app.isPackaged ? join(process.resourcesPath, 'md-integrations-mcp.cjs') : join(app.getAppPath(), 'resources', 'md-integrations-mcp.cjs');
 }
 
+/** Antigravity members' workspaces that hold the app's md-mail server, by
+ *  agent id, so teardown takes the token back out. */
+const agyMailWorkspaces = new Map<string, string>();
+
+/** Put (or with `server` null, take out) the app's md-mail server in an
+ *  Antigravity workspace's `.agents/mcp_config.json`, keeping the owner's own
+ *  servers. Owner read and write only: it holds a broker token. */
+function writeAgyMailServer(workspace: string, server: Record<string, unknown> | null): void {
+  const file = join(workspace, '.agents', 'mcp_config.json');
+  let existing: string | null = null;
+  try { existing = readFileSync(file, 'utf8'); } catch { /* none yet */ }
+  if (!server && existing === null) return;
+  mkdirSync(dirname(file), { recursive: true });
+  const next = mergedMcpFile(existing, server ? { 'md-mail': server } : {}, server ? [] : ['md-mail']);
+  writeFileSync(file, JSON.stringify(next, null, 2), { mode: 0o600 });
+}
+
 /** Delete this agent's md-mail MCP file from the private dir and the legacy
  *  hive path (#63). Best-effort; missing files are fine. */
 function removeMdMailMcp(agentId: string | undefined): void {
   if (!agentId || !/^[\w.-]+$/.test(agentId)) return;
+  const agyWorkspace = agyMailWorkspaces.get(agentId);
+  if (agyWorkspace) {
+    agyMailWorkspaces.delete(agentId);
+    try { writeAgyMailServer(agyWorkspace, null); } catch { /* best-effort */ }
+  }
   const home = readConfig().harnessHome ? expandTilde(readConfig().harnessHome!) : null;
   const root = hive.root();
   if (home) {
@@ -4025,6 +4048,19 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   const claudeProvider = isClaudeProvider(provider);
   opts.provider = provider;
   if (opts.hive) opts.hive = { ...opts.hive, provider };
+  // Antigravity runs only where its shell sandbox does (owner, 2026-12-18, D4):
+  // without it agy runs every command unsandboxed and says nothing.
+  if (provider === 'antigravity') {
+    const sandbox = agySandboxSupport(process.platform, osRelease());
+    if (!sandbox.ok) {
+      const res = ptyManager.spawn(
+        { id: opts.id, cwd: opts.cwd, command: opts.command.trim() || 'agy', cols: opts.cols, rows: opts.rows, shellScript: antigravityNoSandboxScript(sandbox.reason ?? '', process.platform) },
+        owner
+      );
+      syncKeepAwake();
+      return res;
+    }
+  }
   // ── Missing engine CLI → run its installer visibly (pre-spawn) ───────────────
   // Every engine but Claude, which is handled first in the block below. If the
   // agent's engine binary (codex/…) isn't installed, spawning it
@@ -4610,6 +4646,26 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
         try { unlinkSync(legacyMdMailMcpPath(root, agentId)); } catch { /* none left */ }
         opts.args = [...(opts.args ?? []), '--mcp-config', file];
       } catch (e) { console.error('[mail] md-mail config:', e); }
+    }
+  }
+  // Antigravity members get the mail tools too (owner, 2026-12-18, D2). agy
+  // reads MCP servers only from its global file and the workspace's
+  // `.agents/mcp_config.json`, so the app's server goes in the member's own
+  // workspace, merged by name, with a fresh broker token each start, and comes
+  // out again at teardown. The hook bridge names its calls mcp__md-mail__*, so
+  // the mail gate checks them as it checks a Claude member's. Connectors stay
+  // Claude only (the Access tab says so).
+  if (provider === 'antigravity' && opts.hive?.id && opts.hive.role !== 'worker' && integrationBroker.running()) {
+    const agentId = opts.hive.id;
+    const cfg = readConfig();
+    const workspace = opts.cwd ? expandTilde(opts.cwd) : null;
+    if (workspace && SHOW_MAILBOXES && hasMailTools(cfg.agentCapabilities?.[agentId])) {
+      try {
+        const token = integrationBroker.grant(opts.id, [], agentId);
+        const env = { MD_BROKER_URL: integrationBroker.url(), MD_BROKER_TOKEN: token };
+        writeAgyMailServer(workspace, { command: hive.nodeCommand(), args: [mdMailScriptPath()], env });
+        agyMailWorkspaces.set(agentId, workspace);
+      } catch (e) { console.error('[mail] antigravity md-mail config:', e); }
     }
   }
   const res = ptyManager.spawn(opts, owner);
@@ -6782,6 +6838,10 @@ const claudeAuth = makeClaudeAuthReader((path, done) => {
   const cmd = claudeAuthStatusCommand(process.platform, path, process.env.ComSpec);
   execFile(cmd.file, cmd.args, { timeout: 15_000, env, windowsVerbatimArguments: cmd.verbatim }, (err, stdout) => done(err, String(stdout ?? '')));
 });
+// Whether Antigravity can keep a member in its sandbox here (D4): the member
+// page greys the engine with the reason when it cannot.
+ipcMain.handle('engine:agySandbox', (): { ok: boolean; reason?: string } => agySandboxSupport(process.platform, osRelease()));
+
 ipcMain.handle('engineSetup:status', async (_e, provider?: unknown): Promise<EngineSetupStatus> => {
   const cfg = readConfig();
   const p = typeof provider === 'string' && provider ? provider : (cfg.godProvider ?? 'claude');
@@ -7242,12 +7302,13 @@ ipcMain.handle('app:resetMemory', async () => {
     sessions,
     projectDirsOf: projectDirs,
     gitTop: gitTopOf,
-    research: { id: RESEARCH_ID, desk: researchDesk() }
+    research: { id: RESEARCH_ID, desk: researchDesk() },
+    agyHome: join(homedir(), '.gemini', 'antigravity-cli')
   });
   // Marked before the erase, so a reset cut short (the app killed, power lost)
   // still shows in the log.
   hive.appendLog({ kind: 'memory-reset-start', members: memberIds, targets: targets.length });
-  const result = eraseMemoryTargets(targets, [hiveRoot, claudeProjectsRoot()]);
+  const result = eraseMemoryTargets(targets, [hiveRoot, claudeProjectsRoot(), join(homedir(), '.gemini', 'antigravity-cli')]);
   if (result.failed.length) console.error('[memory reset] could not remove:', result.failed);
   if (result.refused.length) console.error('[memory reset] refused (outside its folders):', result.refused);
   hive.forgetSessions({

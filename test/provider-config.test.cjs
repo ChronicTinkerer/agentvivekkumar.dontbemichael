@@ -78,7 +78,9 @@ test('Command Center model choices round-trip provider and model', () => {
   );
   assert.equal(decodeProviderModel('unknown:model'), null);
   // A removed engine is no choice any more (owner, 2026-11-11).
-  assert.equal(decodeProviderModel(encodeProviderModel('antigravity', 'Gemini 3.1 Pro (High)')), null);
+  assert.equal(decodeProviderModel('grok:grok-4'), null);
+  // Antigravity came back (#782): its model ids round-trip.
+  assert.deepEqual(decodeProviderModel(encodeProviderModel('antigravity', 'gemini-helium-xhigh')), { provider: 'antigravity', model: 'gemini-helium-xhigh' });
 });
 
 test('onboarding lists every engine — orchestrator-capable first, workers-only after', () => {
@@ -95,29 +97,31 @@ test('onboarding lists every engine — orchestrator-capable first, workers-only
     modelProvidersForAgent(true).map((preset) => preset.id),
     'selectable rows are exactly the god-eligible engines, same order'
   );
-  assert.deepEqual(eligible.map((preset) => preset.id), ['claude', 'codex', 'gemini']);
+  assert.deepEqual(eligible.map((preset) => preset.id), ['claude', 'codex', 'gemini', 'antigravity']);
   assert.deepEqual(workersOnly.map((preset) => preset.id), []);
 });
 
 test('God only sees providers that can drain hive inbox messages', () => {
-  // God-eligible = supportsModel && canReceiveInbox: all three kept engines.
+  // God-eligible = supportsModel && canReceiveInbox: every engine left,
+  // Antigravity included (owner, 2026-12-18, D1).
   assert.deepEqual(
     modelProvidersForAgent(true).map((preset) => preset.id),
-    ['claude', 'codex', 'gemini']
+    ['claude', 'codex', 'gemini', 'antigravity']
   );
   assert.deepEqual(
     modelProvidersForAgent(false).map((preset) => preset.id),
-    ['claude', 'codex', 'gemini']
+    ['claude', 'codex', 'gemini', 'antigravity']
   );
 });
 
-test('this build offers only Claude Code at setup, and keeps Codex and Gemini in the code', () => {
-  // The owner's call (2026-09-23): the current build supports Claude Code only.
+test('this build offers Claude Code and Antigravity at setup, and keeps Codex and Gemini in the code', () => {
+  // The owner's call (2026-09-23): the build supported Claude Code only;
+  // Antigravity joined for issue #782 (owner, 2026-12-18), Michael included (D1).
   // Codex and Gemini stay wired so each can come back by adding its id to
   // BUILD_ENGINES, with no other change (the rest went 2026-11-11).
-  assert.deepEqual([...BUILD_ENGINES], ['claude']);
+  assert.deepEqual([...BUILD_ENGINES], ['claude', 'antigravity']);
   const { eligible, workersOnly } = onboardingEngineChoices();
-  assert.deepEqual(eligible.map((preset) => preset.id), ['claude']);
+  assert.deepEqual(eligible.map((preset) => preset.id), ['claude', 'antigravity']);
   assert.deepEqual(workersOnly, [], 'engines this build does not offer are not shown, not even disabled');
   for (const id of ['codex', 'gemini']) {
     assert.ok(AGENT_PROVIDER_PRESETS.some((p) => p.id === id), `${id} preset must stay in the code`);

@@ -81,7 +81,8 @@ const CLAUDE_PLANS_URL = 'https://claude.com/pricing';
 const PROVIDER_BLURB_KEYS: Partial<Record<AgentProvider, string>> = {
   gemini: 'onboarding.providerBlurb.gemini',
   claude: 'onboarding.providerBlurb.claude',
-  codex: 'onboarding.providerBlurb.codex'
+  codex: 'onboarding.providerBlurb.codex',
+  antigravity: 'onboarding.providerBlurb.antigravity'
 };
 
 export function OnboardingWizard({ onComplete, preview, add }: OnboardingWizardProps) {

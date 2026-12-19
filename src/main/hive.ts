@@ -89,6 +89,8 @@ import { expandTilde } from './fs';
 import { MEMBER_SESSIONS_FILE, lastIdsFromRecord, sessionOwners, transcriptsFromRecord } from './memoryReset';
 import { CONNECTOR_UNDECIDED, MCP_RESOURCE_TOOLS, type SpawnConnectorPlan } from '../shared/claudeConnectors';
 import { HOOK_PATH_UNCHECKED, MAX_HOOK_FRAME_BYTES } from '../shared/hookEvents';
+import { agyHookGroup, agySettings, mergedHooksFile } from '../shared/agyBridge';
+import { AGY_HOOK_SHIM } from './agyHookShim';
 import { TOOL_KEY_STRING_CAP } from './breaker';
 import { isOwnResearchDir, ownResearchDir, readResearchFile } from './researchNotes';
 import { resolveGodName } from '../shared/godIdentity';
@@ -1332,15 +1334,22 @@ export class HiveManager {
    *  `\"` and fails the same way. A bare name runs under both shapes.
    *  Null when the file cannot be written: the caller keeps the old command. */
   private codexHookWindows(shim: string): string | null {
+    return this.hookWrapperWindows('hive-codex-hook', shim);
+  }
+
+  /** A bare named `.cmd` in `runtimeBinDir()` that runs `shim` under the app's
+   *  node with its arguments: the form a CLI that runs hooks through cmd.exe
+   *  can start with spaces in the hive path (Codex, Antigravity). */
+  private hookWrapperWindows(name: string, shim: string): string | null {
     const dir = this.runtimeBinDir();
     if (!dir) return null;
     try {
       mkdirSync(dir, { recursive: true });
-      this.writeIfChanged(join(dir, 'hive-codex-hook.cmd'),
+      this.writeIfChanged(join(dir, `${name}.cmd`),
         `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${process.execPath}" "${shim}" %*\r\n`);
-      return 'hive-codex-hook';
+      return name;
     } catch (e) {
-      console.error('[hive] codexHookWindows failed:', e);
+      console.error(`[hive] ${name} wrapper failed:`, e);
       return null;
     }
   }
@@ -1678,6 +1687,17 @@ export class HiveManager {
                 else console.error(`[hive] ${meta.id}: a comma in ${d} keeps it off Gemini's --include-directories`);
               }
             }
+            else if (desc.shim === 'agy') {
+              // Antigravity (issue #782): the bridge goes in the member's own
+              // workspace, its walls in a per member --settings file outside
+              // every member's folder, and the shell always runs in agy's
+              // sandbox. The agent folder and triage folder join the workspace,
+              // as Codex's --add-dir.
+              const writable = this.engineWritableDirs(meta, dir, root, opts.extraWritableDirs);
+              const settings = this.installAgyBridge(meta, dir, root, opts.folderPolicy);
+              preArgs.push('--settings', settings, '--sandbox');
+              for (const d of writable) preArgs.push('--add-dir', d);
+            }
           }
         } catch (e) {
           console.error(`[hive] install ${desc.kind} bridge failed:`, e);
@@ -1689,7 +1709,10 @@ export class HiveManager {
       // For engines with system-level instructions delivery (Codex), the
       // full protocol lives in developer_instructions, so argv
       // carries only the short shift seed prompt instead of the full protocol (#298).
-      const userPrompt = preset.instructionsDelivery === 'system-level' ? ON_SHIFT_PROMPT : prompt;
+      // Antigravity gets the protocol from its SessionStart hook instead
+      // (instructionsDelivery 'session-start'), so its -i seed is short too and
+      // Windows never meets the command line limit (issue 768).
+      const userPrompt = preset.instructionsDelivery === 'system-level' || preset.instructionsDelivery === 'session-start' ? ON_SHIFT_PROMPT : prompt;
       const deg = rosterNote ? { degraded: rosterNote } : {};
       // If a provider somehow exposes neither a flag nor a positional prompt, spawn bare.
       if (flag) return { args: [...preArgs, flag, userPrompt], env, ...deg };
@@ -6049,6 +6072,42 @@ export class HiveManager {
       };
       this.atomicWriteJson(settingsPath, settings);
     } catch (e) { console.error('[hive] installGeminiHooks failed:', e); }
+    return settingsPath;
+  }
+
+  /** The Antigravity bridge for one member (issue #782,
+   *  docs/designs/antigravity-engine.md). Writes, each time it starts:
+   *   - the bridge program, `<hive>/bin/agy-hook.cjs`, beside the Claude one,
+   *     where no member's shell or file tools may write;
+   *   - the app's group in `<workspace>/.agents/hooks.json`, the file agy reads
+   *     hooks from for that folder. Merged by name: the owner's own groups
+   *     stay, and nothing goes in their global agy files. The bridge does
+   *     nothing without AGENT_ID, so the owner's own agy there is untouched;
+   *   - the member's walls as agy settings, in the app's agent-settings folder,
+   *     passed with --settings for this run only.
+   *  Returns the settings file's path. */
+  private installAgyBridge(meta: AgentMeta, dir: string, root: string, folders?: AgentFolderPolicy): string {
+    const settingsPath = join(dirname(this.settingsPathFor(dir)), `${basename(dir)}.agy.json`);
+    const bin = join(root, 'bin');
+    const shim = join(bin, 'agy-hook.cjs');
+    mkdirSync(bin, { recursive: true });
+    this.atomicWriteText(shim, AGY_HOOK_SHIM);
+    const windows = process.platform === 'win32' ? this.hookWrapperWindows('hive-agy-hook', shim) : null;
+    // agy runs a hook through sh on Mac and Linux and cmd.exe on Windows.
+    const command = (event: string) => windows ? `${windows} ${event}` : this.nodeRun(shim, event);
+    const workspace = meta.cwd ? expandTilde(meta.cwd) : dir;
+    const hooksFile = join(workspace, '.agents', 'hooks.json');
+    mkdirSync(dirname(hooksFile), { recursive: true });
+    let existing: string | null = null;
+    try { existing = readFileSync(hooksFile, 'utf8'); } catch { /* none yet */ }
+    this.atomicWriteJson(hooksFile, mergedHooksFile(existing, agyHookGroup(command)));
+    // The hook program's folder is shut to every member's file tools, as
+    // Claude's sandbox shuts it to its shell (issue 100).
+    const walls = folders
+      ? { ...folders, sandbox: { ...folders.sandbox, denyWrite: [...folders.sandbox.denyWrite, bin] } }
+      : { sandbox: { denyWrite: [bin], denyRead: [], allowRead: [] }, deny: [], sandboxOnly: !meta.isGod };
+    mkdirSync(dirname(settingsPath), { recursive: true });
+    this.atomicWriteJson(settingsPath, agySettings({ folders: walls, caseInsensitive: process.platform !== 'linux' }));
     return settingsPath;
   }
 

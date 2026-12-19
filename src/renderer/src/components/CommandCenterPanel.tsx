@@ -641,7 +641,12 @@ function FloorTab({ seed, embedded = false }: { seed: { text: string; seq: numbe
               <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--cth-ink-500)' }}>
                 {t('commandCenter.toolCalls', { count: toolCounts[a.id] ?? 0 })}
               </span>
-              <TokenLimitEditor value={agentCap} onSet={(t) => setAgentCap(a.id, t)} />
+              {/* Antigravity reports no token use to the app (owner,
+                  2026-12-18, D3): its limit is greyed with the reason; the
+                  turn cap still holds it. */}
+              {a.provider === 'antigravity'
+                ? <span title={t('commandCenter.noTokenData')} style={{ flexShrink: 0, padding: '1px 6px', fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-300)' }}>{t('commandCenter.setLimit')}</span>
+                : <TokenLimitEditor value={agentCap} onSet={(t) => setAgentCap(a.id, t)} />}
             </div>
             <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', wordBreak: 'break-all' }}>{a.cwd}</div>
             {/* Live telemetry (folded in from the old Fleet tab) */}

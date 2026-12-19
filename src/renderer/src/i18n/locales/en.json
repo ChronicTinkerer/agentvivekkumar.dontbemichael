@@ -482,6 +482,7 @@
     "fleetRate": "{{value}} tok/min",
     "telemetryNote": "live from each agent's OpenTelemetry · bars show tokens used vs each agent's limit, else the {{cap}} floor budget",
     "defaultBudgetNote": " (default; set a floor token budget in Settings)",
+    "noTokenData": "Antigravity does not report token use, so no token limit applies. The turn cap still does.",
     "deliveryResumeAria": "Resume automatic delivery for the whole floor",
     "deliveryHoldAria": "Hold automatic delivery for the whole floor",
     "advanced": {
@@ -650,6 +651,8 @@
     "modelCurrent": "{{model}} (current)",
     "engineNote": "A new engine or model takes effect the next time this team member starts.",
     "researchEngine": "{{name}} runs only on Claude, where the privacy protection works.",
+    "agyNoSandbox": "Antigravity cannot keep a team member inside its sandbox on this computer.",
+    "agyNote": "Mail works here; other connectors need Claude. Your own Antigravity rules also apply to this member.",
     "researchName": "Name them anything. Whatever you call them, they stay your Research team member, the one who uses the internet.",
     "danger": "Danger zone",
     "delete": "Delete {{name}}",
@@ -677,7 +680,8 @@
     "providerBlurb": {
       "claude": "Claude Code (Anthropic)",
       "codex": "Codex (OpenAI)",
-      "gemini": "Gemini CLI (Google Gemini)"
+      "gemini": "Gemini CLI (Google Gemini)",
+      "antigravity": "Antigravity (Google)"
     },
     "home": {
       "desc": "Create a new, empty folder for the app to call home. Everything the app remembers (its own settings and your agents' memory) is stored here. Something like ~/HarnessAgents works well. We'll create it for you if it doesn't exist.",

@@ -1277,6 +1277,16 @@ export class HookServer {
       reInjectedProtocol = this.hive.injectedPromptFor?.(agentId) ?? null;
     }
 
+    // An engine whose whole protocol rides its SessionStart answer
+    // (Antigravity, issue #782): every start and resume gets it, since its
+    // first prompt carries only the shift seed.
+    if (event === 'SessionStart' && agentId && !reInjectedProtocol) {
+      const provider = this.hive.registry?.()?.agents[agentId]?.provider ?? 'claude';
+      if (providerPreset(provider).instructionsDelivery === 'session-start') {
+        reInjectedProtocol = this.hive.injectedPromptFor?.(agentId) ?? null;
+      }
+    }
+
     if (steer || roster || goal || knowledgeNote || profile || foundations || tools || memoryIndex || handoff || ownerRequests || ownerQuestions || stuckCards || reInjectedProtocol) {
       this.emit(agentId, event, p);
       const liveContext = [roster, profile, foundations, tools, memoryIndex, handoff, goal, knowledgeNote, ownerRequests, ownerQuestions, stuckCards, steer].filter(Boolean);

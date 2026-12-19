@@ -21,6 +21,13 @@ test('the page shows Claude Code, uv and MemPalace, nothing else', () => {
   assert.deepEqual(ids, ['engine:claude', 'mempalace', 'uv']);
 });
 
+test('Antigravity gets a row only once a team member runs on it (#782)', () => {
+  // Value: protects=an owner who never picked Antigravity sees no row to install it; fails_when=every offered engine always shows, or a used one is hidden; why_new=#782; seam=none
+  const ids = prerequisiteRows(toolCatalog(), false, ['claude', 'antigravity']).map((t) => t.id).sort();
+  assert.deepEqual(ids, ['engine:antigravity', 'engine:claude', 'mempalace', 'uv']);
+  assert.ok(!prerequisiteRows(toolCatalog(), false, ['codex']).some((t) => t.id === 'engine:codex'), 'an engine this build does not offer stays hidden');
+});
+
 test('the switch brings every row back, and the catalog itself is untouched', () => {
   const all = toolCatalog();
   assert.equal(prerequisiteRows(all, true).length, all.length);
@@ -29,7 +36,7 @@ test('the switch brings every row back, and the catalog itself is untouched', ()
 
 test('the panel filters what it shows, not what main reports', () => {
   const panel = fs.readFileSync(path.resolve(__dirname, '../src/renderer/src/components/SetupPanel.tsx'), 'utf8');
-  assert.match(panel, /setTools\(prerequisiteRows\(await window\.cth\.toolsStatus\(\)\)\)/);
+  assert.match(panel, /setTools\(prerequisiteRows\(await window\.cth\.toolsStatus\(\), SHOW_DEV_TOOLS, inUse\)\)/);
   const main = fs.readFileSync(path.resolve(__dirname, '../src/main/index.ts'), 'utf8');
   assert.match(main, /return toolCatalog\(\)\.map\(/, 'tools:status keeps the full catalog');
 });
@@ -37,7 +44,8 @@ test('the panel filters what it shows, not what main reports', () => {
 test('Agents & Models has no API keys panel: no kept engine reads one', () => {
   // Value: protects=the other engines' API keys panel stays gone with them; fails_when=the panel or its switch comes back; why_new=owner 2026-11-11, only Claude, Gemini and ChatGPT; seam=source pins; no_claim=a rendered Settings
   const P = loadTs('src/shared/agentProvider.ts');
-  assert.deepEqual([...P.BUILD_ENGINES], ['claude']);
+  // Antigravity signs in with the owner's Google account, never a key (#782).
+  assert.deepEqual([...P.BUILD_ENGINES], ['claude', 'antigravity']);
   assert.equal('showByokSettings' in P, false);
   assert.equal(fs.existsSync(path.resolve(__dirname, '../src/renderer/src/components/AiEnginesSettings.tsx')), false);
   const modal = fs.readFileSync(path.resolve(__dirname, '../src/renderer/src/components/SettingsModal.tsx'), 'utf8');

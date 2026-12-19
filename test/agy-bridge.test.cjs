@@ -1,0 +1,203 @@
+'use strict';
+
+/**
+ * The Antigravity (`agy`) bridge (issue #782, docs/designs/antigravity-engine.md).
+ *
+ * agy lets a step through when a hook fails, so the bridge program itself must
+ * refuse whatever the app could not check, and it must hand the app's walls
+ * Claude Code's tool names, which they are written for. These run the real
+ * bridge program under node against a stand-in app socket.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const net = require('node:net');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { posixOnly } = require('./platform.cjs');
+const loadTs = require('./load-ts.cjs');
+
+const { AGY_HOOK_SHIM } = loadTs('src/main/agyHookShim.ts');
+const B = loadTs('src/shared/agyBridge.ts');
+
+function tmp(t) {
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'agy-bridge-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+/** A stand-in app: records each frame and answers with `answer(frame)`
+ *  (undefined: close without a word). */
+function app(t, dir, answer) {
+  const sock = path.join(dir, 's.sock');
+  const frames = [];
+  const server = net.createServer((c) => {
+    let buf = '';
+    c.setEncoding('utf8');
+    c.on('data', (d) => {
+      buf += d;
+      const nl = buf.indexOf('\n');
+      if (nl < 0) return;
+      const frame = JSON.parse(buf.slice(0, nl));
+      frames.push(frame);
+      const out = answer(frame);
+      if (out === undefined) c.end();
+      else c.end(JSON.stringify(out));
+    });
+  });
+  server.listen(sock);
+  t.after(() => server.close());
+  return { sock, frames };
+}
+
+/** Run the bridge once, as agy runs a hook: payload on stdin, the event on argv. */
+function bridge(dir, event, payload, env) {
+  const shim = path.join(dir, 'agy-hook.cjs');
+  if (!fs.existsSync(shim)) fs.writeFileSync(shim, AGY_HOOK_SHIM);
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [shim, event], { env: { PATH: process.env.PATH, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+    let out = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code, out: out.trim() ? JSON.parse(out) : null }));
+    child.stdin.end(JSON.stringify({ hookEventName: event, ...payload }));
+  });
+}
+
+const member = (sock) => ({ AGENT_ID: 'pam-1', HIVE_SOCK: sock, HIVE_HOOK_SEAL: 'seal' });
+
+test('agy tools reach the app as the Claude tools its walls are written for', posixOnly('a unix socket stands in for the app'), async (t) => {
+  // Value: protects=folder privacy, the office files guard and the shell wall see an Antigravity member's calls; fails_when=the bridge sends agy's own tool names or loses the path or command; why_new=#782, the walls match Claude names only; seam=the real bridge program
+  const dir = tmp(t);
+  const { sock, frames } = app(t, dir, () => ({}));
+  const call = (name, args) => bridge(dir, 'PreToolUse', { cwd: '/biz/pam', toolCall: { id: 'c1', name, args } }, member(sock));
+  for (const r of [
+    await call('read_file', { Path: 'notes/a.md' }),
+    await call('write_file', { Path: '/biz/x.md', Content: 'hi' }),
+    await call('edit_file', { Path: '/biz/y.md', Target: 'a', Replacement: 'b' }),
+    await call('run_command', { CommandLine: 'ls -la', BypassSandbox: true }),
+    await call('search_web', { query: 'weather' }),
+    await call('call_mcp_tool', { ServerName: 'md-mail', ToolName: 'send', Arguments: { to: 'a@b.c' } }),
+    await call('mcp_md-mail_draft', { to: 'a@b.c' })
+  ]) assert.deepEqual(r, { code: 0, out: null }, 'the app said nothing, so nothing is printed');
+  assert.deepEqual(frames.map((f) => f.tool_name), ['Read', 'Write', 'Edit', 'Bash', 'WebSearch', 'mcp__md-mail__send', 'mcp__md-mail__draft']);
+  assert.equal(frames[0].tool_input.file_path, '/biz/pam/notes/a.md', 'a relative path is judged as the file it names');
+  assert.equal(frames[1].tool_input.file_path, '/biz/x.md');
+  assert.equal(frames[3].tool_input.command, 'ls -la');
+  assert.equal(frames[3].tool_input.dangerouslyDisableSandbox, true, 'asking to leave the sandbox reaches the sandbox wall');
+  assert.deepEqual(frames[5].tool_input, { to: 'a@b.c' });
+  for (const f of frames) {
+    assert.equal(f.hook_event_name, 'PreToolUse');
+    assert.equal(f.agent_id, 'pam-1');
+    assert.equal(f.hook_token, 'seal');
+  }
+});
+
+test('a tool the app does not know, or one it never allows, is refused without asking the app', posixOnly('a unix socket stands in for the app'), async (t) => {
+  // Value: protects=a tool agy adds later cannot slip past every wall (agy fails open); fails_when=an unknown tool is let through; why_new=#782; seam=the real bridge program
+  const dir = tmp(t);
+  const { sock, frames } = app(t, dir, () => ({}));
+  for (const name of ['browser_click', 'schedule', 'generate_image', 'call_mcp_tool']) {
+    const r = await bridge(dir, 'PreToolUse', { toolCall: { name, args: {} } }, member(sock));
+    assert.deepEqual(r.out, { decision: 'deny', reason: B.AGY_TOOL_UNKNOWN }, name);
+  }
+  assert.equal(frames.length, 0);
+});
+
+test('when the app cannot answer, a step is refused; other events go on quietly', posixOnly('a unix socket stands in for the app'), async (t) => {
+  // Value: protects=no unchecked step runs while the app is down or silent; fails_when=the bridge prints nothing (agy then allows) on an error; why_new=#782, agy hooks fail open; seam=the real bridge program
+  const dir = tmp(t);
+  const pre = { toolCall: { name: 'read_file', args: { Path: '/x' } } };
+  const gone = path.join(dir, 'nobody.sock');
+  assert.deepEqual((await bridge(dir, 'PreToolUse', pre, member(gone))).out, { decision: 'deny', reason: B.AGY_OFFICE_SILENT });
+  assert.deepEqual((await bridge(dir, 'PreToolUse', pre, { AGENT_ID: 'pam-1' })).out, { decision: 'deny', reason: B.AGY_OFFICE_SILENT });
+  const { sock } = app(t, dir, () => undefined);
+  assert.deepEqual((await bridge(dir, 'PreToolUse', pre, member(sock))).out, { decision: 'deny', reason: B.AGY_OFFICE_SILENT });
+  assert.equal((await bridge(dir, 'Stop', {}, member(gone))).out, null);
+  assert.equal((await bridge(dir, 'SessionStart', {}, member(gone))).out, null);
+});
+
+test("outside a team member the bridge does nothing: the owner's own agy is untouched", posixOnly('a unix socket stands in for the app'), async (t) => {
+  // Value: protects=the owner's own agy in a member's folder never asks the app or gets refused; fails_when=the bridge acts without AGENT_ID; why_new=#782, the hooks file sits in the workspace; seam=the real bridge program
+  const dir = tmp(t);
+  const { sock, frames } = app(t, dir, () => ({}));
+  const r = await bridge(dir, 'PreToolUse', { toolCall: { name: 'browser_click', args: {} } }, { HIVE_SOCK: sock });
+  assert.deepEqual(r, { code: 0, out: null });
+  assert.equal(frames.length, 0);
+});
+
+test("the app's answers come back in agy's contract", posixOnly('a unix socket stands in for the app'), async (t) => {
+  // Value: protects=refusals, instructions and stop decisions reach agy in the shape it reads; fails_when=a reply is mistranslated or dropped; why_new=#782; seam=the real bridge program
+  const dir = tmp(t);
+  const answers = {
+    PreToolUse: { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'Not your folder.' } },
+    SessionStart: { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'You are Pam.' } },
+    UserPromptSubmit: { continue: false, stopReason: 'Halted.' },
+    Stop: { decision: 'block', reason: 'Finish the invoice.' }
+  };
+  const { sock, frames } = app(t, dir, (f) => answers[f.hook_event_name] ?? {});
+  assert.deepEqual((await bridge(dir, 'PreToolUse', { toolCall: { name: 'read_file', args: { Path: '/a' } } }, member(sock))).out, { decision: 'deny', reason: 'Not your folder.' });
+  assert.deepEqual((await bridge(dir, 'SessionStart', { conversationId: 'conv-1', transcriptPath: '/t.jsonl' }, member(sock))).out, { injectSteps: [{ systemMessage: 'You are Pam.' }] });
+  assert.deepEqual((await bridge(dir, 'PreInvocation', {}, member(sock))).out, { terminationBehavior: 'terminate' });
+  assert.deepEqual((await bridge(dir, 'Stop', {}, member(sock))).out, { decision: 'continue', reason: 'Finish the invoice.' });
+  assert.equal((await bridge(dir, 'PostInvocation', {}, member(sock))).out, null, 'not sent: Stop ends the turn');
+  assert.deepEqual(frames.map((f) => f.hook_event_name), ['PreToolUse', 'SessionStart', 'UserPromptSubmit', 'Stop']);
+  assert.equal(frames[1].session_id, 'conv-1', 'the conversation id is the session id a restart resumes');
+  await bridge(dir, 'Stop', { continuationActive: true }, member(sock));
+  assert.equal(frames.at(-1).stop_hook_active, true, 'a continuation is never continued again');
+});
+
+test('a step too big to check whole is checked on its short fields, or refused', posixOnly('a unix socket stands in for the app'), async (t) => {
+  // Value: protects=a long save still has its path checked, and nothing unchecked runs; fails_when=a big frame is dropped (and agy then allows); why_new=#782; seam=the real bridge program
+  const dir = tmp(t);
+  const { sock, frames } = app(t, dir, () => ({}));
+  const big = 'x'.repeat(300 * 1024);
+  const r = await bridge(dir, 'PreToolUse', { toolCall: { name: 'write_file', args: { Path: '/biz/a.md', Content: big } } }, member(sock));
+  assert.equal(r.out, null);
+  assert.equal(frames[0].tool_input.file_path, '/biz/a.md');
+  assert.equal(frames[0].tool_input.Content, undefined);
+  const cmd = await bridge(dir, 'PreToolUse', { toolCall: { name: 'run_command', args: { CommandLine: big } } }, member(sock));
+  assert.deepEqual(cmd.out.decision, 'deny', 'a command too long to check does not run');
+});
+
+test("a member's agy settings deny other members' folders, the app's private folders and every website", () => {
+  // Value: protects=agy's own rules hold the walls even before the hook answers; fails_when=a denied folder or URL action goes missing, or a deny shuts the member out of a folder reopened for it; why_new=#782; seam=none
+  const s = B.agySettings({
+    folders: { sandbox: { denyRead: ['/biz', '/biz/kim', '/app/private'], denyWrite: ['/hive/bin'], allowRead: ['/biz/pam'] }, deny: [], sandboxOnly: true },
+    caseInsensitive: false
+  });
+  assert.equal(s.toolPermission, 'always-proceed');
+  assert.equal(s.enableTerminalSandbox, true);
+  assert.equal(s.allowNonWorkspaceAccess, false);
+  const deny = s.permissions.deny;
+  assert.ok(!deny.includes('read_file(/biz)'), "the business folder holds the member's own, which the hook judges");
+  for (const r of ['read_file(/biz/kim)', 'write_file(/biz/kim)', 'read_file(/app/private)', 'write_file(/hive/bin)', 'read_url(*)', 'execute_url(*)', 'download_url(*)']) {
+    assert.ok(deny.includes(r), r);
+  }
+});
+
+test('Antigravity is offered only where its shell sandbox runs', () => {
+  // Value: protects=no member runs with an unsandboxed shell (owner D4); fails_when=an old Windows build is treated as sandboxed; why_new=#782; seam=none
+  assert.equal(B.agySandboxSupport('darwin', '25.0.0').ok, true);
+  assert.equal(B.agySandboxSupport('linux', '6.8.0').ok, true);
+  assert.equal(B.agySandboxSupport('win32', '10.0.26100').ok, true);
+  assert.equal(B.agySandboxSupport('win32', '10.0.22631').ok, false);
+  assert.equal(B.agySandboxSupport('win32', '10.0.19045').ok, false);
+  assert.equal(B.agySandboxSupport('freebsd', '14').ok, false);
+  for (const r of [B.agySandboxSupport('win32', '10.0.19045'), B.agySandboxSupport('freebsd', '14')]) assert.doesNotMatch(r.reason, /[\u2013\u2014]/);
+});
+
+test("the app's hooks and mail server are merged into the workspace files, never over the owner's", () => {
+  // Value: protects=the owner's own agy hooks and MCP servers in that folder survive; fails_when=a merge replaces the file or leaves the token behind on removal; why_new=#782; seam=none
+  const owners = JSON.stringify({ mine: { enabled: true, Stop: [{ type: 'command', command: 'say done' }] } });
+  const merged = B.mergedHooksFile(owners, B.agyHookGroup((ev) => `node bridge ${ev}`));
+  assert.deepEqual(Object.keys(merged).sort(), ['dontbemichael', 'mine']);
+  assert.equal(merged.dontbemichael.PreToolUse[0].matcher, '*');
+  assert.equal(merged.dontbemichael.Stop[0].command, 'node bridge Stop');
+  assert.deepEqual(B.mergedHooksFile('not json', null), {});
+  const mcp = B.mergedMcpFile(JSON.stringify({ mcpServers: { github: { command: 'gh' } } }), { 'md-mail': { command: 'node' } });
+  assert.deepEqual(Object.keys(mcp.mcpServers).sort(), ['github', 'md-mail']);
+  assert.deepEqual(B.mergedMcpFile(JSON.stringify(mcp), {}, ['md-mail']).mcpServers, { github: { command: 'gh' } });
+});
