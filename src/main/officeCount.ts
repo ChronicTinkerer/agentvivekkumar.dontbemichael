@@ -133,9 +133,12 @@ export function createOfficeCountSender(deps: OfficeCountDeps) {
     },
     /** A saved setting. A business switch writes a new harnessHome and the app
      *  restarts at once, which would cut a send short: those writes are left to
-     *  the relaunched app (outside voice 7). */
+     *  the relaunched app (outside voice 7). A first setup is not a switch: the
+     *  app started with no home, setup names one and the app goes on, so that
+     *  home becomes this process's and the new office is counted now. */
     configWritten(next: { harnessHome?: string | null }): void {
       if (!deps.key || stopped || !timers.length) return;
+      if (!home && next.harnessHome) home = next.harnessHome;
       if (next.harnessHome !== home) return;
       void check();
     },

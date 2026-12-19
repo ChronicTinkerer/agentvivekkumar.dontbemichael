@@ -325,3 +325,86 @@ test('setup and Settings show the count words beside Business name, and the docs
   const design = read('branding/DESIGN.md');
   assert.match(design, /the app sends no usage data\nbeyond which businesses run the office/);
 });
+
+function bareSender(over = {}) {
+  const calls = [];
+  const logs = [];
+  const timers = [];
+  const sender = createOfficeCountSender({
+    key: 'phc_k',
+    readConfig: () => ({ harnessHome: '/home/a', businessName: 'Pho Saigon Kitchen', businessCity: 'Austin, TX' }),
+    officeId: () => 'office-1',
+    statePath: () => '/ud/offices/office-1/office-count.json',
+    readFile: () => null,
+    writeFile: () => {},
+    fetch: async (url, init) => { calls.push({ url, init }); return { status: 200 }; },
+    now: () => Date.UTC(2026, 11, 18, 12),
+    log: (e) => logs.push(e),
+    setTimeout: (fn, ms) => { const t = { fn, ms }; timers.push(t); return t; },
+    setInterval: (fn, ms) => { const t = { fn, ms }; timers.push(t); return t; },
+    clearTimer: () => {},
+    ...over
+  });
+  return { sender, calls, logs, timers };
+}
+
+test('the request is a JSON POST that carries a 10 second time limit', async () => {
+  // Value: protects=a stalled PostHog cannot hold the one in flight check forever; fails_when=the time limit signal is dropped, its length changes, or the request is not a JSON POST; why_new=ship coverage audit, the timeout dep was never exercised; seam=injected fetch and timeout; no_claim=AbortSignal.timeout firing in Electron
+  const signal = new AbortController().signal;
+  const asked = [];
+  const s = bareSender({ timeout: (ms) => { asked.push(ms); return signal; } });
+  assert.equal(await s.sender.check(), 'sent');
+  assert.deepEqual(asked, [10_000]);
+  const { init } = s.calls[0];
+  assert.equal(init.signal, signal, 'the limit reaches fetch');
+  assert.equal(init.method, 'POST');
+  assert.deepEqual(init.headers, { 'content-type': 'application/json' });
+});
+
+test('a state file that cannot be read or written never breaks a check', async () => {
+  // Value: protects=checks run from timers never reject; fails_when=a read or write error escapes as a rejected check (an unhandled rejection in the main process) or the sent count is reported as failed; why_new=ship coverage audit, the file error branches were never exercised; seam=injected readFile and writeFile; no_claim=real disk errors
+  const s = bareSender({
+    readFile: () => { throw new Error('EACCES'); },
+    writeFile: () => { throw new Error('ENOSPC'); }
+  });
+  assert.equal(await s.sender.check(), 'sent');
+  assert.equal(s.calls.length, 1, 'an unreadable state reads as none, so the send goes out');
+  assert.deepEqual(s.logs, [{ kind: 'office-count', what: 'state not saved' }], 'fixed words, no error text');
+});
+
+test('the timers run a check, and a stopped sender never starts again', async () => {
+  // Value: protects=the 5 minute and 6 hour timers really send, and nothing sends after a quit, switch or reset; fails_when=a timer fires without checking, start after stop arms timers again, or every stop guard on the saved setting path is gone; why_new=ship coverage audit, the timer callbacks and the stopped guards were never run; seam=injected timers; no_claim=real Node timers, or any single one of the three stop guards on the saved setting path (configWritten's two and once's)
+  const s = bareSender();
+  s.sender.start();
+  s.timers[0].fn();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(s.calls.length, 1, 'the first timer sends');
+  s.timers[1].fn();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(s.calls.length, 2, 'the every 6 hours timer checks too (a new state file each time here)');
+  const t = bareSender();
+  t.sender.start();
+  t.sender.stop();
+  t.sender.start();
+  assert.equal(t.timers.length, 2, 'no new timers after stop');
+  t.sender.configWritten({ harnessHome: '/home/a' });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(t.calls.length, 0, 'a saved setting after stop sends nothing');
+});
+
+test('a first setup is counted at once, and saves after it still check', async () => {
+  // Value: protects=a new office is counted when setup finishes, not hours later; fails_when=the setup write that names the first home is taken for a business switch and every save that session is skipped; why_new=ship plan audit (first run gap); seam=injected config and fetch; no_claim=the real setup flow's write order
+  const s = setup({ responses: [200, 200], config: { harnessHome: null } });
+  s.sender.start();
+  s.setConfig({ harnessHome: '/home/new', businessName: 'Pho Saigon Kitchen', businessCity: 'Austin, TX', businessType: 'restaurant-food' });
+  s.sender.configWritten({ harnessHome: '/home/new' });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(s.calls.length, 1, 'setup naming the first home sends');
+  s.setConfig({ harnessHome: '/home/new', businessName: 'Pho Saigon Kitchen Two', businessCity: 'Austin, TX', businessType: 'restaurant-food' });
+  s.sender.configWritten({ harnessHome: '/home/new' });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(s.calls.length, 2, 'a later profile save in the same session sends its change');
+  s.sender.configWritten({ harnessHome: '/home/other' });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(s.calls.length, 2, 'a switch away from it is still left to the relaunched app');
+});
