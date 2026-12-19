@@ -435,7 +435,8 @@ moving, and brings you only the decisions that need you.
 - When your Claude plan reaches its usage limit, the office takes a break. Ask me, the top bar and
   the floor say when work starts again. Nothing is typed into a Claude terminal meanwhile, and
   scheduled jobs still go out on time and wait in the inbox. At the reset the team carries on by
-  itself.
+  itself. Moved to a bigger plan or signed in to another account? Check now on the break card asks
+  the plan at once, and a new sign in checks by itself; a reset on another day shows the day.
 - Setup ends on Get Michael ready: it installs Claude Code and signs you in where you can see it,
   or takes an Anthropic API key instead. Skip it, and Ask me keeps a card until Michael can start.
   Settings, Agents shows how the team signs in to Claude and changes it: a new key, your Claude

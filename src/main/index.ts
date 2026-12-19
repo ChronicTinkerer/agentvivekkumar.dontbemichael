@@ -73,7 +73,7 @@ import { linkWorktreeDeps } from './worktreeDeps';
 import { HiveManager, type AgentMeta, type HiveMessage, type HiveTask } from './hive';
 import { HookServer, type PlanSignal } from './hooks';
 import { OfficeBreak, type OfficeBreakState } from './officeBreak';
-import { countsTowardErrorStorm, heldByBreak, stopNeedsOwner, type OfficeStopReason } from '../shared/officeBreak';
+import { breakTimeLabel, countsTowardErrorStorm, heldByBreak, type OfficeStopReason } from '../shared/officeBreak';
 import { loadBundledPacks, packsResourceDir } from './packs';
 import { businessFolderRoot, ensureFolder, safeFolderName } from './agentFolders';
 import { CircuitBreaker, breakerMessages, type BreakerInput } from './breaker';
@@ -2233,12 +2233,17 @@ ptyManager.setExitHandler((id, exitCode, info) => {
     };
     // A sign in started on an API key office: the team moves to the account
     // only once it is signed in, so a sign in left half done keeps the key.
-    const path = id === ENGINE_SIGNIN_PTY && accountSignInFromKey ? claudePathFast() : null;
+    // A sign in during a plan limit break may be another account or a bigger
+    // plan (issue 847): once signed in, the team restarts on it and checks.
+    const limitWaiting = (): boolean => { const b = officeBreak.view(); return !!b && b.reason === 'limit' && !b.checking; };
+    const path = id === ENGINE_SIGNIN_PTY && (accountSignInFromKey || limitWaiting()) ? claudePathFast() : null;
     if (!path) { changed(); return; }
     void claudeAuth.read(path).catch(() => null).then((s) => {
       if (s?.signedIn && readConfig().claudeAuth === 'apiKey') {
         accountSignInFromKey = false;
         writeConfig({ claudeAuth: 'account' });
+        claudeAuthChanged();
+      } else if (s?.signedIn && limitWaiting()) {
         claudeAuthChanged();
       }
       changed();
@@ -2974,7 +2979,7 @@ const officeBreak = new OfficeBreak({
 let officeBreakTimer: ReturnType<typeof setTimeout> | null = null;
 
 function breakClock(at: number): string {
-  return new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return breakTimeLabel(at, Date.now(), []);
 }
 
 /** Members whose terminal ended by itself, until they start or report again
@@ -3038,7 +3043,9 @@ function stopWords(reason: OfficeStopReason, until: number | null): StopWords {
       ? `The office is on a break. Your Claude plan reached its limit. Work starts again around ${breakClock(until)}.`
       : 'The office is on a break. Your Claude plan reached its limit. Work starts again when it resets.',
     subject: CARRY_ON_NOTES.limit.subject,
-    check: 'The Claude plan\'s usage limit should have reset, so the office\'s break may be over. Carry on with what was waiting.',
+    // The reset time passed, or the owner pressed Check now (a bigger plan,
+    // another sign in): either way this turn shows whether the plan answers.
+    check: 'The Claude plan may answer again, so the office\'s break may be over. Carry on with what was waiting.',
     carryOn: CARRY_ON_NOTES.limit.body,
     over: 'The break is over. The team is back at work.'
   };
@@ -3117,7 +3124,9 @@ function sendOfficeCheck(): void {
   publishOfficeBreak();
 }
 
-/** The owner acted on a stop: Try again, a finished sign in, a saved key. */
+/** The owner acted on a stop: Try again, Check now on the plan limit break
+ *  (issue 847: a bigger plan lifts the limit before its reset time), a
+ *  finished sign in, a saved key. */
 function ownerRetryOffice(): boolean {
   if (!officeBreak.ownerRetry()) return false;
   sendOfficeCheck();
@@ -3147,7 +3156,8 @@ function endOfficeBreak(ended: OfficeBreakState): void {
 }
 
 ipcMain.handle('office:breakView', () => officeBreak.view());
-// Try again on the stop card: check now instead of at the next recheck.
+// Try again on the stop card, Check now on the break card: check now instead
+// of at the next recheck or the reset time.
 ipcMain.handle('office:retry', () => ({ ok: ownerRetryOffice() }));
 /** Where the owner adds Anthropic credit (checked 2026-10-12: the old
  *  console.anthropic.com address redirects here). Fixed in main: the page
@@ -6848,7 +6858,9 @@ ipcMain.handle('engineSetup:useApiKey', async (_e, raw: unknown): Promise<{ ok: 
  *  working, checks again. */
 function claudeAuthChanged(): void {
   try { liveWebContents()?.send('office:restartClaude', runningClaudePtys()); } catch { /* window gone */ }
-  if (stopNeedsOwner(officeBreak.view())) ownerRetryOffice();
+  // A plan limit checks too: another sign in may be on a plan that is not at
+  // its limit (issue 847). Nothing waiting, nothing happens.
+  ownerRetryOffice();
 }
 
 /** The terminals of agents on Claude that are running now. */

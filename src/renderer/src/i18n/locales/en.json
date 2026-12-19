@@ -2310,7 +2310,10 @@
     "title": "The office is on a break",
     "body": "Your Claude plan reached its limit. Work starts again around {{time}}.",
     "bodyUnknown": "Your Claude plan reached its limit. Work starts again when it resets.",
-    "info": "Your Claude plan reached its usage limit, so the team cannot work. Scheduled jobs still go out on time and wait in the inbox until the break ends. The team starts again on its own. A bigger Claude plan means fewer breaks.",
+    "bodyAgain": "Your Claude plan is still at its limit. Work starts again around {{time}}.",
+    "bodyAgainUnknown": "Your Claude plan is still at its limit. Work starts again when it resets.",
+    "checkNow": "Check now",
+    "info": "Your Claude plan reached its usage limit, so the team cannot work. Scheduled jobs still go out on time and wait in the inbox until the break ends. The team starts again on its own. Moved to a bigger plan or signed in to another account? Press Check now.",
     "chip": "On a break until {{time}}",
     "chipUnknown": "On a break"
   },
