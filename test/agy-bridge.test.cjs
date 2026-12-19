@@ -363,3 +363,15 @@ test('a payload too big to read is refused at once on a tool step', posixOnly('a
   const quiet = await bridge(dir, 'Stop', { padding: huge }, member(sock));
   assert.deepEqual(quiet, { code: 0, out: null }, 'other events go on quietly');
 });
+
+test("a long answer reaches agy whole, as a session start's protocol is", posixOnly('a unix socket stands in for the app'), async (t) => {
+  // Value: protects=agy can read the bridge's answer however long; a cut answer is unreadable and agy then lets the step run; fails_when=the bridge leaves before its answer is written (macOS pipes are written later); why_new=#782 CI, answers cut at 8 KB on macOS; seam=the real bridge program
+  const dir = tmp(t);
+  const text = 'Protocol line. '.repeat(20000);
+  const { sock } = app(t, dir, () => ({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } }));
+  for (let i = 0; i < 3; i++) {
+    const r = await bridge(dir, 'SessionStart', { cwd: '/biz/pam' }, member(sock));
+    assert.equal(r.code, 0);
+    assert.equal(r.out.injectSteps.map((s) => s.systemMessage).join(''), text, 'the whole protocol, every time');
+  }
+});

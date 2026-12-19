@@ -132,3 +132,15 @@ test("antigravity: a member keeps off its own .agents folder and the folders its
   assert.equal(await refused('read_file', {}), true, 'a file step with no path cannot be judged');
   assert.equal(await refused('run_command', { command: '   ' }), true, 'a shell step with no command cannot be judged');
 });
+
+for (const engine of FAKE_ENGINES) {
+  test(`${engine}: a long answer from the app reaches the CLI whole`, posixOnly('the stand-in CLIs run hooks with sh'), async (t) => {
+    // Value: protects=a hook answer past one pipe buffer is not cut off; a cut answer cannot be read, and agy then lets the step run; fails_when=a bridge leaves before its answer is written (macOS writes pipes later); why_new=#782 CI, answers cut at 8 KB on macOS; seam=stand-in CLI into a real HookServer
+    const goal = 'Keep every supplier invoice filed by its date. '.repeat(6000);
+    const { cli } = await officeOn(t, engine, { goal });
+    for (let i = 0; i < 3; i++) {
+      const answers = await cli.step('start');
+      assert.ok(answers.some((a) => typeof a.context === 'string' && a.context.includes(goal.trim())), `${engine}: the long goal did not arrive whole`);
+    }
+  });
+}

@@ -7445,7 +7445,9 @@ process.stdin.on('end', () => {
   };
   if (!sock) { fail(); return; }
   let resp = '';
-  const done = () => { if (!resp && (mcp || web || research || tempSave)) { fail(); return; } if (resp) process.stdout.write(resp); process.exit(0); };
+  // Leave only once the answer is written: on macOS a pipe write finishes
+  // later, and leaving at once cut a long answer at 8 KB (#782 CI).
+  const done = () => { if (!resp && (mcp || web || research || tempSave)) { fail(); return; } if (resp) { try { process.stdout.write(resp, () => process.exit(0)); return; } catch (_) {} } process.exit(0); };
   const c = net.createConnection(sock, () => c.write(line + '\\n'));
   c.setEncoding('utf8');
   c.on('data', (d) => { resp += d; });
@@ -7497,7 +7499,8 @@ process.stdin.on('end', () => {
         out = { hookSpecificOutput: { additionalContext: r.hookSpecificOutput.additionalContext } };
       }
     } catch (_) {}
-    if (out) { try { process.stdout.write(JSON.stringify(out)); } catch (_) {} }
+    // Leave only once the answer is written (macOS pipes, #782 CI).
+    if (out) { try { process.stdout.write(JSON.stringify(out), () => process.exit(0)); return; } catch (_) {} }
     process.exit(0);
   };
   try {
